@@ -2,7 +2,7 @@
 
 ## Position (2026-11-11 ~19:30)
 
-- master has S1 (#16), S2 (#17), S3 (#18) and S4 the warm host (#20, 7c65a0b). Issues #2–#6 are closed.
+- master has S1 (#16), S2 (#17), S3 (#18), S4 the warm host (#20) and the state dir guard fix (#23, 0f959d8). Issues #2–#6 are closed.
 - The operator authorised the session to merge code PRs after checking the evidence (autonomous run).
 - S4 scope cut recorded in `docs/cases/0001-uicheck/plan.md`: the Playwright browser launch and the crash restart
   are S6.
@@ -16,13 +16,14 @@
 
 ## Next step
 
-1. S5 (#7, sites + login, security: Opus review). Include in S5: `StateDirectoryGuard` also checks the owner
-   (st_uid == euid) and refuses a symlinked state dir (lstat / no-follow), not only the mode bits (automated
-   security review of #20 and Opus review m8; not exploitable with the default path, defence in depth for
-   `UICHECK_STATE_DIR` in shared dirs). Then S6 (#8, now including the browser launch and crash restart),
+1. S5 (#7, sites + login, security: Opus review). The state dir guard hardening is done (#23); its deferred
+   minors (parent owned by another user, CAP_CHOWN, `more` out dir from the raw path) are listed in #23.
+   Then S6 (#8, now including the browser launch and crash restart),
    S7 (#9), S8 (#10). Backlog: #15.
 
 ## Open questions (operator)
+
+- #23 refuses to run as root (session's choice, not in the spec; blocks root containers): keep?
 
 - File the deferred S4 review minors as one backlog issue?
 - Census results from work (`dotnet run .\census.cs -- --out census.md`) may revise B6 (the M1 command set).
