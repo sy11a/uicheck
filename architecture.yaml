@@ -2,7 +2,7 @@
 version: 1
 layers:
   Uicheck-Core:
-    namespaces: ["Uicheck.Core"]
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output"]
   Uicheck-Acuui:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:
@@ -22,7 +22,7 @@ rules:
     principle: "cli-holds-core-and-layers"
   # The executable parses the command line.
   - from: "Uicheck-Cli"
-    to: ["N:System.CommandLine"]
+    to: ["N:System.CommandLine", "N:System.CommandLine.*"]
     principle: "cli-parses-the-command-line"
   # The core drives the browser: the rule for Microsoft.Playwright comes back with the
   # first Playwright code. The scaffold references the package but uses no type of it
@@ -34,7 +34,7 @@ rules:
     to: ["@dotnet-core"]
     principle: "one-process-host-io"
   - from: "Uicheck-Cli"
-    to: ["@dotnet-core"]
+    to: ["@dotnet-host"]
     principle: "one-process-host-io"
   # The test fixture is a small ASP.NET Core host that serves a lab site; nothing in
   # the product references it.
@@ -59,3 +59,7 @@ rules:
   - from: "global"
     to: ["@dotnet-core"]
     principle: "thin-entry-point"
+  # The output contract writes and reads the spills of the session (decision 0002 B2).
+  - from: "Uicheck-Core"
+    to: ["N:System.IO"]
+    principle: "the-core-keeps-the-spills"

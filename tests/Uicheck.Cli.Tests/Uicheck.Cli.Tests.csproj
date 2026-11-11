@@ -8,7 +8,7 @@
     <IsPackable>false</IsPackable>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
-    <Sy11aTestTier>small</Sy11aTestTier>
+    <Sy11aTestTier>medium</Sy11aTestTier>
   </PropertyGroup>
 
   <ItemGroup>
