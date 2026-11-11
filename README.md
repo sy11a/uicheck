@@ -9,5 +9,5 @@ Cheap UI checks by an agent, ending in deterministic C# tests.
 - **`acuui`** (layer, built first): the Acumatica Modern UI on top of the core: the screen field map from
   `/ui/wrappers/<ScreenID>`, fields by view and name, ScreenID test categories, server-cache checks.
 
-Status: design (grilling). Research and the decisions so far: `sy11a/sy11a_investigations`, `agent-ui-testing/`
+Status: design done ([decision 0002](docs/decisions/0002-build-design-b1-b14.md), [case 0001](docs/cases/0001-uicheck/spec.md)); no code yet. Research and the decisions so far: `sy11a/sy11a_investigations`, `agent-ui-testing/`
 (PR #34, #35) — see [decision 0001](docs/decisions/0001-investigation-decisions-u1-u6.md).

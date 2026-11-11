@@ -1,0 +1,112 @@
+# Case 0001 — uicheck + acuui: spec
+
+Status: written from [decision 0002](../../decisions/0002-build-design-b1-b14.md) (B1–B14), 2026-11-11. The
+decision is the source; this spec says what to build and how it is checked. The plan is in [plan.md](plan.md).
+
+## Goal
+
+The agent checks a UI change on a stand with question-shaped commands. It gets one line per answer instead of
+trees, bodies or full screenshots. A check that has been verified becomes a plain NUnit test that the operator
+reviews. Target from the lab: the 7-step check (open, fill, save, save status plus one field, row count, stale
+verdict, one element shot) costs about 300 chars of answers or fewer.
+
+## Components
+
+| Component | Content | Depends on |
+|---|---|---|
+| `Uicheck.Core` | CLI (System.CommandLine), host (B1, B14), output contract (B2), site profiles and state (B4), addressing (B5), the core commands (B6), net and stale (B7), journal (B8), skill install (B9) | Microsoft.Playwright |
+| `Uicheck.Acuui` | `ISiteLayer` implementation: `map`, `view.field` from `/ui/wrappers`, Modern UI build marker, cache hints | Core |
+| `uicheck` (exe) | Composes Core + the compiled-in layers | Core, Acuui |
+| `Uicheck.Testing` (M2) | Runtime helpers for parked tests: view.field resolution, login state | Microsoft.Playwright.NUnit, Verify.Playwright |
+| `Uicheck.Fixture` | ERP-shaped test site plus a fake `/ui/wrappers` (B12) | ASP.NET Core (in-box) |
+
+## Behaviour
+
+### Host (B1, B14)
+
+- The first command for a site starts the host (same binary, host mode) and waits for its pipe or socket. Later
+  commands connect to it.
+- One host per site, guarded by a lock file in `<state>`. A lock held by a dead PID is taken over.
+- One queue per host. A wait longer than 5 s answers `busy: <cmd> since <t>` with exit 4.
+- `--session <name>` opens an isolated context with its own page, marks and journal.
+- The host exits on its idle timeout (default 30 min, set in the profile) or on `uicheck stop`.
+- When the browser crashes it restarts on the next command, and the answer reports the reopened URL and that the
+  marks were lost.
+- Pipe or socket access is owner-only: a Unix socket in a 0700 directory, and a named pipe with an ACL for the
+  current user.
+
+### Output (B2)
+
+- One line per answer, at most 8,000 chars, with the cap enforced in the host for every command.
+- A larger answer spills to `<state>/out/<session>/<seq>-<cmd>.<ext>`. The line gives the count, then the top
+  items, then the path and `uicheck more <seq> --from N`.
+- Exit codes: 0 ok, 1 check false, 2 usage, 3 site/host unavailable or login expired, 4 timeout or busy.
+- Page text: in double quotes, cut to 80 chars per item, with a page-content marker. Never unquoted.
+
+### Sites, state, login (B4)
+
+- `sites.json` lives in user config. State lives in `%LOCALAPPDATA%\uicheck\<site>\` (Linux:
+  `~/.local/state/uicheck/<site>/`). Any state path inside a git work tree is refused (exit 2).
+- `uicheck login <site>` opens a headed browser; the operator signs in and the storage state is saved. No password
+  is ever stored.
+- Every command checks the profile's login probe. A failed probe answers `login expired: run uicheck login
+  <site>` with exit 3.
+- Storage state and traces are never printed or spilled, and their files are owner-only.
+
+### Addressing (B5)
+
+- Prefixes `role:`, `testid:`, `css:`, `ref:`. Bare text means `find`.
+- `find <text>`: count, then at most 10 matches as (role, "name", ref).
+- `tree <region> [--depth n]`: an aria snapshot of the region, depth 3 by default, within the cap. Refused without
+  a region.
+- Acuui: `View.Field` and `View[row].Field`, resolved through `/ui/wrappers/<ScreenID>` (cached per ScreenID and
+  build) to the element id. When the id is missing it falls back to the field label through role+name.
+
+### Commands, M1 (B6, B7)
+
+| Command | Answer (example) |
+|---|---|
+| `open <url\|ScreenID>` | `opened <url> build=<b>` |
+| `map <ScreenID>` (acuui) | `SO301000: 12 views, 214 fields; top: Document(38) Transactions(61) ...` + spill |
+| `get <addr>` / `set <addr> <value>` | `"value"` / `set Document.Description="lab check"` |
+| `act <addr\|action>` | `clicked role:button[name="Save"]` |
+| `mark` | `mark 3` (resets net, errors and the journal step marker) |
+| `net <glob> [json path]` | `1 match: POST /api/save 200 78,026 B status=Saved` |
+| `errors` | `0 console, 0 page errors since mark 3` |
+| `find <text>` | `2 matches: button "Save" e12; menuitem "Save & Close" e40` |
+| `tree <region> [--depth n]` | aria snapshot within the cap, or a spill |
+| `cache` | `build=b7 page=b6 stale=yes from_cache=yes transfer=0 delivery=cache` (+ acuui hints) |
+| `shot <addr>` | `<path> 160x22 tokens=6` |
+| `login`, `stop`, `more` | as above |
+
+The stale verdict compares the profile's build marker (JS expression or meta tag) with a no-store fetch of the
+server's build URL, plus the main bundle's Resource Timing (`transferSize`, `deliveryType`).
+
+### Journal (B8)
+
+- `<state>/journal/<session>.jsonl`: one line per command with the command, the resolved address (logical and
+  concrete locator), the answer, the exit code and the UTC time. M1 writes it; M2 `park` reads it.
+
+### Park (M2, B8)
+
+- `park <journal> [--steps a-b] --name X [--assert-tree n] [--assert-shot n]` writes one NUnit file into
+  `<parkDir>/parked/pending/`. A `parkDir` inside a git repo with an unknown remote is refused, and nothing is ever
+  pushed. The operator accepts a test by moving it to `parked/`.
+
+### Skill (B9)
+
+- `SKILL.md` stays under 1,500 tokens and holds the B9 rules. `uicheck skill install --claude|--opencode` writes it
+  from embedded resources, with the acuui section when the layer is present.
+
+## Boundaries and gates
+
+- Core never references Acuui: sy11a-arch rule, plus a small-tier test that greps Core sources for `Acumatica`,
+  `acuui` and `ScreenID`.
+- Pins, lock file and signatures as in B10 and B12. No new package without a decision.
+- Acumatica facts come from public docs only. The fake `/ui/wrappers` follows the documented shape.
+- Opus review: the host and concurrency slice, and the sites, state and login slice.
+
+## Open
+
+- The Modern UI build marker (research before the acuui slice).
+- Census numbers (may revise the M1 command set).
