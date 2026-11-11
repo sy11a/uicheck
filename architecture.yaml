@@ -7,6 +7,8 @@ layers:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:
     namespaces: ["Uicheck.Cli"]
+  Uicheck-Fixture:
+    namespaces: ["Uicheck.Fixture"]
   global:
     namespaces: ["<global>"]
 rules:
@@ -34,6 +36,26 @@ rules:
   - from: "Uicheck-Cli"
     to: ["@dotnet-core"]
     principle: "one-process-host-io"
+  # The test fixture is a small ASP.NET Core host that serves a lab site; nothing in
+  # the product references it.
+  - from: "Uicheck-Fixture"
+    to: ["@dotnet-core"]
+    principle: "fixture-is-a-local-test-host"
+  - from: "Uicheck-Fixture"
+    to: ["@dotnet-host"]
+    principle: "fixture-is-a-local-test-host"
+  - from: "Uicheck-Fixture"
+    to:
+      - "N:Microsoft.AspNetCore.Builder"
+      - "N:Microsoft.AspNetCore.Hosting"
+      - "N:Microsoft.AspNetCore.Hosting.Server"
+      - "N:Microsoft.AspNetCore.Hosting.Server.Features"
+      - "N:Microsoft.AspNetCore.Http"
+      - "N:Microsoft.AspNetCore.Http.Features"
+      - "N:Microsoft.Extensions.DependencyInjection"
+      - "N:Microsoft.Extensions.Logging"
+      - "N:Microsoft.Extensions.Primitives"
+    principle: "fixture-is-a-local-test-host"
   - from: "global"
     to: ["@dotnet-core"]
     principle: "thin-entry-point"

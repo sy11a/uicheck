@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "Sy11a.Analyzers": {
+        "type": "Direct",
+        "requested": "[0.36.0, 0.36.0]",
+        "resolved": "0.36.0",
+        "contentHash": "VW6n9SA+m5VdyB+ywOrxbOzq9KWw1wvEuqcxMm+/WN+fTO878PftYYeZH0oe3p9XMxXuttBN80Ow+SPxlZdx/g==",
+        "dependencies": {
+          "Meziantou.Analyzer": "[3.0.318]",
+          "Microsoft.CodeAnalysis.BannedApiAnalyzers": "[5.6.0]",
+          "Microsoft.VisualStudio.Threading.Analyzers": "[18.12.1]",
+          "Roslynator.Analyzers": "[5.0.1]"
+        }
+      },
+      "Meziantou.Analyzer": {
+        "type": "Transitive",
+        "resolved": "3.0.318",
+        "contentHash": "H3nJiK34glwVICWp6EnhQLgftwXvIIMwVFbafG5CXVlnFqXfNN5PToDdNmw7bFzEXfMHE6zwAT8Am89c9W8ThQ=="
+      },
+      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+        "type": "Transitive",
+        "resolved": "5.6.0",
+        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+      },
+      "Microsoft.VisualStudio.Threading.Analyzers": {
+        "type": "Transitive",
+        "resolved": "18.12.1",
+        "contentHash": "sQt7NpnselT1gP1a7bTfhmfHYV0jbavst/8mOoWTMSjXhXzWPssqgBoIwrxNsgJUa7XQzD2raSRMAFfmlepxNw=="
+      },
+      "Roslynator.Analyzers": {
+        "type": "Transitive",
+        "resolved": "5.0.1",
+        "contentHash": "sCZ0Di4B937wKa9pwKbdsE6Njr8A/FdCLw28+yDKyMaDZ/f8JWxcFn6NOCukzKhCG/eA6M2DbXlKkrPi0g0lIA=="
+      }
+    }
+  }
+}

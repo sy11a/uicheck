@@ -1,0 +1,249 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+[assembly: CLSCompliant(false)]
+
+namespace Uicheck.Fixture;
+
+/// <summary>
+/// The lab page plus a fake Modern UI screen, served by Kestrel on 127.0.0.1 with a free port.
+/// </summary>
+public sealed partial class FixtureServer : IAsyncDisposable
+{
+    // The shells carry constant ETags on purpose: a reload revalidates, gets 304 and keeps the old bundle.
+    private const string ShellETag = "\"lab-shell-v1\"";
+    private const string ScreenETag = "\"lab-screen-v1\"";
+
+    // The placeholder must not be a prefix of the identifier the bundle publishes (window.__BUILD__).
+    private const string BuildPlaceholder = "__BUILD_ID__";
+    private const string HashPlaceholder = "__BUNDLE_HASH__";
+
+    private readonly WebApplication _app;
+    private readonly Lock _lock = new();
+    private string _build = "b1";
+    private int _counter = 1;
+
+    private FixtureServer(WebApplication app)
+    {
+        _app = app;
+        BaseAddress = new Uri("http://127.0.0.1:0");
+    }
+
+    public Uri BaseAddress { get; private set; }
+
+    public string Build
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _build;
+            }
+        }
+    }
+
+    public static async Task<FixtureServer> StartAsync(CancellationToken ct = default)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
+        _ = builder.Logging.ClearProviders();
+        WebApplication app = builder.Build();
+
+        FixtureServer server = new(app);
+        app.Run(async context => await server.HandleAsync(context).ConfigureAwait(false));
+        await app.StartAsync(ct).ConfigureAwait(false);
+
+        string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        server.BaseAddress = new Uri(address);
+        return server;
+    }
+
+    public Task DeployAsync()
+    {
+        _ = NextBuild();
+        return Task.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.StopAsync(CancellationToken.None).ConfigureAwait(false);
+        await _app.DisposeAsync().ConfigureAwait(false);
+    }
+
+    [GeneratedRegex(@"^/Scripts/Screens/(?<id>[A-Z0-9]+)\.(?<hash>[0-9a-f]+)\.bundle\.js$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BundlePath { get; }
+
+    private static async Task WriteTextAsync(HttpContext context, int status, string body, string contentType, string? cacheControl = null, string? etag = null)
+    {
+        HttpResponse response = context.Response;
+        response.StatusCode = status;
+        response.ContentType = contentType;
+        if (cacheControl is not null)
+        {
+            response.Headers.CacheControl = cacheControl;
+        }
+
+        if (etag is not null)
+        {
+            response.Headers.ETag = etag;
+        }
+
+        await response.WriteAsync(body, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private static async Task NotFoundAsync(HttpContext context) =>
+        await WriteTextAsync(context, 404, "not found", "text/plain; charset=utf-8").ConfigureAwait(false);
+
+    private static async Task ShellAsync(HttpContext context, string etag, string body)
+    {
+        if (context.Request.Headers.IfNoneMatch.ToString() == etag)
+        {
+            context.Response.StatusCode = 304;
+            context.Response.Headers.CacheControl = "max-age=600";
+            context.Response.Headers.ETag = etag;
+            return;
+        }
+
+        await WriteTextAsync(context, 200, body, "text/html; charset=utf-8", "max-age=600", etag).ConfigureAwait(false);
+    }
+
+    private string NextBuild()
+    {
+        lock (_lock)
+        {
+            _counter++;
+            _build = "b" + _counter.ToString(CultureInfo.InvariantCulture);
+            return _build;
+        }
+    }
+
+    private async Task HandleAsync(HttpContext context)
+    {
+        string path = context.Request.Path.Value ?? "/";
+        string build = Build;
+
+        if (HttpMethods.IsGet(context.Request.Method))
+        {
+            await HandleGetAsync(context, path, build).ConfigureAwait(false);
+            return;
+        }
+
+        if (HttpMethods.IsPost(context.Request.Method))
+        {
+            if (path is "/api/save")
+            {
+                await WriteTextAsync(context, 200, LabData.SavePayload(build), "application/json", "no-store").ConfigureAwait(false);
+                return;
+            }
+
+            if (path is "/__deploy")
+            {
+                await WriteTextAsync(context, 200, "{\"build\":\"" + NextBuild() + "\"}", "application/json", "no-store").ConfigureAwait(false);
+                return;
+            }
+
+            const string prefix = "/api/screen/";
+            const string suffix = "/save";
+            if (path.StartsWith(prefix, StringComparison.Ordinal) && path.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                ScreenDef? screen = LabData.FindScreen(path[prefix.Length..^suffix.Length]);
+                if (screen is not null)
+                {
+                    await WriteTextAsync(context, 200, screen.SavePayload(), "application/json", "no-store").ConfigureAwait(false);
+                    return;
+                }
+            }
+        }
+
+        await NotFoundAsync(context).ConfigureAwait(false);
+    }
+
+    private static async Task HandleGetAsync(HttpContext context, string path, string build)
+    {
+        if (path is "/" or "/index.html")
+        {
+            string html = LabData.Resource("index.html")
+                .Replace(BuildPlaceholder, build, StringComparison.Ordinal)
+                .Replace("<!--NAV_LINKS-->", LabData.NavLinks(), StringComparison.Ordinal)
+                .Replace("<!--GRID_ROWS-->", LabData.GridRows(), StringComparison.Ordinal);
+            await ShellAsync(context, ShellETag, html).ConfigureAwait(false);
+            return;
+        }
+
+        if (path is "/__build")
+        {
+            await WriteTextAsync(context, 200, "{\"build\":\"" + build + "\"}", "application/json", "no-store").ConfigureAwait(false);
+            return;
+        }
+
+        if (path is "/favicon.ico")
+        {
+            context.Response.ContentType = "image/png";
+            context.Response.Headers.CacheControl = "public, max-age=86400";
+            await context.Response.Body.WriteAsync(LabData.FaviconPng, context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
+        await HandleGetPrefixedAsync(context, path, build).ConfigureAwait(false);
+    }
+
+    private static async Task HandleGetPrefixedAsync(HttpContext context, string path, string build)
+    {
+        const string appPrefix = "/static/app.";
+        if (path.StartsWith(appPrefix, StringComparison.Ordinal) && path.EndsWith(".js", StringComparison.Ordinal))
+        {
+            string id = path[appPrefix.Length..^".js".Length];
+            string js = LabData.Resource("app.js").Replace(BuildPlaceholder, id, StringComparison.Ordinal);
+            await WriteTextAsync(context, 200, js, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable").ConfigureAwait(false);
+            return;
+        }
+
+        const string wrappers = "/ui/wrappers/";
+        if (path.StartsWith(wrappers, StringComparison.Ordinal))
+        {
+            ScreenDef? screen = LabData.FindScreen(path[wrappers.Length..]);
+            if (screen is null)
+            {
+                await NotFoundAsync(context).ConfigureAwait(false);
+                return;
+            }
+
+            await WriteTextAsync(context, 200, screen.WrapperJson(), "application/json", "no-store").ConfigureAwait(false);
+            return;
+        }
+
+        const string screenPrefix = "/screen/";
+        if (path.StartsWith(screenPrefix, StringComparison.Ordinal))
+        {
+            ScreenDef? screen = LabData.FindScreen(path[screenPrefix.Length..]);
+            if (screen is null)
+            {
+                await NotFoundAsync(context).ConfigureAwait(false);
+                return;
+            }
+
+            await ShellAsync(context, ScreenETag, screen.PageHtml(build)).ConfigureAwait(false);
+            return;
+        }
+
+        Match bundle = BundlePath.Match(path);
+        if (bundle.Success && LabData.FindScreen(bundle.Groups["id"].Value) is not null)
+        {
+            // Any hash is served, so a page holding an old bundle url keeps running the old bundle.
+            string js = LabData.Resource("screen.bundle.js").Replace(HashPlaceholder, bundle.Groups["hash"].Value, StringComparison.Ordinal);
+            await WriteTextAsync(context, 200, js, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable").ConfigureAwait(false);
+            return;
+        }
+
+        await NotFoundAsync(context).ConfigureAwait(false);
+    }
+}

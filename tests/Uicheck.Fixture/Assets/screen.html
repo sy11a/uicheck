@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__SCREEN_ID__ - fake Modern UI screen</title>
+<style>
+  body { margin: 0; padding: 12px; font: 13px/1.4 "Segoe UI", Arial, sans-serif; }
+  fieldset { display: grid; grid-template-columns: repeat(4, minmax(160px, 1fr)); gap: 6px 14px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+  th, td { border: 1px solid #dcdfe4; padding: 2px 6px; text-align: left; white-space: nowrap; }
+</style>
+</head>
+<body data-screen="__SCREEN_ID__">
+<div id="toolbar" role="toolbar"><button id="__ACTION_ID__" type="button">Save</button></div>
+<fieldset id="__FORM_ID__">
+<!--FIELDS-->
+</fieldset>
+<table id="__GRID_ID__">
+<thead><tr><!--HEADERS--></tr></thead>
+<tbody>
+<!--ROWS-->
+</tbody>
+</table>
+<script src="/Scripts/Screens/__SCREEN_ID__.__HASH__.bundle.js" defer></script>
+</body>
+</html>
