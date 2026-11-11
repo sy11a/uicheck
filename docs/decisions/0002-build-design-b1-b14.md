@@ -24,10 +24,24 @@
 | B13 | Test graph (scope) | The edge from a code change to screens stays in acutools, which owns the code graph. This repo adds `[Category(ScreenID)]` (M2), and in M3 `uicheck run --screens A,B`: a stale check first, then `dotnet test --filter` in `parkDir`, one line per test and a trace zip on failure. The acutools issue is filed on the operator's word. |
 | B14 | Host concurrency (added) | One host per site profile, with one context and one page by default. Commands go through a single queue. A command that waits more than 5 s answers `busy: <cmd> since <t>` with exit 4. A lock file in `<state>` allows one host per site, and a stale lock (dead PID) is taken over. A command that finds no host starts one and waits for its pipe. `--session <name>` gives an isolated context in the same host (its own page, marks and journal) for parallel agents. When the browser crashes, it restarts on the next command, and the answer says the marks were lost. This is concurrency code, so its PR gets the Opus review. |
 
+## Amendments (operator, 2026-11-11, after the grilling)
+
+- **B10/B12, signatures.** Sy11a.Analyzers is not signed (`dotnet nuget verify`: NU3004), and
+  `signatureValidationMode=require` has no per-source exemption. So `nuget.config` stays on the default mode, with
+  source mapping (`Sy11a.*` only from the `github` source, everything else from nuget.org). A verify script in the
+  gate runs `dotnet nuget verify` over every locked package except `Sy11a.*` and accepts only the Microsoft,
+  nuget.org-repository or Verify-author signers. It fails closed on anything else.
+- **B10/B12, test framework.** This repo's own tests use xUnit v3, as the sy11a policy and sy11a-test expect.
+  NUnit appears only in `Uicheck.Testing` and the parked tests (M2).
+- **B7, from R1** ([research note](../research/r1-modern-ui-build-marker-and-wrappers.md)). The Modern UI documents
+  no build marker. Acuui's stale check compares the hashed per-screen bundle name
+  (`<ScreenID>.<hash>.bundle.js`) loaded in the page with the one the server serves now (no-store), plus
+  Resource Timing. The server-side hint is **Reset Caches on Apply Updates (SM203510)**, not "Clear Caches". The
+  documented order after a rebuild is restart the application, hard refresh, then Reset Caches. The app-pool
+  recycle after a schema change is confirmed.
+
 ## Open
 
-- **The Modern UI build marker** that acuui's stale check reads (B7). To research from public docs (GLM-5.3) before
-  the acuui slice.
 - **Census numbers** from work. They may revise B6.
 
 ## Consequences

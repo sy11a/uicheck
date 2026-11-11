@@ -106,7 +106,9 @@ server's build URL, plus the main bundle's Resource Timing (`transferSize`, `del
 - Acumatica facts come from public docs only. The fake `/ui/wrappers` follows the documented shape.
 - Opus review: the host and concurrency slice, and the sites, state and login slice.
 
+Acuui's stale check uses the hashed per-screen bundle name, and its hint names Reset Caches on SM203510 (decision
+0002, amendments). This repo's own tests use xUnit v3. Package signatures are checked by a gate script (amendments).
+
 ## Open
 
-- The Modern UI build marker (research before the acuui slice).
 - Census numbers (may revise the M1 command set).
