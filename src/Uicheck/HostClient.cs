@@ -81,7 +81,9 @@ internal sealed class HostClient
             StateDirectoryOwner.Instance);
         if (!check.IsReady)
         {
-            return new HostReply(check.Message, (int)ExitCode.Unavailable);
+            // The guard gives the code of the refusal: a state directory inside a git
+            // work tree is a usage error, the other refusals are a site that is not there.
+            return new HostReply(check.Message, (int)check.Code);
         }
 
         using Process? host = StartHost();

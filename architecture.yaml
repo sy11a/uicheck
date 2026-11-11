@@ -2,7 +2,7 @@
 version: 1
 layers:
   Uicheck-Core:
-    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host"]
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites"]
   Uicheck-Acuui:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:
@@ -24,9 +24,15 @@ rules:
   - from: "Uicheck-Cli"
     to: ["N:System.CommandLine", "N:System.CommandLine.*"]
     principle: "cli-parses-the-command-line"
-  # The core drives the browser: the rule for Microsoft.Playwright comes back with the
-  # first Playwright code. The scaffold references the package but uses no type of it
-  # yet, and a rule that allows no use is a dead rule.
+  # The core drives the browser: the command line asks the core, and the core owns the
+  # browser of the site (decision 0002 B4).
+  - from: "Uicheck-Core"
+    to: ["N:Microsoft.Playwright"]
+    principle: "the-core-drives-the-browser"
+  # The state of a site lives in the paths of the host: the core keeps them together.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Host"]
+    principle: "the-core-keeps-the-state-of-a-site"
   - from: "Uicheck-Core"
     to: ["@dotnet-core"]
     principle: "one-process-host-io"

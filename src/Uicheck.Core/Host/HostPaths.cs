@@ -26,6 +26,9 @@ public sealed class HostPaths
     // The name of the log file of the host.
     private const string LogFileName = "host.log";
 
+    // The name of the file with the state of the login of the site.
+    private const string StorageStateFileName = "storage-state.json";
+
     // The number of bytes of the hash of the state directory that the pipe name carries.
     private const int HashLength = 8;
 
@@ -51,6 +54,7 @@ public sealed class HostPaths
         PidPath = Path.Combine(StateDirectory, PidFileName);
         SocketPath = Path.Combine(StateDirectory, SocketFileName);
         LogPath = Path.Combine(StateDirectory, LogFileName);
+        StorageStatePath = Path.Combine(StateDirectory, StorageStateFileName);
         PipeName = OperatingSystem.IsWindows() ? PipePrefix + Hash(StateDirectory) : SocketPath;
         SocketPathTooLongMessage = SocketPathFits
             ? null
@@ -99,6 +103,13 @@ public sealed class HostPaths
     /// The log of the host.
     /// </summary>
     public string LogPath { get; }
+
+    /// <summary>
+    /// The file with the state of the login of the site: the cookies of the user. It is a
+    /// secret of the user alone, and it never reaches an answer, a spill or the log
+    /// (decision 0002 B4).
+    /// </summary>
+    public string StorageStatePath { get; }
 
     /// <summary>
     /// The out directory of a session: the spills of that session.

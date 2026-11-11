@@ -61,7 +61,7 @@ public sealed class HostServer : IDisposable
             _options.StateDirectoryOwner);
         if (!check.IsReady)
         {
-            return new HostOutcome((int)ExitCode.Unavailable, check.Message);
+            return new HostOutcome((int)check.Code, check.Message);
         }
 
         HostLock? hostLock = null;

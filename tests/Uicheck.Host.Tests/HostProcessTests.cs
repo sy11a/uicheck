@@ -98,6 +98,34 @@ public sealed partial class HostProcessTests
     }
 
     [Fact]
+    public async Task Ping_WithAStateDirectoryInsideAGitWorkTree_ExitsCode2AndStartsNoHostAsync()
+    {
+        using ProcessState repo = new();
+        string state = System.IO.Path.Combine(repo.Path, "state");
+        try
+        {
+            _ = Directory.CreateDirectory(System.IO.Path.Combine(repo.Path, ".git"));
+            using ProcessState inside = new(state);
+
+            (int code, string line) = await inside.RunAsync("ping");
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, TestContext.Current.CancellationToken);
+
+            Assert.Equal(2, code);
+            Assert.Equal("state directory is inside a git work tree: " + state, line);
+            Assert.False(File.Exists(inside.SocketPath));
+            Assert.False(File.Exists(inside.PidPath));
+            Assert.False(Directory.Exists(state));
+        }
+        finally
+        {
+            if (Directory.Exists(repo.Path))
+            {
+                Directory.Delete(repo.Path, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task Ping_WithASymlinkedStateDirectory_ExitsCode3AndStartsNoHostAsync()
     {

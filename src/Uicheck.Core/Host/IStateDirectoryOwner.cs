@@ -1,19 +1,29 @@
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// The proof that a directory belongs to the user that runs now (decision 0002 B4).
-/// The core does not ask the process about itself: the layer that owns the process
-/// proves the ownership and gives the proof to the guard.
+/// The owner of a directory: the proof that the directory belongs to the user that runs
+/// now (decision 0002 B4). The core does not ask the process about itself: the layer
+/// that owns the process reads the owner and gives it to the guard.
 /// </summary>
+[CLSCompliant(false)]
 public interface IStateDirectoryOwner
 {
     /// <summary>
-    /// Tells whether the directory belongs to the user that runs now.
+    /// The owner of the path: the user that owns it. The proof does not follow a link,
+    /// so the owner of a link is the owner of the link itself. Null when the owner could
+    /// not be read: that is no proof.
     /// </summary>
     /// <param name="path">The path of the directory.</param>
     /// <returns>
-    /// True when the directory belongs to the current user; false when it belongs to
-    /// another user or when the proof itself failed.
+    /// The number of the user that owns the path, or null when the owner could not be
+    /// read.
     /// </returns>
-    bool BelongsToCurrentUser(string path);
+    [CLSCompliant(false)]
+    uint? OwnerOf(string path);
+
+    /// <summary>
+    /// The user that runs now: the effective user of the process.
+    /// </summary>
+    [CLSCompliant(false)]
+    uint CurrentUser { get; }
 }

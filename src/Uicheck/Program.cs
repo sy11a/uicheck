@@ -6,6 +6,7 @@ using Uicheck.Acuui;
 using Uicheck.Core;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
 
 [assembly: CLSCompliant(true)]
 
@@ -16,6 +17,16 @@ internal static partial class Program
 {
     // The environment variable that holds the state directory of the tool.
     internal const string StateDirectoryVariable = "UICHECK_STATE_DIR";
+
+    // The environment variable that holds the state root of the XDG.
+    private const string XdgStateHomeVariable = "XDG_STATE_HOME";
+
+    // The environment variable that holds the home of the user.
+    private const string HomeVariable = "HOME";
+
+    // The line that says the user has no home directory: the tool never takes the
+    // current directory for a home.
+    internal const string NoHomeDirectory = "no home directory: set UICHECK_CONFIG_DIR and UICHECK_STATE_DIR";
 
     // The session used when the command line names none.
     internal const string DefaultSession = "default";
@@ -31,7 +42,7 @@ internal static partial class Program
     // The body of the entry point; a test calls it without starting the process.
     internal static int Run(string[] args)
     {
-        RootCommand rootCommand = BuildRootCommand(out HostCommand host);
+        RootCommand rootCommand = BuildRootCommand(out HostCommand host, out Option<string> site);
         ParseResult parseResult = rootCommand.Parse(args);
         if (parseResult.Errors.Count > 0)
         {
@@ -46,21 +57,50 @@ internal static partial class Program
             return parseResult.Invoke();
         }
 
+        // The name of the site is the name of a directory of the state: a name that is
+        // not one is a wrong command line.
+        string siteName = parseResult.GetValue(site) ?? DefaultSite;
+        if (!SiteName.IsValid(siteName))
+        {
+            Console.Error.WriteLine(BadSiteName(siteName));
+            return (int)ExitCode.Usage;
+        }
+
+        // The file of the sites of the user: the commands that need only the state
+        // directory of a site work without it, and a file that is there but does not load
+        // answers its line of error.
+        SiteProfilesResult profiles = SiteConfig.Load();
+        if (profiles.Error is { } error)
+        {
+            Console.Out.WriteLine(error);
+            return (int)ExitCode.Usage;
+        }
+
+        // The profile of the site: the host reads the timeout of the site out of it, and
+        // the layer of the site must be one of the compiled layers.
+        SiteProfile? profile = profiles.Profiles is { } sites ? sites.Find(siteName) : null;
+        if (profile is not null && !SiteConfig.LayerIsCompiled(profile.Layer))
+        {
+            Console.Out.WriteLine("unknown layer: " + profile.Layer);
+            return (int)ExitCode.Usage;
+        }
+
         // The host runs outside the pipeline of the command line: the pipeline takes the
         // signals of the terminal itself and ends the process two seconds after them, and
         // a host that a client started must survive the Ctrl+C of the terminal. The host
         // takes the signals on its own.
         if (host.Matches(parseResult))
         {
-            return host.Run(parseResult);
+            return host.Run(parseResult, profile);
         }
 
         return parseResult.Invoke();
     }
 
-    // The state directory of a site: the environment variable when it is set, the local
-    // application data of the user otherwise (decision 0002 B4).
-    internal static string StateDirectory(string site)
+    // The state directory of a site: the environment variable when it is set, the state
+    // root of the user otherwise (decision 0002 B4). The environment variable is the
+    // state directory of the site itself. Null when the user has no home directory.
+    internal static string? StateDirectory(string site)
     {
         string? configured = Environment.GetEnvironmentVariable(StateDirectoryVariable);
         if (!string.IsNullOrWhiteSpace(configured))
@@ -68,21 +108,52 @@ internal static partial class Program
             return configured;
         }
 
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrEmpty(local))
-        {
-            local = Environment.CurrentDirectory;
-        }
-
-        return Path.Combine(local, "uicheck", HostPaths.SafeName(site));
+        string? root = StateRoot();
+        return root is null ? null : Path.Combine(root, HostPaths.SafeName(site));
     }
 
-    // The out directory of a session: the spills of that session.
-    internal static string OutputDirectory(string site, string session) =>
-        Path.Combine(StateDirectory(site), "out", HostPaths.SafeName(session));
+    // The root of the state of the sites: the local application data of the user on
+    // Windows, the state directory of the XDG on the other systems. Null when the user
+    // has no home directory: the current directory is never a home.
+    internal static string? StateRoot()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(local) || !Path.IsPathRooted(local))
+            {
+                return null;
+            }
+
+            return Path.Combine(local, "uicheck");
+        }
+
+        return UserRoot(XdgStateHomeVariable, ".local", "state");
+    }
+
+    // The root of a directory of the user: the XDG variable when it names a rooted
+    // path, the home of the user otherwise. Null when the user has no home directory.
+    internal static string? UserRoot(string xdgVariable, params string[] homeParts)
+    {
+        string? xdg = Environment.GetEnvironmentVariable(xdgVariable);
+        if (!string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg))
+        {
+            return Path.Combine(xdg, "uicheck");
+        }
+
+        string? home = Environment.GetEnvironmentVariable(HomeVariable);
+        return !string.IsNullOrWhiteSpace(home) && Path.IsPathRooted(home)
+            ? Path.Combine([home, .. homeParts, "uicheck"])
+            : null;
+    }
+
+    // The line of a bad site name: the name only when it is a plain name, so that no
+    // control character of the command line reaches the console.
+    internal static string BadSiteName(string name) =>
+        SiteName.IsPlain(name) ? "bad site name: " + name : "bad site name";
 
     // The root command with its subcommands and its global options.
-    private static RootCommand BuildRootCommand(out HostCommand host)
+    private static RootCommand BuildRootCommand(out HostCommand host, out Option<string> site)
     {
         RootCommand rootCommand = new("Question-shaped UI checks for an agent");
 
@@ -92,19 +163,21 @@ internal static partial class Program
             DefaultValueFactory = _ => DefaultSession,
             Recursive = true,
         };
-        Option<string> site = new("--site")
+        Option<string> siteOption = new("--site")
         {
             Description = "The site: the profile the host of the commands belongs to (decision 0002 B4).",
             DefaultValueFactory = _ => DefaultSite,
             Recursive = true,
         };
         rootCommand.Add(session);
-        rootCommand.Add(site);
+        rootCommand.Add(siteOption);
 
-        AddMore(rootCommand, site, session);
-        AddHostCommands(rootCommand, site, session);
-        host = AddHost(rootCommand, site);
+        AddMore(rootCommand, siteOption, session);
+        LoginCommand.Add(rootCommand);
+        AddHostCommands(rootCommand, siteOption, session);
+        host = AddHost(rootCommand, siteOption);
 
+        site = siteOption;
         return rootCommand;
     }
 
@@ -204,7 +277,31 @@ internal static partial class Program
     {
         string siteName = result.GetValue(site) ?? DefaultSite;
         string sessionName = result.GetValue(session) ?? DefaultSession;
-        Answer answer = More.Read(OutputDirectory(siteName, sessionName), result.GetValue(sequence), result.GetValue(from));
+        string? stateDirectory = StateDirectory(siteName);
+        if (stateDirectory is null)
+        {
+            Console.Out.WriteLine(NoHomeDirectory);
+            return (int)ExitCode.Usage;
+        }
+
+        HostPaths paths = new(stateDirectory, siteName);
+
+        // The guard runs first: the spills of a session live in the state directory of the
+        // site, and that directory belongs to the user alone.
+        StateDirectoryCheck check = StateDirectoryGuard.Prepare(
+            paths.StateDirectory,
+            Environment.IsPrivilegedProcess,
+            StateDirectoryOwner.Instance);
+        if (!check.IsReady)
+        {
+            Console.Out.WriteLine(check.Message);
+            return (int)check.Code;
+        }
+
+        Answer answer = More.Read(
+            paths.OutputDirectory(sessionName),
+            result.GetValue(sequence),
+            result.GetValue(from));
         Console.Out.WriteLine(answer.Line);
         return (int)answer.Code;
     }
@@ -220,7 +317,14 @@ internal static partial class Program
     {
         string siteName = result.GetValue(site) ?? DefaultSite;
         string sessionName = result.GetValue(session) ?? DefaultSession;
-        HostClient client = new(new HostPaths(StateDirectory(siteName), siteName), sessionName);
+        string? stateDirectory = StateDirectory(siteName);
+        if (stateDirectory is null)
+        {
+            await Console.Out.WriteLineAsync(NoHomeDirectory).ConfigureAwait(false);
+            return (int)ExitCode.Usage;
+        }
+
+        HostClient client = new(new HostPaths(stateDirectory, siteName), sessionName);
         HostReply? reply = await client
             .SendAsync(command, [], startIfMissing, cancellationToken)
             .ConfigureAwait(false);
@@ -472,14 +576,21 @@ internal static partial class Program
             parseResult.CommandResult?.Command == _command;
 
         // Runs the host of the site in the foreground of this process and waits for it.
-        internal int Run(ParseResult parseResult)
+        internal int Run(ParseResult parseResult, SiteProfile? profile)
         {
             string siteName = parseResult.GetValue(_site) ?? DefaultSite;
-            HostPaths paths = new(StateDirectory(siteName), siteName);
+            string? stateDirectory = StateDirectory(siteName);
+            if (stateDirectory is null)
+            {
+                Console.Out.WriteLine(NoHomeDirectory);
+                return (int)ExitCode.Usage;
+            }
+
+            HostPaths paths = new(stateDirectory, siteName);
             HostOptions options = new()
             {
                 BusyWait = TimeSpan.FromMilliseconds(parseResult.GetValue(_busyMilliseconds)),
-                IdleTimeout = TimeSpan.FromSeconds(parseResult.GetValue(_idleSeconds)),
+                IdleTimeout = IdleTimeout(parseResult, profile),
                 // The core does not ask the process about itself: the layer that owns the
                 // process tells the host whether it runs as root (decision 0002 B4).
                 IsPrivileged = Environment.IsPrivilegedProcess,
@@ -490,6 +601,22 @@ internal static partial class Program
 
             return RunHost(paths, options, parseResult.GetValue(_detached));
         }
+
+        // The idle timeout of the host: the profile of the site holds it, and the command
+        // line holds it too. The command line wins when it was given.
+        private TimeSpan IdleTimeout(ParseResult parseResult, SiteProfile? profile)
+        {
+            if (profile?.IdleMinutes is { } minutes && !IdleSecondsGiven(parseResult))
+            {
+                return TimeSpan.FromMinutes(minutes);
+            }
+
+            return TimeSpan.FromSeconds(parseResult.GetValue(_idleSeconds));
+        }
+
+        // Tells whether the command line gave the idle timeout itself.
+        private bool IdleSecondsGiven(ParseResult parseResult) =>
+            parseResult.GetResult(_idleSeconds) is { Implicit: false };
 
         // Runs the host and waits for it: the host owns the process until it leaves, and
         // the process of the host cannot wait inside the pipeline of the command line.
@@ -537,10 +664,10 @@ internal static partial class Program
         [LibraryImport("libc", EntryPoint = "geteuid", SetLastError = true)]
         internal static partial uint Geteuid();
 
-        // The ownership of a path, without following a link: the call succeeds only for the
-        // owner of the path, and the group is left as it is.
+        // The owner of a path, without following a link: the call of Linux that fills the
+        // owner of the path into a buffer.
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        [LibraryImport("libc", EntryPoint = "lchown", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
-        internal static partial int Lchown(string path, uint uid, uint gid);
+        [LibraryImport("libc", EntryPoint = "statx", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+        internal static partial int Statx(int dirfd, string path, int flags, uint mask, ref StatxBuffer buffer);
     }
 }

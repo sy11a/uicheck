@@ -28,5 +28,6 @@ public sealed record HostOptions
     /// 0002 B4). The layer that owns the process gives it: the core does not ask the
     /// process about itself.
     /// </summary>
+    [CLSCompliant(false)]
     public IStateDirectoryOwner? StateDirectoryOwner { get; init; }
 }

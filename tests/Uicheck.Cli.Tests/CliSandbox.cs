@@ -1,0 +1,110 @@
+using Uicheck.Core.Output;
+
+namespace Uicheck.Cli.Tests;
+
+// One test's world: a temp root (owner-only, outside any git work tree) with a state directory and a
+// config directory under it. Run() starts the entry point with the console and both environment
+// variables redirected, and restores them afterwards. The console and the environment are
+// process-wide: the tests that use it are in the "console" collection and run one at a time.
+internal sealed class CliSandbox : IDisposable
+{
+    private const string StateVariable = "UICHECK_STATE_DIR";
+    private const string ConfigVariable = "UICHECK_CONFIG_DIR";
+    private const string HeadlessVariable = "UICHECK_TEST_HEADLESS_LOGIN";
+
+    public CliSandbox()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "uicheck-cli-tests-" + Guid.NewGuid().ToString("N"));
+        StatePath = Path.Combine(Root, "state");
+        ConfigPath = Path.Combine(Root, "config");
+        MakeOwnerOnly(Root);
+    }
+
+    // The root of the sandbox: it belongs to the user alone.
+    public string Root { get; }
+
+    // The state directory of the site (UICHECK_STATE_DIR): not created until a test asks for it.
+    public string StatePath { get; }
+
+    // The config directory (UICHECK_CONFIG_DIR): not created until a test writes a sites.json.
+    public string ConfigPath { get; }
+
+    // True for the tests that log in with --headless: the variable that opens the option is set
+    // for the run only.
+    public bool AllowHeadless { get; set; }
+
+    public string SitesFile => Path.Combine(ConfigPath, "sites.json");
+
+    // Writes the sites.json of the sandbox.
+    public void WriteSites(string json)
+    {
+        _ = Directory.CreateDirectory(ConfigPath);
+        File.WriteAllText(SitesFile, json);
+    }
+
+    // Makes the state directory (owner-only).
+    public void MakeStateDirectory() => MakeOwnerOnly(StatePath);
+
+    // Prepares spill 1 of a session through the writer, in an owner-only state directory.
+    public void Spill(string session, IReadOnlyList<string> items)
+    {
+        MakeStateDirectory();
+        _ = new AnswerWriter(Path.Combine(StatePath, "out", session)).List("tree", "nodes", items);
+    }
+
+    // Runs the entry point; the result is the exit code and what went to stdout and stderr.
+    public (int ExitCode, string Out, string Error) Run(params string[] arguments)
+    {
+        TextWriter originalOut = Console.Out;
+        TextWriter originalError = Console.Error;
+        string? originalState = Environment.GetEnvironmentVariable(StateVariable);
+        string? originalConfig = Environment.GetEnvironmentVariable(ConfigVariable);
+        string? originalHeadless = Environment.GetEnvironmentVariable(HeadlessVariable);
+        using StringWriter capturedOut = new();
+        using StringWriter capturedError = new();
+        try
+        {
+            Console.SetOut(capturedOut);
+            Console.SetError(capturedError);
+            Environment.SetEnvironmentVariable(StateVariable, StatePath);
+            Environment.SetEnvironmentVariable(ConfigVariable, ConfigPath);
+            Environment.SetEnvironmentVariable(HeadlessVariable, AllowHeadless ? "1" : null);
+            int exitCode = Program.Run(arguments);
+            return (exitCode, capturedOut.ToString(), capturedError.ToString());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(StateVariable, originalState);
+            Environment.SetEnvironmentVariable(ConfigVariable, originalConfig);
+            Environment.SetEnvironmentVariable(HeadlessVariable, originalHeadless);
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+        }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(Root))
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // A test directory that stays is not a failure of the test.
+        }
+    }
+
+    private static void MakeOwnerOnly(string path)
+    {
+        _ = Directory.CreateDirectory(path);
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+}

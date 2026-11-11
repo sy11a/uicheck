@@ -1,6 +1,6 @@
 using System.Globalization;
+using System.Runtime.Versioning;
 using Uicheck.Core;
-using Uicheck.Core.Output;
 using Xunit;
 
 [assembly: CLSCompliant(false)]
@@ -11,14 +11,12 @@ namespace Uicheck.Cli.Tests;
 [Collection("console")]
 public sealed class ProgramTests
 {
-    private const string StateVariable = "UICHECK_STATE_DIR";
-
     [Fact]
     public void Run_Version_ReturnsZero()
     {
-        using StateDirectory state = new();
+        using CliSandbox sandbox = new();
 
-        (int exitCode, string _, string _) = RunCaptured(state, "--version");
+        (int exitCode, string _, string _) = sandbox.Run("--version");
 
         Assert.Equal(0, exitCode);
     }
@@ -26,9 +24,9 @@ public sealed class ProgramTests
     [Fact]
     public void Run_Help_ReturnsZero()
     {
-        using StateDirectory state = new();
+        using CliSandbox sandbox = new();
 
-        (int exitCode, string _, string _) = RunCaptured(state, "--help");
+        (int exitCode, string _, string _) = sandbox.Run("--help");
 
         Assert.Equal(0, exitCode);
     }
@@ -36,9 +34,9 @@ public sealed class ProgramTests
     [Fact]
     public void Run_UnknownOption_ReturnsUsage()
     {
-        using StateDirectory state = new();
+        using CliSandbox sandbox = new();
 
-        (int exitCode, string _, string error) = RunCaptured(state, "--no-such-option");
+        (int exitCode, string _, string error) = sandbox.Run("--no-such-option");
 
         Assert.Equal(2, exitCode);
         _ = Assert.Single(error.Split('\n', StringSplitOptions.RemoveEmptyEntries));
@@ -47,9 +45,9 @@ public sealed class ProgramTests
     [Fact]
     public void Run_UnknownCommand_ReturnsUsage()
     {
-        using StateDirectory state = new();
+        using CliSandbox sandbox = new();
 
-        (int exitCode, string _, string error) = RunCaptured(state, "frobnicate");
+        (int exitCode, string _, string error) = sandbox.Run("frobnicate");
 
         Assert.Equal(2, exitCode);
         _ = Assert.Single(error.Split('\n', StringSplitOptions.RemoveEmptyEntries));
@@ -58,9 +56,9 @@ public sealed class ProgramTests
     [Fact]
     public void Run_MoreWithBadOption_ReturnsUsage()
     {
-        using StateDirectory state = new();
+        using CliSandbox sandbox = new();
 
-        (int exitCode, string _, string _) = RunCaptured(state, "more", "1", "--bogus");
+        (int exitCode, string _, string _) = sandbox.Run("more", "1", "--bogus");
 
         Assert.Equal(2, exitCode);
     }
@@ -68,9 +66,9 @@ public sealed class ProgramTests
     [Fact]
     public void Run_MoreWithNonNumericSequence_ReturnsUsage()
     {
-        using StateDirectory state = new();
+        using CliSandbox sandbox = new();
 
-        (int exitCode, string _, string _) = RunCaptured(state, "more", "abc");
+        (int exitCode, string _, string _) = sandbox.Run("more", "abc");
 
         Assert.Equal(2, exitCode);
     }
@@ -78,10 +76,10 @@ public sealed class ProgramTests
     [Fact]
     public void Run_MoreOnPreparedSpill_ReturnsZeroAndOneLine()
     {
-        using StateDirectory state = new();
-        state.Spill("default", Items(12));
+        using CliSandbox sandbox = new();
+        sandbox.Spill("default", Items(12));
 
-        (int exitCode, string output, string _) = RunCaptured(state, "more", "1");
+        (int exitCode, string output, string _) = sandbox.Run("more", "1");
 
         Assert.Equal(0, exitCode);
         Assert.Equal("1 lines 0-11 of 12: " + string.Join("; ", Items(12)) + "\n", output.Replace("\r\n", "\n", StringComparison.Ordinal));
@@ -90,10 +88,10 @@ public sealed class ProgramTests
     [Fact]
     public void Run_MoreWithFrom_ReadsFromThatLine()
     {
-        using StateDirectory state = new();
-        state.Spill("default", Items(12));
+        using CliSandbox sandbox = new();
+        sandbox.Spill("default", Items(12));
 
-        (int exitCode, string output, string _) = RunCaptured(state, "more", "1", "--from", "10");
+        (int exitCode, string output, string _) = sandbox.Run("more", "1", "--from", "10");
 
         Assert.Equal(0, exitCode);
         Assert.Equal("1 lines 10-11 of 12: item11; item12", output.TrimEnd());
@@ -102,10 +100,10 @@ public sealed class ProgramTests
     [Fact]
     public void Run_MoreWithMissingSequence_ReturnsUnavailable()
     {
-        using StateDirectory state = new();
-        state.Spill("default", Items(12));
+        using CliSandbox sandbox = new();
+        sandbox.Spill("default", Items(12));
 
-        (int exitCode, string output, string _) = RunCaptured(state, "more", "9");
+        (int exitCode, string output, string _) = sandbox.Run("more", "9");
 
         Assert.Equal(3, exitCode);
         Assert.Equal("no output 9", output.TrimEnd());
@@ -114,15 +112,211 @@ public sealed class ProgramTests
     [Fact]
     public void Run_Session_ReadsThatSessionsOutDirectory()
     {
-        using StateDirectory state = new();
-        state.Spill("x", Items(12));
+        using CliSandbox sandbox = new();
+        sandbox.Spill("x", Items(12));
 
-        (int exitCode, string output, string _) = RunCaptured(state, "--session", "x", "more", "1");
-        (int otherCode, string _, string _) = RunCaptured(state, "more", "1");
+        (int exitCode, string output, string _) = sandbox.Run("--session", "x", "more", "1");
+        (int otherCode, string _, string _) = sandbox.Run("more", "1");
 
         Assert.Equal(0, exitCode);
         Assert.StartsWith("1 lines 0-11 of 12: item1;", output, StringComparison.Ordinal);
         Assert.Equal(3, otherCode);
+    }
+
+    [Theory]
+    [InlineData("a/b")]
+    [InlineData("..")]
+    [InlineData(".")]
+    [InlineData("a b")]
+    [InlineData("a\u001b[31m")]
+    public void Run_BadSiteName_ReturnsUsageOnEveryCommand(string site)
+    {
+        using CliSandbox sandbox = new();
+
+        (int moreCode, string _, string moreError) = sandbox.Run("--site", site, "more", "1");
+        (int pingCode, string _, string pingError) = sandbox.Run("--site", site, "ping");
+
+        Assert.Equal(2, moreCode);
+        // Only a plain name (letters, digits, dot, underscore, dash) is echoed.
+        string expected = site is ".." or "." ? "bad site name: " + site : "bad site name";
+        Assert.Equal(expected, moreError.Trim());
+        Assert.Equal(2, pingCode);
+        Assert.Equal(expected, pingError.Trim());
+        Assert.DoesNotContain('\u001b', moreError + pingError);
+        Assert.False(Directory.Exists(sandbox.StatePath));
+    }
+
+    [Fact]
+    public void Run_BadSiteNameOf65Characters_ReturnsUsage()
+    {
+        using CliSandbox sandbox = new();
+        string site = new('a', 65);
+
+        (int exitCode, string _, string error) = sandbox.Run("--site", site, "more", "1");
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal("bad site name", error.Trim());
+    }
+
+    [Fact]
+    public void Run_SitesFileWithAnUnknownProperty_ReturnsUsageWithItsLine()
+    {
+        using CliSandbox sandbox = new();
+        sandbox.WriteSites("{ \"sites\": { \"a\": { \"bogus\": 1 } } }");
+
+        (int exitCode, string output, string _) = sandbox.Run("more", "1");
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal("sites.json: unknown property 'bogus' (line 1)", output.Trim());
+        Assert.False(Directory.Exists(sandbox.StatePath));
+    }
+
+    [Fact]
+    public void Run_SitesFileThatIsNotJson_ReturnsUsageForEveryCommand()
+    {
+        using CliSandbox sandbox = new();
+        sandbox.WriteSites("{ not json");
+
+        (int moreCode, string moreOutput, string _) = sandbox.Run("more", "1");
+        (int pingCode, string pingOutput, string _) = sandbox.Run("ping");
+
+        Assert.Equal(2, moreCode);
+        Assert.Equal(2, pingCode);
+        Assert.StartsWith("sites.json: ", moreOutput, StringComparison.Ordinal);
+        Assert.StartsWith("sites.json: ", pingOutput, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(sandbox.StatePath));
+    }
+
+    [Fact]
+    public void Run_SiteWithALayerThatIsNotCompiled_ReturnsUsage()
+    {
+        using CliSandbox sandbox = new();
+        sandbox.WriteSites(
+            "{ \"sites\": { \"default\": { \"baseUrl\": \"http://x/\", \"layer\": \"nolayer\", \"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" } } } }");
+
+        (int exitCode, string output, string _) = sandbox.Run("more", "1");
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal("unknown layer: nolayer", output.Trim());
+    }
+
+    [Fact]
+    public void Run_MoreWithoutASitesFile_StillWorks()
+    {
+        using CliSandbox sandbox = new();
+        sandbox.Spill("default", Items(12));
+
+        (int exitCode, string _, string _) = sandbox.Run("more", "1");
+
+        Assert.Equal(0, exitCode);
+        Assert.False(File.Exists(sandbox.SitesFile));
+    }
+
+    [Fact]
+    public void Run_LoginWithoutASitesFile_ReturnsUsage()
+    {
+        using CliSandbox sandbox = new();
+
+        (int exitCode, string output, string _) = sandbox.Run("login", "lab");
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal("no sites.json: " + sandbox.SitesFile, output.Trim());
+        Assert.False(Directory.Exists(sandbox.StatePath));
+    }
+
+    [Fact]
+    public void Run_LoginWithAnUnknownSite_ReturnsUsage()
+    {
+        using CliSandbox sandbox = new();
+        sandbox.WriteSites(
+            "{ \"sites\": { \"lab\": { \"baseUrl\": \"http://127.0.0.1:1/\", \"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" } } } }");
+
+        (int exitCode, string output, string _) = sandbox.Run("login", "other");
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal("unknown site: other", output.Trim());
+        Assert.False(Directory.Exists(sandbox.StatePath));
+    }
+
+    [Fact]
+    public void Run_LoginWithABadSiteName_ReturnsUsage()
+    {
+        using CliSandbox sandbox = new();
+
+        (int exitCode, string _, string error) = sandbox.Run("login", "a/b");
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal("bad site name", error.Trim());
+    }
+
+    [Fact]
+    public void Run_LoginWithoutASite_ReturnsUsage()
+    {
+        using CliSandbox sandbox = new();
+
+        (int exitCode, string _, string _) = sandbox.Run("login");
+
+        Assert.Equal(2, exitCode);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("121")]
+    public void Run_LoginWithTimeoutOutOfRange_ReturnsUsage(string minutes)
+    {
+        using CliSandbox sandbox = new();
+        sandbox.WriteSites(
+            "{ \"sites\": { \"lab\": { \"baseUrl\": \"http://127.0.0.1:1/\", \"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" } } } }");
+
+        (int exitCode, string _, string _) = sandbox.Run("login", "lab", "--timeout-minutes", minutes);
+
+        Assert.Equal(2, exitCode);
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void Run_MoreWithASymlinkedStateDirectory_ReturnsUnavailable()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
+        using CliSandbox sandbox = new();
+        string target = Path.Combine(sandbox.Root, "target");
+        _ = Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        _ = Directory.CreateSymbolicLink(sandbox.StatePath, target);
+
+        (int exitCode, string output, string _) = sandbox.Run("more", "1");
+
+        Assert.Equal(3, exitCode);
+        Assert.Equal("state directory is a symbolic link: " + sandbox.StatePath, output.Trim());
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void Run_MoreWithAStateDirectoryThatIsNotOwnerOnly_ReturnsUnavailable()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+        using CliSandbox sandbox = new();
+        sandbox.Spill("default", Items(3));
+        File.SetUnixFileMode(
+            sandbox.StatePath,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead);
+
+        (int exitCode, string output, string _) = sandbox.Run("more", "1");
+
+        Assert.Equal(3, exitCode);
+        Assert.Equal("state directory is not owner-only: " + sandbox.StatePath, output.Trim());
+    }
+
+    [Fact]
+    public void Run_MoreWithAStateDirectoryInsideAGitWorkTree_ReturnsUsage()
+    {
+        using CliSandbox sandbox = new();
+        _ = Directory.CreateDirectory(Path.Combine(sandbox.Root, ".git"));
+
+        (int exitCode, string output, string _) = sandbox.Run("more", "1");
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal("state directory is inside a git work tree: " + sandbox.StatePath, output.Trim());
+        Assert.False(Directory.Exists(sandbox.StatePath));
     }
 
     [Fact]
@@ -135,49 +329,4 @@ public sealed class ProgramTests
 
     private static List<string> Items(int count) =>
         [.. Enumerable.Range(1, count).Select(i => "item" + i.ToString(CultureInfo.InvariantCulture))];
-
-    // Runs the entry point with the console and the state variable redirected, and restores both afterwards.
-    private static (int ExitCode, string Out, string Error) RunCaptured(StateDirectory state, params string[] arguments)
-    {
-        TextWriter originalOut = Console.Out;
-        TextWriter originalError = Console.Error;
-        string? originalState = Environment.GetEnvironmentVariable(StateVariable);
-        using StringWriter capturedOut = new();
-        using StringWriter capturedError = new();
-        try
-        {
-            Console.SetOut(capturedOut);
-            Console.SetError(capturedError);
-            Environment.SetEnvironmentVariable(StateVariable, state.Path);
-            int exitCode = Program.Run(arguments);
-            return (exitCode, capturedOut.ToString(), capturedError.ToString());
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(StateVariable, originalState);
-            Console.SetOut(originalOut);
-            Console.SetError(originalError);
-        }
-    }
-
-    // A temp state directory, deleted on dispose.
-    private sealed class StateDirectory : IDisposable
-    {
-        public string Path { get; } =
-            System.IO.Path.Combine(System.IO.Path.GetTempPath(), "uicheck-cli-tests-" + Guid.NewGuid().ToString("N"));
-
-        // Prepares spill 1 of a session through the writer.
-        public void Spill(string session, IReadOnlyList<string> items) =>
-            new AnswerWriter(System.IO.Path.Combine(Path, "out", session)).List("tree", "nodes", items);
-
-        public void Dispose()
-        {
-            if (!Directory.Exists(Path))
-            {
-                return;
-            }
-
-            Directory.Delete(Path, recursive: true);
-        }
-    }
 }

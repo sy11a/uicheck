@@ -27,8 +27,13 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private const string BuildPlaceholder = "__BUILD_ID__";
     private const string HashPlaceholder = "__BUNDLE_HASH__";
 
+    private const string LoginPrefix = "/__login/";
+    private const string LoginCookie = "lab_session";
+
     private readonly WebApplication _app;
     private readonly Lock _lock = new();
+    private readonly HashSet<string> _sessions = new(StringComparer.Ordinal);
+    private int _sessionCounter;
     private string _build = "b1";
     private int _counter = 1;
 
@@ -65,6 +70,62 @@ public sealed partial class FixtureServer : IAsyncDisposable
         string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         server.BaseAddress = new Uri(address);
         return server;
+    }
+
+    /// <summary>
+    /// Ends every login session of the login area: a cookie that was valid is refused from now on.
+    /// </summary>
+    public void InvalidateLoginSessions()
+    {
+        lock (_lock)
+        {
+            _sessions.Clear();
+        }
+    }
+
+    // The login area: /__login/auto signs in by itself (a cookie and a redirect), /__login/home shows
+    // #signed-in only to a valid cookie, /__login/invalidate ends every session.
+    private async Task HandleLoginAsync(HttpContext context, string path)
+    {
+        if (path is LoginPrefix + "auto")
+        {
+            string token;
+            lock (_lock)
+            {
+                _sessionCounter++;
+                token = "lab-session-" + _sessionCounter.ToString(CultureInfo.InvariantCulture);
+                _ = _sessions.Add(token);
+            }
+
+            context.Response.Cookies.Append(LoginCookie, token, new CookieOptions { HttpOnly = true, Path = "/", SameSite = SameSiteMode.Lax });
+            context.Response.Redirect(LoginPrefix + "home");
+            return;
+        }
+
+        if (path is LoginPrefix + "invalidate")
+        {
+            InvalidateLoginSessions();
+            await WriteTextAsync(context, 200, "invalidated", "text/plain; charset=utf-8", "no-store").ConfigureAwait(false);
+            return;
+        }
+
+        if (path is LoginPrefix + "home")
+        {
+            string? cookie = context.Request.Cookies[LoginCookie];
+            bool valid;
+            lock (_lock)
+            {
+                valid = cookie is not null && _sessions.Contains(cookie);
+            }
+
+            string body = "<!doctype html><html><head><title>login lab</title></head><body><h1>login lab</h1>" +
+                (valid ? "<div id=\"signed-in\">signed in</div>" : "<div id=\"signed-out\">signed out</div>") +
+                "</body></html>";
+            await WriteTextAsync(context, 200, body, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            return;
+        }
+
+        await NotFoundAsync(context).ConfigureAwait(false);
     }
 
     public Task DeployAsync()
@@ -133,6 +194,12 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
         if (HttpMethods.IsGet(context.Request.Method))
         {
+            if (path.StartsWith(LoginPrefix, StringComparison.Ordinal))
+            {
+                await HandleLoginAsync(context, path).ConfigureAwait(false);
+                return;
+            }
+
             await HandleGetAsync(context, path, build).ConfigureAwait(false);
             return;
         }

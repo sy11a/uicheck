@@ -1,3 +1,5 @@
+using Uicheck.Core.Output;
+
 namespace Uicheck.Core.Host;
 
 /// <summary>
@@ -9,12 +11,13 @@ public sealed record StateDirectoryCheck
     /// <summary>
     /// The answer when the state directory is ready for the host.
     /// </summary>
-    public static StateDirectoryCheck Ready { get; } = new(StateDirectoryRefusal.None, string.Empty);
+    public static StateDirectoryCheck Ready { get; } = new(StateDirectoryRefusal.None, string.Empty, ExitCode.Ok);
 
-    private StateDirectoryCheck(StateDirectoryRefusal refusal, string message)
+    private StateDirectoryCheck(StateDirectoryRefusal refusal, string message, ExitCode code)
     {
         Refusal = refusal;
         Message = message;
+        Code = code;
     }
 
     /// <summary>
@@ -26,6 +29,13 @@ public sealed record StateDirectoryCheck
     /// The line the caller prints when the directory is refused; empty when it is ready.
     /// </summary>
     public string Message { get; }
+
+    /// <summary>
+    /// The exit code the caller gives when the directory is refused: the usage code for a
+    /// state directory inside a git work tree, and the unavailable code for the other
+    /// refusals (decision 0002 B4).
+    /// </summary>
+    public ExitCode Code { get; }
 
     /// <summary>
     /// Tells whether the state directory is ready for the host.
@@ -41,8 +51,13 @@ public sealed record StateDirectoryCheck
     public static StateDirectoryCheck Refused(StateDirectoryRefusal refusal, string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return new StateDirectoryCheck(refusal, Line(refusal, path));
+        return new StateDirectoryCheck(refusal, Line(refusal, path), CodeOf(refusal));
     }
+
+    // The exit code of each refusal: a state directory inside a git work tree is a wrong
+    // place for the state of a site, and the other refusals are a site that is not there.
+    private static ExitCode CodeOf(StateDirectoryRefusal refusal) =>
+        refusal is StateDirectoryRefusal.InsideGitWorkTree ? ExitCode.Usage : ExitCode.Unavailable;
 
     // The line of each refusal: one line, the path of the directory at the end.
     private static string Line(StateDirectoryRefusal refusal, string path)
@@ -56,6 +71,10 @@ public sealed record StateDirectoryCheck
             StateDirectoryRefusal.Privileged => "refusing to run as root: " + path,
             StateDirectoryRefusal.ForeignParent =>
                 "state directory parent is writable by others: " + path,
+            StateDirectoryRefusal.ForeignParentOwner =>
+                "state directory parent belongs to another user: " + path,
+            StateDirectoryRefusal.InsideGitWorkTree =>
+                "state directory is inside a git work tree: " + path,
             _ => "state directory refused: " + path,
         };
     }
