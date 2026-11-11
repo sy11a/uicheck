@@ -31,6 +31,9 @@
   source mapping (`Sy11a.*` only from the `github` source, everything else from nuget.org). A verify script in the
   gate runs `dotnet nuget verify` over every locked package except `Sy11a.*` and accepts only the Microsoft,
   nuget.org-repository or Verify-author signers. It fails closed on anything else.
+  Follow-up (with the xUnit v3 ruling): the test stack's author signers, xUnit.net and Coverlet (.NET Foundation),
+  are trusted **only for their own ids** (`xunit*`, `coverlet.*`). A package that carries only the nuget.org
+  repository signature, with no author signature, passes on that signature, as the amendment says.
 - **B10/B12, test framework.** This repo's own tests use xUnit v3, as the sy11a policy and sy11a-test expect.
   NUnit appears only in `Uicheck.Testing` and the parked tests (M2).
 - **B7, from R1** ([research note](../research/r1-modern-ui-build-marker-and-wrappers.md)). The Modern UI documents
