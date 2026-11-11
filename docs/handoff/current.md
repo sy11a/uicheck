@@ -16,7 +16,10 @@
 
 ## Next step
 
-1. S5 (#7, sites + login, security: Opus review). Then S6 (#8, now including the browser launch and crash restart),
+1. S5 (#7, sites + login, security: Opus review). Include in S5: `StateDirectoryGuard` also checks the owner
+   (st_uid == euid) and refuses a symlinked state dir (lstat / no-follow), not only the mode bits (automated
+   security review of #20 and Opus review m8; not exploitable with the default path, defence in depth for
+   `UICHECK_STATE_DIR` in shared dirs). Then S6 (#8, now including the browser launch and crash restart),
    S7 (#9), S8 (#10). Backlog: #15.
 
 ## Open questions (operator)
