@@ -14,8 +14,8 @@ affected sy11a-test tiers.
 | S2 fixture | `Uicheck.Fixture`: a port of the lab page (menu, toolbar, 30 fields, a 300-row grid, the 78 KB save, the deploy/stale switch) plus the fake `/ui/wrappers/<ScreenID>` (from R1) | first review |
 | S3 output + CLI | System.CommandLine surface, output cap, spill naming, `more`, exit codes, page-text quoting (small tier) | first review |
 | S4 host | Host mode, named pipe/Unix socket (owner-only), lock with stale takeover, queue and busy, `--session`, idle timeout, `stop` (browser launch and crash restart moved to S6, 2026-11-11; merged #20) | **Opus** (concurrency) |
-| S5 sites + login | `sites.json`, state dirs (refused inside a git work tree), `login` (headed), login probe -> exit 3, owner-only secrets | **Opus** (security) |
-| S6 core commands | Browser launch in the host and crash restart (from S4); `open`, `get`, `set`, `act`, `mark`, `find`, `tree`, `net`, `errors`, `cache`, `shot`; journal JSONL (medium tier against the fixture) | first review |
+| S5 sites + login | `sites.json`, state dirs (refused inside a git work tree), `login` (headed), login probe -> exit 3, owner-only secrets (merged #26; the probe is called before each browser command from S6 on) | **Opus** (security) |
+| S6 core commands | Browser launch in the host and crash restart (from S4); the login probe before every browser command (`LoginProbe.CheckAsync`, from S5); `open`, `get`, `set`, `act`, `mark`, `find`, `tree`, `net`, `errors`, `cache`, `shot`; journal JSONL (medium tier against the fixture) | first review |
 | S7 acuui | `ISiteLayer`, `map`, `View.Field` / `View[row].Field` resolution with the label fallback, wrappers cache, build marker, cache hints | first review |
 | S8 delivery | `SKILL.md` (+ acuui section), `skill install`, `install-browsers`, release publish (win-x64 zip + SHA-256) | first review |
 
