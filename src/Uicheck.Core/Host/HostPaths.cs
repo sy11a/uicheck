@@ -45,7 +45,7 @@ public sealed class HostPaths
         ArgumentNullException.ThrowIfNull(stateDirectory);
         ArgumentNullException.ThrowIfNull(site);
 
-        StateDirectory = Path.GetFullPath(stateDirectory);
+        StateDirectory = NormaliseStateDirectory(stateDirectory);
         Site = site;
         LockPath = Path.Combine(StateDirectory, LockFileName);
         PidPath = Path.Combine(StateDirectory, PidFileName);
@@ -126,6 +126,24 @@ public sealed class HostPaths
         }
 
         return name.Replace('/', '-').Replace('\\', '-');
+    }
+
+    // The state directory as the host works with it: the whole path, without the
+    // separator at the end. A path that ends with a separator is followed by the look
+    // at a link, so a link at the end of the path would pass for the directory itself.
+    // The root of the path stays as it is: it has no separator to take away.
+    internal static string NormaliseStateDirectory(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        string full = Path.GetFullPath(path);
+        if (string.Equals(full, Path.GetPathRoot(full), StringComparison.Ordinal))
+        {
+            // The path is the root itself.
+            return full;
+        }
+
+        return Path.TrimEndingDirectorySeparator(full);
     }
 
     // The hash of the state directory: the pipe name on Windows carries it.

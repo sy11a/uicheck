@@ -15,4 +15,18 @@ public sealed record HostOptions
     /// The time the host stays up without a request before it leaves.
     /// </summary>
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Tells whether the process of the host runs as root: a privileged process writes
+    /// everywhere, so the owner of the state directory cannot be proven (decision 0002 B4).
+    /// The caller of the core says it: the core does not ask the process about itself.
+    /// </summary>
+    public bool IsPrivileged { get; init; }
+
+    /// <summary>
+    /// The proof that the state directory belongs to the user that runs now (decision
+    /// 0002 B4). The layer that owns the process gives it: the core does not ask the
+    /// process about itself.
+    /// </summary>
+    public IStateDirectoryOwner? StateDirectoryOwner { get; init; }
 }

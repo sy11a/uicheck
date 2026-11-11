@@ -55,11 +55,13 @@ public sealed class HostServer : IDisposable
             return new HostOutcome((int)ExitCode.Unavailable, tooLong);
         }
 
-        if (!StateDirectoryGuard.Prepare(_paths.StateDirectory))
+        StateDirectoryCheck check = StateDirectoryGuard.Prepare(
+            _paths.StateDirectory,
+            _options.IsPrivileged,
+            _options.StateDirectoryOwner);
+        if (!check.IsReady)
         {
-            return new HostOutcome(
-                (int)ExitCode.Unavailable,
-                "state directory is not owner-only: " + _paths.StateDirectory);
+            return new HostOutcome((int)ExitCode.Unavailable, check.Message);
         }
 
         HostLock? hostLock = null;

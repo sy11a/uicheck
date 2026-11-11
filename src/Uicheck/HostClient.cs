@@ -75,11 +75,13 @@ internal sealed class HostClient
         string[] args,
         CancellationToken cancellationToken)
     {
-        if (!StateDirectoryGuard.Prepare(_paths.StateDirectory))
+        StateDirectoryCheck check = StateDirectoryGuard.Prepare(
+            _paths.StateDirectory,
+            Environment.IsPrivilegedProcess,
+            StateDirectoryOwner.Instance);
+        if (!check.IsReady)
         {
-            return new HostReply(
-                "state directory is not owner-only: " + _paths.StateDirectory,
-                (int)ExitCode.Unavailable);
+            return new HostReply(check.Message, (int)ExitCode.Unavailable);
         }
 
         using Process? host = StartHost();

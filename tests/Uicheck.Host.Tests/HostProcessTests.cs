@@ -63,6 +63,92 @@ public sealed partial class HostProcessTests
     }
 
     [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task Ping_WithASymlinkedStateDirectoryAndATrailingSlash_ExitsCode3AndStartsNoHostAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
+        using ProcessState state = new();
+        string target = state.Path + "-target";
+        try
+        {
+            _ = Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            _ = Directory.CreateSymbolicLink(state.Path, target);
+            using ProcessState slashed = new(state.Path + "/");
+
+            (int code, string line) = await slashed.RunAsync("ping");
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, TestContext.Current.CancellationToken);
+
+            Assert.Equal(3, code);
+            Assert.Equal("state directory is a symbolic link: " + state.Path, line);
+            Assert.False(File.Exists(System.IO.Path.Combine(target, "host.sock")));
+            Assert.False(File.Exists(System.IO.Path.Combine(target, "host.pid")));
+        }
+        finally
+        {
+            if (Directory.Exists(state.Path))
+            {
+                File.Delete(state.Path);
+            }
+
+            if (Directory.Exists(target))
+            {
+                Directory.Delete(target, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task Ping_WithASymlinkedStateDirectory_ExitsCode3AndStartsNoHostAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
+        using ProcessState state = new();
+        string target = state.Path + "-target";
+        try
+        {
+            _ = Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            _ = Directory.CreateSymbolicLink(state.Path, target);
+
+            (int code, string line) = await state.RunAsync("ping");
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, TestContext.Current.CancellationToken);
+
+            Assert.Equal(3, code);
+            Assert.Equal("state directory is a symbolic link: " + state.Path, line);
+            Assert.False(File.Exists(System.IO.Path.Combine(target, "host.sock")));
+            Assert.False(File.Exists(System.IO.Path.Combine(target, "host.pid")));
+        }
+        finally
+        {
+            if (Directory.Exists(state.Path))
+            {
+                File.Delete(state.Path);
+            }
+
+            if (Directory.Exists(target))
+            {
+                Directory.Delete(target, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task Ping_WithAStateDirectoryOfAnotherUser_ExitsCode3AndStartsNoHostAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix owners");
+        Assert.SkipWhen(Environment.UserName is "root", "root owns /tmp: the guard refuses root first");
+        using ProcessState state = new("/tmp");
+
+        (int code, string line) = await state.RunAsync("ping");
+        await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, code);
+        Assert.Equal("state directory does not belong to the current user: /tmp", line);
+        Assert.False(File.Exists(state.SocketPath));
+        Assert.False(File.Exists(state.PidPath));
+    }
+
+    [Fact]
     public async Task ClientStartedHost_SurvivesSigint_AndStillAnswersPingAsync()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix signals");
@@ -140,6 +226,7 @@ public sealed partial class HostProcessTests
     private sealed class ProcessState : IDisposable
     {
         private readonly List<Process> _started = [];
+        private readonly bool _borrowed;
 
         public ProcessState()
         {
@@ -147,6 +234,13 @@ public sealed partial class HostProcessTests
             Path = OperatingSystem.IsWindows()
                 ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), name)
                 : System.IO.Path.Combine("/tmp", name);
+        }
+
+        // A directory that exists already and is not the test's to clean: dispose leaves it alone.
+        public ProcessState(string existingPath)
+        {
+            Path = existingPath;
+            _borrowed = true;
         }
 
         public string Path { get; }
@@ -239,6 +333,11 @@ public sealed partial class HostProcessTests
 
         public void Dispose()
         {
+            if (_borrowed)
+            {
+                return;
+            }
+
             KillHost();
             foreach (Process process in _started)
             {

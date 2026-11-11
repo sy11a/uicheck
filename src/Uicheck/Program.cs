@@ -480,6 +480,12 @@ internal static partial class Program
             {
                 BusyWait = TimeSpan.FromMilliseconds(parseResult.GetValue(_busyMilliseconds)),
                 IdleTimeout = TimeSpan.FromSeconds(parseResult.GetValue(_idleSeconds)),
+                // The core does not ask the process about itself: the layer that owns the
+                // process tells the host whether it runs as root (decision 0002 B4).
+                IsPrivileged = Environment.IsPrivilegedProcess,
+                // The core does not ask the process about itself: the layer that owns the
+                // process proves that the state directory belongs to the user.
+                StateDirectoryOwner = StateDirectoryOwner.Instance,
             };
 
             return RunHost(paths, options, parseResult.GetValue(_detached));
@@ -519,10 +525,22 @@ internal static partial class Program
 
     // The call that gives a host a session of its own (decision 0002 B1): the host that a
     // client started then has no terminal, and no signal of the terminal reaches it.
-    private static partial class NativeMethods
+    // The calls of the proof of the owner of the state directory live here too (B4).
+    internal static partial class NativeMethods
     {
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport("libc", EntryPoint = "setsid")]
         internal static partial int Setsid();
+
+        // The user that runs now: the effective user of the process.
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("libc", EntryPoint = "geteuid", SetLastError = true)]
+        internal static partial uint Geteuid();
+
+        // The ownership of a path, without following a link: the call succeeds only for the
+        // owner of the path, and the group is left as it is.
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("libc", EntryPoint = "lchown", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+        internal static partial int Lchown(string path, uint uid, uint gid);
     }
 }
