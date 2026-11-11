@@ -8,6 +8,7 @@
     <Project Path="tests/Uicheck.Core.Tests/Uicheck.Core.Tests.csproj" />
     <Project Path="tests/Uicheck.Acuui.Tests/Uicheck.Acuui.Tests.csproj" />
     <Project Path="tests/Uicheck.Cli.Tests/Uicheck.Cli.Tests.csproj" />
+    <Project Path="tests/Uicheck.Host.Tests/Uicheck.Host.Tests.csproj" />
     <Project Path="tests/Uicheck.Fixture/Uicheck.Fixture.csproj" />
     <Project Path="tests/Uicheck.Fixture.Tests/Uicheck.Fixture.Tests.csproj" />
   </Folder>

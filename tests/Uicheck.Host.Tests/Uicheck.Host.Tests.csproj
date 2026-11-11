@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Uicheck.Host.Tests</RootNamespace>
+    <AssemblyName>Uicheck.Host.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <!-- These tests start the uicheck process and signal it: a process start makes a test large (R-025). -->
+    <Sy11aTestTier>large</Sy11aTestTier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build ordering only: no type of Uicheck is used, the tests run its built uicheck.dll as a process. -->
+    <ProjectReference Include="..\..\src\Uicheck\Uicheck.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Where the referenced project built uicheck.dll (same configuration and target framework). -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>UicheckOutputDir</_Parameter1>
+      <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\src\Uicheck\bin\$(Configuration)\$(TargetFramework)\'))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

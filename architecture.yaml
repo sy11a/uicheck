@@ -2,7 +2,7 @@
 version: 1
 layers:
   Uicheck-Core:
-    namespaces: ["Uicheck.Core", "Uicheck.Core.Output"]
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host"]
   Uicheck-Acuui:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:
@@ -61,5 +61,28 @@ rules:
     principle: "thin-entry-point"
   # The output contract writes and reads the spills of the session (decision 0002 B2).
   - from: "Uicheck-Core"
-    to: ["N:System.IO"]
+    to: ["N:System.IO.*"]
     principle: "the-core-keeps-the-spills"
+  # The host answers every command in the output contract of the core (decision 0002 B2).
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Output"]
+    principle: "the-host-answers-in-the-output-contract"
+  # The host of a site talks to its clients over a pipe and speaks JSON to them
+  # (decision 0002 B1, B14).
+  - from: "Uicheck-Core"
+    to: ["N:System.Text.Json.*"]
+    principle: "the-host-speaks-json-to-its-clients"
+  # The name of the pipe on Windows carries the hash of the state directory
+  # (decision 0002 B14).
+  - from: "Uicheck-Core"
+    to: ["N:System.Security.Cryptography.*"]
+    principle: "the-host-names-its-pipe-after-its-state"
+  # The frames of the wire are little-endian (decision 0002 B1).
+  - from: "Uicheck-Core"
+    to: ["N:System.Buffers.Binary"]
+    principle: "the-host-speaks-little-endian-frames"
+  # The channel of the host is a socket; a broken one ends the host
+  # (decision 0002 B1, B14).
+  - from: "Uicheck-Core"
+    to: ["N:System.Net.Sockets"]
+    principle: "the-host-talks-over-a-socket"

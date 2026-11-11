@@ -6,6 +6,9 @@
     <RootNamespace>Uicheck.Cli</RootNamespace>
     <AssemblyName>uicheck</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The one native call of the host (setsid) goes through LibraryImport, and the
+         stub of the generator needs it (decision 0002 B1). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

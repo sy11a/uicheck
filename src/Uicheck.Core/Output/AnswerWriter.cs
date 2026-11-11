@@ -23,6 +23,7 @@ public sealed class AnswerWriter
     private readonly string _outDirectory;
     private readonly int _cap;
     private readonly int _topItems;
+    private readonly Lock _gate = new();
     private int _nextSequence;
 
     /// <summary>
@@ -38,7 +39,7 @@ public sealed class AnswerWriter
         _outDirectory = outDirectory;
         _cap = cap;
         _topItems = topItems;
-        _nextSequence = NextFreeSequence(outDirectory);
+        _nextSequence = NextFreeSequence(outDirectory) - 1;
     }
 
     /// <summary>
@@ -51,18 +52,21 @@ public sealed class AnswerWriter
     /// <returns>The answer, never longer than the cap.</returns>
     public Answer Line(string text, ExitCode code = ExitCode.Ok, string command = "")
     {
-        string content = text ?? string.Empty;
-        string line = SingleLine(content);
-        if (line.Length <= _cap)
+        lock (_gate)
         {
-            return new Answer(line, code);
-        }
+            string content = text ?? string.Empty;
+            string line = SingleLine(content);
+            if (line.Length <= _cap)
+            {
+                return new Answer(line, code);
+            }
 
-        (int sequence, string path) = Spill(content, command);
-        string tail = string.Create(
-            CultureInfo.InvariantCulture,
-            $" … (spilled {path}; uicheck more {sequence})");
-        return new Answer(Fit(Cut(line, _cap - SpillReserve), tail), code);
+            (int sequence, string path) = Spill(content, command);
+            string tail = string.Create(
+                CultureInfo.InvariantCulture,
+                $" … (spilled {path}; uicheck more {sequence})");
+            return new Answer(Fit(Cut(line, _cap - SpillReserve), tail), code);
+        }
     }
 
     /// <summary>
@@ -79,36 +83,39 @@ public sealed class AnswerWriter
     {
         ArgumentNullException.ThrowIfNull(items);
 
-        int count = items.Count;
-        string prefix = string.Create(CultureInfo.InvariantCulture, $"{count} {noun}");
-        if (count is 0)
+        lock (_gate)
         {
-            return new Answer(prefix, code);
-        }
+            int count = items.Count;
+            string prefix = string.Create(CultureInfo.InvariantCulture, $"{count} {noun}");
+            if (count is 0)
+            {
+                return new Answer(prefix, code);
+            }
 
-        int shown = Math.Min(count, _topItems);
-        int rest = count - shown;
-        string more = string.Empty;
-        if (rest > 0)
-        {
-            (int sequence, string path) = Spill(JoinLines(items), command);
-            more = string.Create(
-                CultureInfo.InvariantCulture,
-                $"; +{rest} more: {path}, uicheck more {sequence} --from {_topItems}");
-        }
+            int shown = Math.Min(count, _topItems);
+            int rest = count - shown;
+            string more = string.Empty;
+            if (rest > 0)
+            {
+                (int sequence, string path) = Spill(JoinLines(items), command);
+                more = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"; +{rest} more: {path}, uicheck more {sequence} --from {_topItems}");
+            }
 
-        // The items take what is left of the cap; the count and the hint keep their place.
-        int budget = _cap - prefix.Length - 2 - more.Length;
-        if (budget < 0)
-        {
-            // The hint alone does not fit: the hint gives way, the count does not.
-            more = Cut(more, Math.Max(_cap - prefix.Length - 2, 0));
-            budget = Math.Max(_cap - prefix.Length - 2 - more.Length, 0);
-        }
+            // The items take what is left of the cap; the count and the hint keep their place.
+            int budget = _cap - prefix.Length - 2 - more.Length;
+            if (budget < 0)
+            {
+                // The hint alone does not fit: the hint gives way, the count does not.
+                more = Cut(more, Math.Max(_cap - prefix.Length - 2, 0));
+                budget = Math.Max(_cap - prefix.Length - 2 - more.Length, 0);
+            }
 
-        string body = FitItems(items, shown, budget);
-        string line = body.Length > 0 ? prefix + ": " + body + more : prefix + more;
-        return new Answer(line, code);
+            string body = FitItems(items, shown, budget);
+            string line = body.Length > 0 ? prefix + ": " + body + more : prefix + more;
+            return new Answer(line, code);
+        }
     }
 
     // Puts the head and the tail together, keeping the cap.
@@ -220,8 +227,7 @@ public sealed class AnswerWriter
     private (int Sequence, string Path) Spill(string content, string command)
     {
         Directory.CreateDirectory(_outDirectory);
-        int sequence = _nextSequence;
-        _nextSequence++;
+        int sequence = Interlocked.Increment(ref _nextSequence);
         string name = string.Create(CultureInfo.InvariantCulture, $"{sequence:D4}-{Sanitise(command)}.txt");
         string path = Path.Combine(_outDirectory, name);
         File.WriteAllText(path, Normalise(content), _utf8);
