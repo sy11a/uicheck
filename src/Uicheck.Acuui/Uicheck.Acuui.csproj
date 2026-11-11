@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Uicheck.Acuui</RootNamespace>
+    <AssemblyName>Uicheck.Acuui</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Uicheck.Core\Uicheck.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,39 @@
+# Drafted by sy11a-arch init 0.36.0 for S1 (slice 1), then structured by hand.
+version: 1
+layers:
+  Uicheck-Core:
+    namespaces: ["Uicheck.Core"]
+  Uicheck-Acuui:
+    namespaces: ["Uicheck.Acuui"]
+  Uicheck-Cli:
+    namespaces: ["Uicheck.Cli"]
+  global:
+    namespaces: ["<global>"]
+rules:
+  # The layer stands on the core, never the other way round (decision 0002 B3).
+  - from: "Uicheck-Acuui"
+    to: ["Uicheck-Core"]
+    principle: "layer-stands-on-core"
+  # The executable holds the core and the layers; the site profile picks one.
+  - from: "Uicheck-Cli"
+    to: ["Uicheck-Core", "Uicheck-Acuui"]
+    principle: "cli-holds-core-and-layers"
+  # The executable parses the command line.
+  - from: "Uicheck-Cli"
+    to: ["N:System.CommandLine"]
+    principle: "cli-parses-the-command-line"
+  # The core drives the browser: the rule for Microsoft.Playwright comes back with the
+  # first Playwright code. The scaffold references the package but uses no type of it
+  # yet, and a rule that allows no use is a dead rule.
+  - from: "Uicheck-Core"
+    to: ["@dotnet-core"]
+    principle: "one-process-host-io"
+  - from: "Uicheck-Acuui"
+    to: ["@dotnet-core"]
+    principle: "one-process-host-io"
+  - from: "Uicheck-Cli"
+    to: ["@dotnet-core"]
+    principle: "one-process-host-io"
+  - from: "global"
+    to: ["@dotnet-core"]
+    principle: "thin-entry-point"
