@@ -2,7 +2,7 @@
 version: 1
 layers:
   Uicheck-Core:
-    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser"]
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser", "Uicheck.Core.Skill"]
   Uicheck-Acuui:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:
@@ -121,6 +121,11 @@ rules:
   - from: "Uicheck-Core"
     to: ["N:System.Buffers.Binary"]
     principle: "the-host-speaks-little-endian-frames"
+  # The text of the skill is embedded in the assemblies of the core and the layers
+  # (decision 0002 B9).
+  - from: "Uicheck-Core"
+    to: ["N:System.Reflection"]
+    principle: "the-skill-is-embedded"
   # The channel of the host is a socket; a broken one ends the host
   # (decision 0002 B1, B14).
   - from: "Uicheck-Core"

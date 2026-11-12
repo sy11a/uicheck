@@ -9,13 +9,16 @@ namespace Uicheck.Browser.Tests;
 public sealed partial class LabSevenStepAcuuiTests(LoggedInAcuuiLab fixture, ITestOutputHelper output)
     : IClassFixture<LoggedInAcuuiLab>
 {
+    // The M1 exit: the answers of the 7 steps together, in characters.
+    private const int Limit = 300;
+
     private readonly LabHost _lab = fixture.Lab;
 
     [GeneratedRegex("status=p\"Saved\"", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Saved { get; }
 
     [Fact]
-    public async Task Lab_SevenSteps_AllAnswerAsContractedAndStayUnder350Async()
+    public async Task Lab_SevenSteps_AllAnswerAsContractedAndStayUnderTheLimitAsync()
     {
         const string s = "seven";
         string[][] steps =
@@ -49,7 +52,8 @@ public sealed partial class LabSevenStepAcuuiTests(LoggedInAcuuiLab fixture, ITe
             total += reply.Line.Length;
         }
 
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"TOTAL {total}"));
-        Assert.InRange(total, 1, 350);
+        string line = string.Create(CultureInfo.InvariantCulture, $"M1 7-step total={total} chars (limit {Limit})");
+        output.WriteLine(line);
+        Assert.True(total is >= 1 and <= Limit, line);
     }
 }

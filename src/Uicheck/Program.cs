@@ -195,6 +195,8 @@ internal static partial class Program
 
         AddMore(rootCommand, siteOption, session);
         LoginCommand.Add(rootCommand);
+        SkillCommand.Add(rootCommand);
+        InstallBrowsersCommand.Add(rootCommand);
         AddHostCommands(rootCommand, siteOption, session);
         host = AddHost(rootCommand, siteOption);
 

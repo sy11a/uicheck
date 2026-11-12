@@ -12,6 +12,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="SKILL.acuui.md" LogicalName="Uicheck.Acuui.SKILL.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Uicheck.Core\Uicheck.Core.csproj" />
   </ItemGroup>
 

@@ -259,20 +259,6 @@
           "xunit.v3.runner.common": "[4.0.2]"
         }
       },
-      "uicheck": {
-        "type": "Project",
-        "dependencies": {
-          "System.CommandLine": "[2.0.15, 2.0.15]",
-          "Uicheck.Acuui": "[1.0.0, )",
-          "Uicheck.Core": "[1.0.0, )"
-        }
-      },
-      "uicheck.acuui": {
-        "type": "Project",
-        "dependencies": {
-          "Uicheck.Core": "[1.0.0, )"
-        }
-      },
       "uicheck.core": {
         "type": "Project",
         "dependencies": {
@@ -288,12 +274,6 @@
           "Microsoft.Bcl.AsyncInterfaces": "6.0.0",
           "System.ComponentModel.Annotations": "5.0.0"
         }
-      },
-      "System.CommandLine": {
-        "type": "CentralTransitive",
-        "requested": "[2.0.15, 2.0.15]",
-        "resolved": "2.0.15",
-        "contentHash": "zsnY7Ex2dPmbS/Nrg5RUKJFCEMbHeP9TdzmTJrsNh59mgr8ulba1SHmE1SVgmVqivvr79kV1GAlInC44F4ggEg=="
       }
     }
   }

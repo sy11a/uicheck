@@ -8,6 +8,7 @@ using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
+using Uicheck.Core.Skill;
 
 [assembly: CLSCompliant(true)]
 
@@ -17,8 +18,12 @@ namespace Uicheck.Acuui;
 /// The layer of the Acumatica Modern UI stand: it adds the screen knowledge to the core
 /// (decision 0002 B3).
 /// </summary>
-public sealed class AcuuiLayer : IHostLayer
+public sealed class AcuuiLayer : IHostLayer, ISkillSection
 {
+    // The section of the layer in the skill (decision 0002 B9).
+    private static readonly string _skillSection =
+        SkillFile.Resource(typeof(AcuuiLayer), "Uicheck.Acuui.SKILL.md");
+
     // The time the pattern of a bundle may take: the text comes from the page.
     private static readonly TimeSpan _hashTimeout = TimeSpan.FromSeconds(1);
 
@@ -44,6 +49,9 @@ public sealed class AcuuiLayer : IHostLayer
 
     // The name of the layer: the site profile picks it with "layer: acuui".
     public string Name => "acuui";
+
+    /// <inheritdoc/>
+    public string SkillSection => _skillSection;
 
     /// <inheritdoc/>
     [CLSCompliant(false)]

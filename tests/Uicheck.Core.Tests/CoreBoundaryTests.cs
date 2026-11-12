@@ -74,6 +74,26 @@ public sealed class CoreBoundaryTests
     }
 
     [Fact]
+    public void CoreMarkdownTexts_DoNotMentionAcumaticaTerms()
+    {
+        string coreDirectory = CoreDirectory();
+        char separator = Path.DirectorySeparatorChar;
+        string obj = $"{separator}obj{separator}";
+        string bin = $"{separator}bin{separator}";
+        string[] files = Array.FindAll(
+            Directory.GetFiles(coreDirectory, "*.md", SearchOption.AllDirectories),
+            f => !f.Contains(obj, StringComparison.Ordinal) && !f.Contains(bin, StringComparison.Ordinal));
+
+        Assert.NotEmpty(files);
+
+        string[] violations = [.. files.SelectMany(file => _forbiddenWords
+            .Where(word => File.ReadAllText(file).Contains(word, StringComparison.OrdinalIgnoreCase))
+            .Select(word => $"{Path.GetRelativePath(coreDirectory, file)}: contains '{word}'")),];
+
+        Assert.True(violations.Length is 0, "The core texts must not mention Acumatica:" + string.Join('\n', violations));
+    }
+
+    [Fact]
     public void CoreProject_HasNoProjectReference()
     {
         string project = File.ReadAllText(Path.Combine(CoreDirectory(), "Uicheck.Core.csproj"));
