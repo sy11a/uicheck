@@ -158,17 +158,43 @@ public sealed class TreeCommand : BrowserCommand
         StringBuilder builder = new();
         for (int index = 0; index < shown.Count; index++)
         {
-            builder.Append(shown[index].Text);
-            if (matches[index] is { } match)
-            {
-                builder.Append(" [").Append(match.Reference).Append(']');
-            }
-
-            builder.Append('\n');
+            builder.Append(Line(shown[index], matches[index]));
         }
 
         // The tree may be longer than the cap: the writer spills it and the answer
         // points to the spill.
         return session.Writer.Line(builder.ToString(), ExitCode.Ok, "tree");
+    }
+
+    // The line of an element of the tree: the role, the attributes and the reference of
+    // it are the shape of the element, the name and the value of it are text of the page
+    // and they are quoted.
+    private static string Line(SnapshotLine line, SnapshotMatch? match)
+    {
+        StringBuilder builder = new();
+        builder.Append(new string(' ', 2 * line.Level));
+        builder.Append("- ").Append(line.Role);
+        if (line.Name is not null)
+        {
+            builder.Append(' ').Append(PageText.Quote(line.Name));
+        }
+
+        if (line.Attributes is not null)
+        {
+            builder.Append(line.Attributes);
+        }
+
+        if (match is not null)
+        {
+            builder.Append(" [").Append(match.Reference).Append(']');
+        }
+
+        if (line.Value is not null)
+        {
+            builder.Append(": ").Append(PageText.Quote(line.Value));
+        }
+
+        builder.Append('\n');
+        return builder.ToString();
     }
 }

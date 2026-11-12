@@ -19,6 +19,9 @@ public sealed class NetCommand : BrowserCommand
     // The time the answer waits for a request that has not started yet.
     private static readonly TimeSpan _grace = TimeSpan.FromMilliseconds(300);
 
+    // The number of characters of a number of a body that may reach an answer.
+    private const int MaxNumber = 80;
+
     /// <summary>
     /// Starts the net command.
     /// </summary>
@@ -162,16 +165,20 @@ public sealed class NetCommand : BrowserCommand
     // answer, and the value of the path in the body when one was asked for.
     private static async Task<string> ItemAsync(NetEntry entry, string? path)
     {
+        // The path of the request holds no query and no fragment: a query may hold
+        // tokens, and it never reaches the answer.
+        string shown = PageText.Path(entry.Url.AbsolutePath);
+        string method = Method(entry.Method);
         if (entry.Pending)
         {
             // The request is on its way: it has no answer yet.
-            return entry.Method + " " + entry.Url.PathAndQuery + " pending";
+            return method + " " + shown + " pending";
         }
 
         string size = await SizeAsync(entry).ConfigureAwait(false);
         string item = string.Create(
             CultureInfo.InvariantCulture,
-            $"{entry.Method} {entry.Url.PathAndQuery} {entry.Status} {size}");
+            $"{method} {shown} {entry.Status} {size}");
 
         if (path is null)
         {
@@ -180,6 +187,18 @@ public sealed class NetCommand : BrowserCommand
 
         string body = await BodyAsync(entry).ConfigureAwait(false);
         return item + " " + path + "=" + Value(body, path);
+    }
+
+    // The method of a request as it may reach an answer: the methods of the standard
+    // reach the answer as they are, and any other method is text of the page and it is
+    // quoted.
+    private static string Method(string method)
+    {
+        return method switch
+        {
+            "GET" or "POST" or "PUT" or "PATCH" or "DELETE" or "HEAD" or "OPTIONS" => method,
+            _ => PageText.Quote(method, 16),
+        };
     }
 
     // The size of the body of the answer: a request that is still on its way has no size
@@ -229,18 +248,24 @@ public sealed class NetCommand : BrowserCommand
         }
     }
 
-    // The value of the path in the body: a string is quoted as page content, the rest is
-    // shown as it is, and a body that is not JSON says so.
+    // The value of the path in the body: a string is quoted as page content, a number, a
+    // boolean and null are shown as they are, an object and an array are quoted as page
+    // content, and a body that is not JSON says so.
     private static string Value(string body, string path)
     {
         JsonPath.Value value = JsonPath.Read(body, path);
         return value.Kind switch
         {
-            JsonPath.Kind.Value => value.IsString
-                ? PageText.Quote(value.Text)
-                : value.Text ?? string.Empty,
+            JsonPath.Kind.Value => value.IsScalar && !value.IsString
+                ? Cut(value.Text ?? string.Empty)
+                : PageText.Quote(value.Text),
             JsonPath.Kind.Missing => "missing",
             _ => "not-json",
         };
     }
+
+    // The number of a body as it may reach an answer: a number may hold a million
+    // digits, and it is cut as the quote cuts.
+    private static string Cut(string text) =>
+        text.Length <= MaxNumber ? text : text[..Math.Max(MaxNumber - 1, 0)] + "…";
 }

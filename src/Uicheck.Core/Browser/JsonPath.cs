@@ -35,8 +35,9 @@ public static class JsonPath
     /// </summary>
     /// <param name="Kind">What the path holds.</param>
     /// <param name="IsString">The value is a string.</param>
+    /// <param name="IsScalar">The value is a string, a number, a boolean or null.</param>
     /// <param name="Text">The value as text; null when the path holds nothing.</param>
-    public sealed record Value(Kind Kind, bool IsString, string? Text);
+    public sealed record Value(Kind Kind, bool IsString, bool IsScalar, string? Text);
 
     /// <summary>
     /// Reads the value at the path in the JSON text.
@@ -57,7 +58,7 @@ public static class JsonPath
         catch (JsonException)
         {
             // The body is not JSON: the caller says so and shows nothing of it.
-            return new Value(Kind.NotJson, IsString: false, Text: null);
+            return new Value(Kind.NotJson, IsString: false, IsScalar: false, Text: null);
         }
 
         using (document)
@@ -67,12 +68,17 @@ public static class JsonPath
             {
                 if (!Walk(element, step, out element))
                 {
-                    return new Value(Kind.Missing, IsString: false, Text: null);
+                    return new Value(Kind.Missing, IsString: false, IsScalar: false, Text: null);
                 }
             }
 
             bool isString = element.ValueKind is JsonValueKind.String;
-            return new Value(Kind.Value, isString, Text(element, isString));
+            bool isScalar = element.ValueKind is JsonValueKind.String
+                or JsonValueKind.Number
+                or JsonValueKind.True
+                or JsonValueKind.False
+                or JsonValueKind.Null;
+            return new Value(Kind.Value, isString, isScalar, Text(element, isString));
         }
     }
 

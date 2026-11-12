@@ -21,6 +21,11 @@ window.__BUILD__ = "__BUILD_ID__";
     }
   }
 
+  // A request whose query holds a token: the tests check the query never reaches an answer.
+  document.getElementById('btn-refresh').addEventListener('click', function () {
+    fetch('/__build?token=secret').then(function (res) { return res.text(); });
+  });
+
   saveBtn.addEventListener('click', function () {
     saveBtn.disabled = true;
     window.__LAST_SAVE__ = { httpStatus: 0, ok: false, jsonStatus: 'Pending' };

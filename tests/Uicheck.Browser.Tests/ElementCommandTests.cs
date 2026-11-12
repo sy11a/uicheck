@@ -21,6 +21,9 @@ public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
     [GeneratedRegex(@"\[e\d+\]", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Ref { get; }
 
+    [GeneratedRegex(@"\be\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex FindRef { get; }
+
     [GeneratedRegex(@"(?:row|cell) p""", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex GridCell { get; }
 
@@ -239,9 +242,75 @@ public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
         HostReply net = await _lab.AskAsync(s, "net", "*save*", "status");
 
         Assert.Equal(0, click.Code);
-        Assert.Equal("clicked role=button[name=\"Save\" s]", click.Line);
+        Assert.Equal("clicked role:button[name=\"Save\"]", click.Line);
         Assert.Equal(0, net.Code);
         Assert.Matches(@"^1 match: POST /api/save 200 [\d,]+ B status=p""Saved""$", net.Line);
+    }
+
+    [Fact]
+    public async Task Act_ThroughARef_AnswersTheRefNotThePageNameAsync()
+    {
+        string s = await OpenAsync("act-ref");
+        HostReply find = await _lab.AskAsync(s, "find", "Save");
+        Assert.Equal(0, find.Code);
+        string reference = FindRef.Match(find.Line).Value;
+
+        HostReply click = await _lab.AskAsync(s, "act", "ref:" + reference);
+
+        Assert.Equal(0, click.Code);
+        Assert.Equal("clicked ref:" + reference, click.Line);
+        Assert.DoesNotContain("Save", click.Line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Net_QueryString_NeverReachesTheAnswerAsync()
+    {
+        string s = await OpenAsync("net-query");
+        _ = await _lab.AskAsync(s, "mark");
+        _ = await _lab.AskAsync(s, "act", "css:#btn-refresh");
+
+        HostReply net = await _lab.AskAsync(s, "net", "*token*");
+
+        Assert.Equal(0, net.Code);
+        Assert.Matches(@"^1 match: GET /__build 200 [\d,]+ B$", net.Line);
+        Assert.DoesNotContain("secret", net.Line, StringComparison.Ordinal);
+        Assert.DoesNotContain("?", net.Line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Net_PathOnAnArray_AnswersAQuotedValueAsync()
+    {
+        string s = await OpenAsync("net-array");
+        _ = await _lab.AskAsync(s, "mark");
+        _ = await _lab.AskAsync(s, "act", "css:#btn-save");
+
+        HostReply net = await _lab.AskAsync(s, "net", "*save*", "lines");
+
+        Assert.Equal(0, net.Code);
+        Assert.Matches(@"^1 match: POST /api/save 200 [\d,]+ B lines=p"".*""$", net.Line);
+    }
+
+    [Fact]
+    public async Task Tree_EveryElementName_IsInsideAPageQuoteAsync()
+    {
+        string s = await OpenAsync("tree-quoted");
+
+        HostReply tree = await _lab.AskAsync(s, "tree", "css:#hdr");
+
+        Assert.Equal(0, tree.Code);
+        Assert.Contains("p\"", tree.Line, StringComparison.Ordinal);
+        // The answer joins the lines of the tree with a pilcrow.
+        foreach (string raw in tree.Line.Split('¶', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = raw.TrimEnd();
+            if (line.Length is 0)
+            {
+                continue;
+            }
+
+            // After the role, a name or a value is a quote with the marker; a bare word is not.
+            Assert.Matches(@"^\s*- [a-z-]+( p""(?:[^""\\]|\\.)*""(…\(\+\d+\))?)?( \[[a-z-]+(=[A-Za-z0-9-]+)?\])*( \[e\d+\])?(: p""(?:[^""\\]|\\.)*"")?:?$", line);
+        }
     }
 
     [Fact]

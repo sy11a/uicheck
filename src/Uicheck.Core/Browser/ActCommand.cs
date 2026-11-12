@@ -35,6 +35,9 @@ public sealed class ActCommand : ElementCommand
         await address.Locator
             .ClickAsync(new LocatorClickOptions { Timeout = (float)_click.TotalMilliseconds })
             .ConfigureAwait(false);
-        return new Answer("clicked " + address.Concrete, ExitCode.Ok);
+
+        // The answer names the address as the agent typed it: the concrete locator
+        // holds the name of the element of the page, and it is text of the page.
+        return new Answer("clicked " + address.Logical, ExitCode.Ok);
     }
 }

@@ -103,7 +103,8 @@ public sealed class CacheCommand : BrowserCommand
         return timing.TransferSize.ToString(CultureInfo.InvariantCulture);
     }
 
-    // The way the bundle came: the cache, the network, or nothing at all.
+    // The way the bundle came: the cache, the network, or nothing at all. The page says
+    // how it came, and only the ways that may reach an answer are shown.
     private static string Delivery(Timing? timing)
     {
         if (timing is null)
@@ -111,7 +112,13 @@ public sealed class CacheCommand : BrowserCommand
             return "unknown";
         }
 
-        return timing.DeliveryType.Length is 0 ? "network" : timing.DeliveryType;
+        return timing.DeliveryType switch
+        {
+            "" => "network",
+            "cache" => "cache",
+            "navigational-prefetch" => "navigational-prefetch",
+            _ => "unknown",
+        };
     }
 
     // The build as the answer shows it: the text of the page is data, and a build that

@@ -13,12 +13,22 @@ public sealed class SnapshotLine
     /// <param name="role">The role of the element.</param>
     /// <param name="name">The name of the element; null when it has none.</param>
     /// <param name="text">The line as the snapshot shows it.</param>
-    public SnapshotLine(int level, string role, string? name, string text)
+    /// <param name="value">The value the line shows after the role and the name; null when it has none.</param>
+    /// <param name="attributes">The attributes of the line that may reach an answer; null when it has none.</param>
+    public SnapshotLine(
+        int level,
+        string role,
+        string? name,
+        string text,
+        string? value = null,
+        string? attributes = null)
     {
         Level = level;
         Role = role;
         Name = name;
         Text = text;
+        Value = value;
+        Attributes = attributes;
     }
 
     /// <summary>
@@ -41,4 +51,15 @@ public sealed class SnapshotLine
     /// The line as the snapshot shows it.
     /// </summary>
     public string Text { get; }
+
+    /// <summary>
+    /// The value the line shows after the role and the name; null when it has none.
+    /// </summary>
+    public string? Value { get; }
+
+    /// <summary>
+    /// The attributes of the line that may reach an answer, with the brackets and the
+    /// spaces of them; null when it has none.
+    /// </summary>
+    public string? Attributes { get; }
 }
