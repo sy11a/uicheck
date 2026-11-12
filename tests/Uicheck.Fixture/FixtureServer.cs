@@ -252,6 +252,26 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return;
         }
 
+        if (path is "/__errors")
+        {
+            // A page that logs one console error and throws one page error, for the errors check.
+            const string errorPage = "<!doctype html><html><head><title>errors lab</title></head><body><h1>errors lab</h1>" +
+                "<script>console.error('lab-console-error');setTimeout(function(){throw new Error('lab-page-error');},0);</script>" +
+                "</body></html>";
+            await WriteTextAsync(context, 200, errorPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            return;
+        }
+
+        if (path is "/__controls")
+        {
+            // A page with a select and a checkbox: the lab page has neither.
+            const string controlsPage = "<!doctype html><html><head><title>controls lab</title></head><body><h1>controls lab</h1>" +
+                "<label for=\"pick\">Pick</label><select id=\"pick\"><option value=\"a\">Alpha</option><option value=\"b\">Beta</option></select>" +
+                "<label><input id=\"agree\" type=\"checkbox\"> Agree</label></body></html>";
+            await WriteTextAsync(context, 200, controlsPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            return;
+        }
+
         if (path is "/favicon.ico")
         {
             context.Response.ContentType = "image/png";

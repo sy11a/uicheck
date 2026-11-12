@@ -1,3 +1,5 @@
+using Uicheck.Core.Sites;
+
 namespace Uicheck.Core.Host;
 
 /// <summary>
@@ -30,4 +32,20 @@ public sealed record HostOptions
     /// </summary>
     [CLSCompliant(false)]
     public IStateDirectoryOwner? StateDirectoryOwner { get; init; }
+
+    /// <summary>
+    /// The profile of the site: the host needs it for the commands of the browser. Null
+    /// when the site has no profile: the commands of the browser answer that the site
+    /// has none.
+    /// </summary>
+    public SiteProfile? Profile { get; init; }
+
+    /// <summary>
+    /// The maker of the browser of the host: it gives the browser of the host and the
+    /// commands of it (decision 0002 B4, B6). The layer that owns the process gives it:
+    /// the core does not look for it. Null when the host has no browser: a host without
+    /// a browser knows the commands of the host alone.
+    /// </summary>
+    [CLSCompliant(false)]
+    public Func<SiteProfile?, (IHostBrowser Browser, IReadOnlyList<IHostCommand> Commands)?>? BrowserFactory { get; init; }
 }

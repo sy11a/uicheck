@@ -31,6 +31,21 @@ internal ref struct SiteProfileReader
     // The name of the property that holds the idle timeout of a site.
     private const string IdleMinutesProperty = "idleMinutes";
 
+    // The name of the property that holds the build of a site.
+    private const string BuildProperty = "build";
+
+    // The name of the property that holds the marker of the build in the page.
+    private const string PageProperty = "page";
+
+    // The name of the property that holds the URL of the build on the server.
+    private const string ServerProperty = "server";
+
+    // The name of the property that holds the path of the build in the JSON of the server.
+    private const string ServerJsonProperty = "serverJson";
+
+    // The name of the property that holds the glob of the bundle of the site.
+    private const string BundleProperty = "bundle";
+
     // The name of the property that holds the URL of the probe of the login.
     private const string UrlProperty = "url";
 
@@ -291,6 +306,79 @@ internal ref struct SiteProfileReader
         {
             values.IdleMinutes = ReadNumber();
         }
+        else if (property == BuildProperty)
+        {
+            values.Build = ReadBuild();
+        }
+        else
+        {
+            Fail(UnknownProperty(property));
+        }
+
+        return !HasFailed;
+    }
+
+    // The build of a site: the marker of the page, the URL of the server, the path in the
+    // JSON of the server and the glob of the bundle. Every one of them is optional.
+    private BuildValues? ReadBuild()
+    {
+        if (_reader.TokenType is not JsonTokenType.StartObject)
+        {
+            Fail("build must be an object");
+            return null;
+        }
+
+        BuildValues values = new();
+        while (Next())
+        {
+            if (_reader.TokenType is JsonTokenType.EndObject)
+            {
+                return values;
+            }
+
+            if (_reader.TokenType is not JsonTokenType.PropertyName)
+            {
+                Fail("build holds a token that is not a property");
+                return null;
+            }
+
+            string property = _reader.GetString() ?? string.Empty;
+            if (!Next())
+            {
+                Fail("the file ends in the middle of a property");
+                return null;
+            }
+
+            if (!ReadBuildProperty(property, ref values))
+            {
+                return null;
+            }
+        }
+
+        Fail("the file ends in the middle of the build");
+        return null;
+    }
+
+    // The value of one property of the build: a value that the reader refused stops the
+    // load.
+    private bool ReadBuildProperty(string property, ref BuildValues values)
+    {
+        if (property == PageProperty)
+        {
+            values.Page = ReadText();
+        }
+        else if (property == ServerProperty)
+        {
+            values.Server = ReadText();
+        }
+        else if (property == ServerJsonProperty)
+        {
+            values.ServerJson = ReadText();
+        }
+        else if (property == BundleProperty)
+        {
+            values.Bundle = ReadText();
+        }
         else
         {
             Fail(UnknownProperty(property));
@@ -475,6 +563,16 @@ internal ref struct SiteProfileReader
             return null;
         }
 
+        SiteBuild? build = null;
+        if (values.Build is { } buildValues)
+        {
+            build = ReadBuild(buildValues, baseUrl);
+            if (build is null)
+            {
+                return null;
+            }
+        }
+
         return new SiteProfile
         {
             Name = name,
@@ -484,7 +582,45 @@ internal ref struct SiteProfileReader
             LoginUrl = loginUrl,
             LoginProbe = new SiteLoginProbe { Url = probeUrl, Selector = probe.Selector },
             IdleMinutes = values.IdleMinutes,
+            Build = build,
         };
+    }
+
+    // The build of a site out of the values of its properties: the marker of the page is
+    // a JS expression or a meta tag, and the URL of the server stays on the origin of
+    // the site.
+    private SiteBuild? ReadBuild(BuildValues values, Uri baseUrl)
+    {
+        if (values.Page is { } page && !IsMarker(page))
+        {
+            Fail("build.page must start with js: or meta:");
+            return null;
+        }
+
+        Uri? server = null;
+        if (values.Server is { } serverText)
+        {
+            server = SiteUrl(serverText, baseUrl, "build.server");
+            if (server is null)
+            {
+                return null;
+            }
+        }
+
+        return new SiteBuild
+        {
+            Page = values.Page,
+            Server = server,
+            ServerJson = values.ServerJson,
+            Bundle = values.Bundle,
+        };
+    }
+
+    // Tells whether the marker of the build is a JS expression or a meta tag.
+    private static bool IsMarker(string page)
+    {
+        return page.StartsWith("js:", StringComparison.Ordinal)
+            || page.StartsWith("meta:", StringComparison.Ordinal);
     }
 
     // The URL of the site or of one of its pages: a relative URL belongs to the base of
@@ -639,5 +775,15 @@ internal ref struct SiteProfileReader
         internal string? LoginUrl;
         internal (string Url, string Selector)? Probe;
         internal int? IdleMinutes;
+        internal BuildValues? Build;
+    }
+
+    // The values of the properties of the build of a site, before they are checked.
+    private struct BuildValues
+    {
+        internal string? Page;
+        internal string? Server;
+        internal string? ServerJson;
+        internal string? Bundle;
     }
 }

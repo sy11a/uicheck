@@ -7,7 +7,7 @@ namespace Uicheck.Core.Host;
 /// The paths of the state of one site: the lock of the host, the socket, the log and the
 /// spills of the sessions (decision 0002 B4, B14).
 /// </summary>
-public sealed class HostPaths
+public sealed class HostPaths : IStatePaths
 {
     /// <summary>
     /// The session used when the command line names none.
@@ -110,7 +110,6 @@ public sealed class HostPaths
     /// (decision 0002 B4).
     /// </summary>
     public string StorageStatePath { get; }
-
     /// <summary>
     /// The out directory of a session: the spills of that session.
     /// </summary>

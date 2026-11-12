@@ -1,0 +1,27 @@
+using Uicheck.Core.Sites;
+
+namespace Uicheck.Browser.Tests;
+
+// The profile of the fixture site: its login, its probe and its build settings.
+internal static class LabProfile
+{
+    public static SiteProfile Make(Uri baseAddress, bool withBuild)
+    {
+        return new SiteProfile
+        {
+            Name = "lab",
+            BaseUrl = baseAddress,
+            LoginUrl = new Uri(baseAddress, "/__login/auto"),
+            LoginProbe = new SiteLoginProbe { Url = new Uri(baseAddress, "/__login/home"), Selector = "#signed-in" },
+            Build = withBuild
+                ? new SiteBuild
+                {
+                    Page = "js:window.__BUILD__",
+                    Server = new Uri(baseAddress, "/__build"),
+                    ServerJson = "build",
+                    Bundle = "/static/app.*.js",
+                }
+                : null,
+        };
+    }
+}

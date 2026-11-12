@@ -44,4 +44,10 @@ public sealed record SiteProfile
     /// command line is the timeout of the host.
     /// </summary>
     public int? IdleMinutes { get; init; }
+
+    /// <summary>
+    /// The build of the site: how its version is told. Null when the profile does not
+    /// name a build.
+    /// </summary>
+    public SiteBuild? Build { get; init; }
 }

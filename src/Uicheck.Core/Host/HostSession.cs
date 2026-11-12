@@ -3,11 +3,19 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// One session of the host: its own answer writer, and later its own page and its marks
+/// One session of the host: its own answer writer, its own page and its marks
 /// (decision 0002 B14).
 /// </summary>
 public sealed class HostSession
 {
+    // The gate of the lists of the session: the events of the browser come on another
+    // thread.
+    private readonly Lock _gate = new();
+
+    private int _mark;
+
+    private int _ref;
+
     internal HostSession(string name, AnswerWriter writer, HostContext context)
     {
         Name = name;
@@ -30,4 +38,146 @@ public sealed class HostSession
     /// The state of the host this session belongs to.
     /// </summary>
     public HostContext Context { get; }
+
+    /// <summary>
+    /// The browser of this session: its own context and its own page. Null until a
+    /// command of the browser asks for it.
+    /// </summary>
+    [CLSCompliant(false)]
+    public ISessionBrowser? Browser { get; set; }
+
+    /// <summary>
+    /// The number of the mark of this session: it counts from one, and the mark command
+    /// gives the next one.
+    /// </summary>
+    public int Mark => Volatile.Read(ref _mark);
+
+    /// <summary>
+    /// The address the command resolved: the logical one. Null when the command did not
+    /// resolve one.
+    /// </summary>
+    public string? Address { get; set; }
+
+    /// <summary>
+    /// The locator the command resolved: the concrete one. Null when the command did not
+    /// resolve one.
+    /// </summary>
+    public string? Locator { get; set; }
+
+    /// <summary>
+    /// The last URL of the main frame of the page of this session.
+    /// </summary>
+    public Uri? LastUrl
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return Url;
+            }
+        }
+
+        set
+        {
+            lock (_gate)
+            {
+                Url = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The references the commands gave since the last mark.
+    /// </summary>
+    public IReadOnlyList<string> Refs
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return References.ToArray();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives the next number of the mark of this session.
+    /// </summary>
+    /// <returns>The number of the mark.</returns>
+    public int NextMark() => Interlocked.Increment(ref _mark);
+
+    /// <summary>
+    /// Gives the next number of a reference of this session: the references of a session
+    /// count from one and never come back, and the table of them is replaced by every
+    /// find and every tree (decision 0002 B5).
+    /// </summary>
+    /// <returns>The number of the next reference.</returns>
+    public int NextRef() => Interlocked.Increment(ref _ref);
+
+    /// <summary>
+    /// Takes the marks of this session away: they are lost with the page that held them.
+    /// </summary>
+    public void ClearMarks() => Volatile.Write(ref _mark, 0);
+
+    /// <summary>
+    /// Notes a reference in the list of this session.
+    /// </summary>
+    /// <param name="reference">The reference.</param>
+    public void AddRef(string reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+
+        lock (_gate)
+        {
+            References.Add(reference);
+        }
+    }
+
+    /// <summary>
+    /// Empties the references of this session: the mark command does it, and so does the
+    /// restart of the browser.
+    /// </summary>
+    public void ResetRefs()
+    {
+        lock (_gate)
+        {
+            References.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Tells whether the login of the site was probed for this session, and when it was
+    /// probed the last time.
+    /// </summary>
+    /// <param name="now">The time of the host now.</param>
+    /// <param name="maxAge">The time after which the probe runs again.</param>
+    /// <returns>True when the probe has to run before the next command.</returns>
+    public bool NeedsProbe(DateTimeOffset now, TimeSpan maxAge)
+    {
+        lock (_gate)
+        {
+            return LastProbe is not { } last || now - last >= maxAge;
+        }
+    }
+
+    /// <summary>
+    /// Notes that the login of the site was probed.
+    /// </summary>
+    /// <param name="now">The time of the host now.</param>
+    public void NoteProbe(DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            LastProbe = now;
+        }
+    }
+
+    // The time of the last probe of the login of the site.
+    private DateTimeOffset? LastProbe { get; set; }
+
+    // The references the commands gave since the last mark.
+    private List<string> References { get; } = [];
+
+    // The last URL of the main frame of the page of the session.
+    private Uri? Url { get; set; }
 }

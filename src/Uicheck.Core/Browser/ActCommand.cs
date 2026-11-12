@@ -1,0 +1,40 @@
+using Microsoft.Playwright;
+using Uicheck.Core.Host;
+using Uicheck.Core.Output;
+
+namespace Uicheck.Core.Browser;
+
+/// <summary>
+/// The act command: it acts on an element of the page (decision 0002 B6).
+/// </summary>
+public sealed class ActCommand : ElementCommand
+{
+    // The time a click may take.
+    private static readonly TimeSpan _click = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Starts the act command.
+    /// </summary>
+    /// <param name="host">The browser of the host.</param>
+    [CLSCompliant(false)]
+    public ActCommand(IHostBrowser host)
+        : base(host)
+    {
+    }
+
+    /// <inheritdoc/>
+    public override string Name => "act";
+
+    /// <inheritdoc/>
+    protected override async Task<Answer> RunElementAsync(
+        Address address,
+        string[] args,
+        HostSession session,
+        CancellationToken cancellationToken)
+    {
+        await address.Locator
+            .ClickAsync(new LocatorClickOptions { Timeout = (float)_click.TotalMilliseconds })
+            .ConfigureAwait(false);
+        return new Answer("clicked " + address.Concrete, ExitCode.Ok);
+    }
+}

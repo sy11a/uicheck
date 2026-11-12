@@ -31,6 +31,21 @@ internal static class SiteAddress
     }
 
     /// <summary>
+    /// The URL as it may reach an answer: the scheme, the host, the port and the path.
+    /// The query, the fragment and the userinfo never reach an answer.
+    /// </summary>
+    /// <param name="uri">The URL of the site.</param>
+    /// <returns>The shown part of the URL.</returns>
+    internal static string Shown(Uri uri)
+    {
+        ArgumentNullException.ThrowIfNull(uri);
+
+        // The origin holds the scheme, the host and the port, and it never holds the
+        // userinfo.
+        return Origin(uri) + uri.AbsolutePath;
+    }
+
+    /// <summary>
     /// The answer of a site that is not there: the name of the host, and nothing else.
     /// </summary>
     /// <param name="uri">The URL of the site.</param>

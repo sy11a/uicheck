@@ -11,7 +11,6 @@ public sealed class HostContext
 {
     private readonly ConcurrentDictionary<string, HostSession> _sessions = new(StringComparer.Ordinal);
     private readonly string _stateDirectory;
-    private readonly TimeProvider _time;
     private readonly long _startedAt;
     private long _lastRequest;
     private int _stopRequested;
@@ -19,16 +18,20 @@ public sealed class HostContext
     /// <summary>
     /// Starts the state of a host.
     /// </summary>
-    /// <param name="stateDirectory">The state directory of the site.</param>
+    /// <param name="paths">The paths of the state of the site.</param>
+    /// <param name="options">The options of the host.</param>
     /// <param name="processId">The process number of the host.</param>
     /// <param name="time">The clock of the host.</param>
-    public HostContext(string stateDirectory, int processId, TimeProvider time)
+    public HostContext(HostPaths paths, HostOptions options, int processId, TimeProvider time)
     {
-        ArgumentNullException.ThrowIfNull(stateDirectory);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(time);
 
-        _stateDirectory = stateDirectory;
-        _time = time;
+        _stateDirectory = paths.StateDirectory;
+        Paths = paths;
+        Options = options;
+        Time = time;
         ProcessId = processId;
         _startedAt = time.GetTimestamp();
         _lastRequest = _startedAt;
@@ -40,9 +43,29 @@ public sealed class HostContext
     public int ProcessId { get; }
 
     /// <summary>
+    /// The name of the site the host belongs to.
+    /// </summary>
+    public string Site => Paths.Site;
+
+    /// <summary>
+    /// The options of the host: the profile of the site lives in them.
+    /// </summary>
+    public HostOptions Options { get; }
+
+    /// <summary>
+    /// The paths of the state of the site: the state of the login lives in them.
+    /// </summary>
+    public HostPaths Paths { get; }
+
+    /// <summary>
+    /// The clock of the host.
+    /// </summary>
+    public TimeProvider Time { get; }
+
+    /// <summary>
     /// The time the host has been up.
     /// </summary>
-    public TimeSpan Uptime => _time.GetElapsedTime(_startedAt);
+    public TimeSpan Uptime => Time.GetElapsedTime(_startedAt);
 
     /// <summary>
     /// The number of sessions the host knows.
@@ -57,12 +80,12 @@ public sealed class HostContext
     /// <summary>
     /// The time since the last request arrived.
     /// </summary>
-    public TimeSpan SinceLastRequest => _time.GetElapsedTime(Volatile.Read(ref _lastRequest));
+    public TimeSpan SinceLastRequest => Time.GetElapsedTime(Volatile.Read(ref _lastRequest));
 
     /// <summary>
     /// Notes that a request arrived.
     /// </summary>
-    public void Touch() => Interlocked.Exchange(ref _lastRequest, _time.GetTimestamp());
+    public void Touch() => Interlocked.Exchange(ref _lastRequest, Time.GetTimestamp());
 
     /// <summary>
     /// The session of that name; it is made when it is used the first time.

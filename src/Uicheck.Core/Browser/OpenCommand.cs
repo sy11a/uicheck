@@ -1,0 +1,151 @@
+using System.Globalization;
+using Microsoft.Playwright;
+using Uicheck.Core.Host;
+using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
+
+namespace Uicheck.Core.Browser;
+
+/// <summary>
+/// The open command: it opens a page of the site and tells what the site answered
+/// (decision 0002 B6).
+/// </summary>
+public sealed class OpenCommand : BrowserCommand
+{
+    // The time the page may take to come.
+    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Starts the open command.
+    /// </summary>
+    /// <param name="host">The browser of the host.</param>
+    [CLSCompliant(false)]
+    public OpenCommand(IHostBrowser host)
+        : base(host)
+    {
+    }
+
+    /// <inheritdoc/>
+    public override string Name => "open";
+
+    /// <inheritdoc/>
+    protected override async Task<Answer> RunInPageAsync(
+        HostSession session,
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        if (args.Length is 0)
+        {
+            return new Answer("open needs a URL", ExitCode.Usage);
+        }
+
+        SiteProfile? profile = session.Context.Options.Profile;
+        if (profile is null)
+        {
+            return new Answer("open needs a URL", ExitCode.Usage);
+        }
+
+        Uri? url = Resolve(profile, args[0]);
+        if (url is null)
+        {
+            return new Answer("open needs an http or https URL", ExitCode.Usage);
+        }
+
+        IPage? page = session.Browser?.Page;
+        if (page is null)
+        {
+            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        return await OpenAsync(page, url, profile).ConfigureAwait(false);
+    }
+
+    // Goes to the URL of the page and tells what the site answered.
+    private static async Task<Answer> OpenAsync(IPage page, Uri url, SiteProfile profile)
+    {
+        IResponse? response;
+        try
+        {
+            response = await page.GotoAsync(
+                url.AbsoluteUri,
+                new PageGotoOptions
+                {
+                    Timeout = (float)_timeout.TotalMilliseconds,
+                    WaitUntil = WaitUntilState.Load,
+                })
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw;
+        }
+        catch (PlaywrightException exception) when (IsNavigationFailure(exception))
+        {
+            // The site is not there: the origin of it is the answer.
+            return SiteAddress.Unavailable(url);
+        }
+
+        string line = "opened " + SiteAddress.Shown(url);
+        if (response?.Status is { } status && status >= 400)
+        {
+            line += " status=" + status.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (profile.Build?.Page is not null)
+        {
+            string? build = await BuildMarker
+                .ReadAsync(page, profile.Build.Page)
+                .ConfigureAwait(false);
+            line += " build=" + PageText.Quote(build);
+        }
+
+        return new Answer(line, ExitCode.Ok);
+    }
+
+    // The URL of the page: a path or a relative URL belongs to the base of the site, and
+    // an absolute URL is an http or https URL.
+    private static Uri? Resolve(SiteProfile profile, string text)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (text.Contains("://", StringComparison.Ordinal))
+        {
+            if (!Uri.TryCreate(text, UriKind.Absolute, out Uri? absolute) || !IsHttp(absolute))
+            {
+                return null;
+            }
+
+            return absolute;
+        }
+
+        if (text.StartsWith("//", StringComparison.Ordinal) || text.StartsWith('\\'))
+        {
+            // A path that starts with two slashes names the authority of another site.
+            return null;
+        }
+
+        if (!Uri.TryCreate(profile.BaseUrl, text, out Uri? relative) || !IsHttp(relative))
+        {
+            return null;
+        }
+
+        return relative;
+    }
+
+    // Tells whether the URL is an http or https URL.
+    private static bool IsHttp(Uri uri)
+    {
+        return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal)
+            || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal);
+    }
+
+    // Tells whether the browser says that the site is not there.
+    private static bool IsNavigationFailure(Exception exception)
+    {
+        string message = exception.Message;
+        return message.Contains("net::ERR_", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("NS_ERROR_", StringComparison.OrdinalIgnoreCase);
+    }
+}

@@ -19,6 +19,7 @@ public sealed class HostServer : IDisposable
     private readonly TimeProvider _time;
     private readonly HostContext _context;
     private readonly HostQueue _queue;
+    private readonly HostBrowserRegistry _browser;
     private readonly CancellationTokenSource _shutdown = new();
 
     /// <summary>
@@ -37,8 +38,14 @@ public sealed class HostServer : IDisposable
         _options = options;
         _processId = processId;
         _time = time ?? TimeProvider.System;
-        _context = new HostContext(paths.StateDirectory, processId, _time);
+        _context = new HostContext(paths, options, processId, _time);
         _queue = new HostQueue(options.BusyWait, _time);
+
+        // The browser of the host comes from the layer that owns the process: a host
+        // without a browser knows the commands of the host alone.
+        _browser = options.BrowserFactory?.Invoke(options.Profile) is { } made
+            ? new HostBrowserRegistry(made.Browser, made.Commands)
+            : HostBrowserRegistry.Empty;
     }
 
     /// <summary>
@@ -74,8 +81,7 @@ public sealed class HostServer : IDisposable
             }
 
             using HostLog log = new(_paths.LogPath, _time);
-            HostDispatcher dispatcher = new(_context, _queue, Commands(), log, _time, _shutdown);
-            using HostChannel channel = new(_paths, dispatcher, log);
+            using HostChannel channel = new(_paths, Dispatcher(log), log);
 
             // The socket file of a dead host goes away; the lock keeps that safe.
             DeleteSocket();
@@ -112,6 +118,7 @@ public sealed class HostServer : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        _browser.Browser?.Dispose();
         _shutdown.Dispose();
         _queue.Dispose();
     }
@@ -125,16 +132,38 @@ public sealed class HostServer : IDisposable
             : "host already running";
     }
 
+    // The dispatcher of the host: it reads the requests and runs the commands.
+    private HostDispatcher Dispatcher(HostLog log)
+    {
+        return new(
+            _context,
+            _queue,
+            Commands(),
+            log,
+            new HostJournal(_paths.StateDirectory, _time),
+            _time,
+            _shutdown);
+    }
+
     // The commands the host knows; the table grows with the commands of the site layers.
-    private static Dictionary<string, IHostCommand> Commands()
+    private Dictionary<string, IHostCommand> Commands()
     {
         PingCommand ping = new();
         StopCommand stop = new();
-        return new Dictionary<string, IHostCommand>(StringComparer.Ordinal)
+        MarkCommand mark = new();
+        Dictionary<string, IHostCommand> commands = new(StringComparer.Ordinal)
         {
             [ping.Name] = ping,
             [stop.Name] = stop,
+            [mark.Name] = mark,
         };
+
+        foreach (IHostCommand command in _browser.Commands)
+        {
+            commands[command.Name] = command;
+        }
+
+        return commands;
     }
 
     // The channel and the idle watch run together; both end when the host stops.

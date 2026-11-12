@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Text;
+using Microsoft.Playwright;
 using Uicheck.Core.Output;
 
 namespace Uicheck.Core.Host;
@@ -16,6 +17,7 @@ internal sealed class HostDispatcher
     private readonly HostQueue _queue;
     private readonly IReadOnlyDictionary<string, IHostCommand> _commands;
     private readonly HostLog _log;
+    private readonly HostJournal _journal;
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _shutdown;
 
@@ -25,6 +27,7 @@ internal sealed class HostDispatcher
         HostQueue queue,
         IReadOnlyDictionary<string, IHostCommand> commands,
         HostLog log,
+        HostJournal journal,
         TimeProvider time,
         CancellationTokenSource shutdown)
     {
@@ -32,6 +35,7 @@ internal sealed class HostDispatcher
         _queue = queue;
         _commands = commands;
         _log = log;
+        _journal = journal;
         _time = time;
         _shutdown = shutdown;
     }
@@ -39,6 +43,8 @@ internal sealed class HostDispatcher
     // Answers one request of a client.
     public async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
     {
+        HostRequest? request = null;
+        bool answered = false;
         try
         {
             byte[]? payload = await HostProtocol.ReadFrameAsync(pipe, cancellationToken).ConfigureAwait(false);
@@ -47,7 +53,7 @@ internal sealed class HostDispatcher
                 return;
             }
 
-            HostRequest? request = HostProtocol.DecodeRequest(payload);
+            request = HostProtocol.DecodeRequest(payload);
             if (request is null)
             {
                 // The request is not one the host understands: the host says so in one
@@ -58,6 +64,7 @@ internal sealed class HostDispatcher
 
             Answer answer = await DispatchAsync(request, cancellationToken).ConfigureAwait(false);
             await WriteAsync(pipe, answer).ConfigureAwait(false);
+            answered = true;
 
             if (_context.StopRequested)
             {
@@ -80,7 +87,13 @@ internal sealed class HostDispatcher
             exception is not IOException and not ObjectDisposedException and not OperationCanceledException)
         {
             // Something else went wrong: the host says so in one line and keeps serving.
-            _log.WriteNote("the request failed: " + exception.Message);
+            _log.WriteNote("the request failed: " + Kind(exception));
+            if (!answered)
+            {
+                // The client gets an answer: it never waits for a reply that does not
+                // come.
+                await FailAsync(pipe, request).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -111,8 +124,14 @@ internal sealed class HostDispatcher
                     command,
                     async () =>
                     {
+                        // The address of the command is the one of this request: it is
+                        // taken away before the command runs.
+                        session.Address = null;
+                        session.Locator = null;
+
                         Answer result = await RunAsync(implementation, session, args, cancellationToken).ConfigureAwait(false);
                         Answer line = Write(session, result, command);
+                        Journal(implementation, session, command, args, line);
                         written = true;
                         return line;
                     },
@@ -144,6 +163,44 @@ internal sealed class HostDispatcher
     private static Answer Write(HostSession session, Answer answer, string command) =>
         session.Writer.Line(answer.Line, answer.Code, command);
 
+    // The line of the command goes into the journal of the session: a command that does
+    // not go into the journal is left alone, and a journal that cannot be written never
+    // fails the command.
+    private void Journal(
+        IHostCommand command,
+        HostSession session,
+        string name,
+        string[] args,
+        Answer answer)
+    {
+        if (command is not IJournaledCommand)
+        {
+            return;
+        }
+
+        Write(session, name, args, answer);
+    }
+
+    // The line of the command in the journal of its session.
+    private void Write(HostSession session, string name, string[] args, Answer answer)
+    {
+        bool written = _journal.Write(
+            session.Name,
+            name,
+            args,
+            session.Address,
+            session.Locator,
+            answer.Line,
+            (int)answer.Code,
+            session.Mark);
+        if (written)
+        {
+            return;
+        }
+
+        _log.WriteNote("the journal could not be written");
+    }
+
     // The name of a command the host does not know, as it goes into the log: only the
     // letters, the digits, the dot, the dash and the underscore, and only the first
     // ones. A client cannot put a line of its own into the log that way.
@@ -174,8 +231,42 @@ internal sealed class HostDispatcher
             .ConfigureAwait(false);
     }
 
+    // The answer of a request that failed in the last resort: the client gets a line and
+    // never waits for a reply that does not come.
+    private async Task FailAsync(NamedPipeServerStream pipe, HostRequest? request)
+    {
+        Answer answer = new("command failed: " + NameOf(request), ExitCode.Unavailable);
+        try
+        {
+            await WriteAsync(pipe, answer).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            // The client went away.
+        }
+        catch (ObjectDisposedException)
+        {
+            // The pipe is closed.
+        }
+    }
+
+    // The name of the command of a request: the name of the command the host knows, or
+    // a cut-down word when the host does not know it. A client cannot put a line of its
+    // own into an answer that way.
+    private string NameOf(HostRequest? request)
+    {
+        string[]? args = request?.Args;
+        string name = args is { Length: > 0 } ? args[0] : string.Empty;
+        if (_commands.TryGetValue(name, out IHostCommand? implementation))
+        {
+            return implementation.Name;
+        }
+
+        return name.Length is 0 ? "?" : LogName(name);
+    }
+
     // Runs the command of the host: a command that fails does not take the host with it.
-    private static async Task<Answer> RunAsync(
+    private async Task<Answer> RunAsync(
         IHostCommand command,
         HostSession session,
         string[] args,
@@ -191,9 +282,16 @@ internal sealed class HostDispatcher
         }
         catch (Exception exception) when (IsFailure(exception))
         {
-            return new Answer("command failed: " + exception.Message, ExitCode.Unavailable);
+            // The text of the failure never reaches an answer: the client gets the name
+            // of the command, and the log of the host gets the kind of the failure.
+            _log.WriteNote("the command " + command.Name + " failed: " + Kind(exception));
+            return new Answer("command failed: " + command.Name, ExitCode.Unavailable);
         }
     }
+
+    // The kind of a failure: the name of its type and never its text. The text of a
+    // failure may hold a path of the disk or a text of a page.
+    private static string Kind(Exception exception) => exception.GetType().ToString();
 
     // The failures a command may have: the disk, the time, the browser in the wrong state.
     private static bool IsFailure(Exception exception)
@@ -201,6 +299,7 @@ internal sealed class HostDispatcher
         return exception is IOException
             or TimeoutException
             or InvalidOperationException
-            or UnauthorizedAccessException;
+            or UnauthorizedAccessException
+            or PlaywrightException;
     }
 }

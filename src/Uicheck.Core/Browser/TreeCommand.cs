@@ -1,0 +1,174 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.Playwright;
+using Uicheck.Core.Host;
+using Uicheck.Core.Output;
+
+namespace Uicheck.Core.Browser;
+
+/// <summary>
+/// The tree command: it shows the aria snapshot of a region of the page, cut to a depth,
+/// and it gives the elements of it the references the agent may use (decision 0002 B5,
+/// B6).
+/// </summary>
+public sealed class TreeCommand : BrowserCommand
+{
+    // The depth of the tree when the agent names none.
+    private const int DefaultDepth = 3;
+
+    // The option that names the depth of the tree.
+    private const string DepthOption = "--depth";
+
+    /// <summary>
+    /// Starts the tree command.
+    /// </summary>
+    /// <param name="host">The browser of the host.</param>
+    [CLSCompliant(false)]
+    public TreeCommand(IHostBrowser host)
+        : base(host)
+    {
+    }
+
+    /// <inheritdoc/>
+    public override string Name => "tree";
+
+    /// <inheritdoc/>
+    protected override async Task<Answer> RunInPageAsync(
+        HostSession session,
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(args);
+
+        (string? region, int depth, Answer? failure) = Read(args);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        if (region is null)
+        {
+            return new Answer("tree needs a region", ExitCode.Usage);
+        }
+        IPage? page = session.Browser?.Page;
+        if (page is null)
+        {
+            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        AddressResolution resolution = await AddressResolver
+            .ResolveAsync(page, region, session, cancellationToken)
+            .ConfigureAwait(false);
+        if (resolution.Address is not { } address)
+        {
+            return resolution.Failure ?? new Answer("bad address: " + region, ExitCode.Usage);
+        }
+
+        session.Address = address.Logical;
+        session.Locator = address.Concrete;
+
+        Answer? missing = await AddressResolver
+            .WaitAsync(address.Locator, address.Logical)
+            .ConfigureAwait(false);
+        if (missing is not null)
+        {
+            return missing;
+        }
+
+        string snapshot = await address.Locator.AriaSnapshotAsync().ConfigureAwait(false);
+        return Show(session, snapshot, address.Concrete, depth);
+    }
+
+    // The arguments of the tree: the region and the depth of it.
+    private static (string? Region, int Depth, Answer? Failure) Read(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        string? region = null;
+        int depth = DefaultDepth;
+        for (int index = 0; index < args.Length; index++)
+        {
+            string argument = args[index];
+            if (!string.Equals(argument, DepthOption, StringComparison.Ordinal))
+            {
+                region ??= argument;
+                continue;
+            }
+
+            if (index + 1 >= args.Length)
+            {
+                return (region, depth, new Answer("tree needs a depth", ExitCode.Usage));
+            }
+
+            string text = args[index + 1];
+            if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out depth) || depth < 1)
+            {
+                return (region, depth, new Answer("bad depth: " + text, ExitCode.Usage));
+            }
+
+            index++;
+        }
+
+        return (region, depth, null);
+    }
+
+    // The tree of the region: the lines of the snapshot that are in the depth, and the
+    // reference of every element of them that has a name.
+    private static Answer Show(HostSession session, string snapshot, string scope, int depth)
+    {
+        IReadOnlyList<SnapshotLine> lines = Snapshot.Parse(snapshot);
+        Dictionary<(string Role, string Name), int> seen = [];
+        List<SnapshotLine> shown = [];
+        List<SnapshotMatch?> matches = [];
+        foreach (SnapshotLine line in lines)
+        {
+            SnapshotMatch? match = null;
+            if (line.Name is not null)
+            {
+                // The place of the element among the ones with the same role and name:
+                // the reference of it finds it again.
+                (string Role, string Name) key = (line.Role, line.Name);
+                int index = seen.GetValueOrDefault(key);
+                seen[key] = index + 1;
+                match = new SnapshotMatch(line.Role, line.Name, index);
+            }
+
+            if (line.Level >= depth)
+            {
+                continue;
+            }
+
+            shown.Add(line);
+            matches.Add(match);
+        }
+
+        List<SnapshotMatch> named = [];
+        foreach (SnapshotMatch? match in matches)
+        {
+            if (match is not null)
+            {
+                named.Add(match);
+            }
+        }
+
+        // The table of the session holds the references of the tree, and only of them.
+        SnapshotSearch.Publish(session, named, scope);
+
+        StringBuilder builder = new();
+        for (int index = 0; index < shown.Count; index++)
+        {
+            builder.Append(shown[index].Text);
+            if (matches[index] is { } match)
+            {
+                builder.Append(" [").Append(match.Reference).Append(']');
+            }
+
+            builder.Append('\n');
+        }
+
+        // The tree may be longer than the cap: the writer spills it and the answer
+        // points to the spill.
+        return session.Writer.Line(builder.ToString(), ExitCode.Ok, "tree");
+    }
+}

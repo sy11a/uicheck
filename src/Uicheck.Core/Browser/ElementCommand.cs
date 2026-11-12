@@ -1,0 +1,107 @@
+using System.Globalization;
+using Microsoft.Playwright;
+using Uicheck.Core.Host;
+using Uicheck.Core.Output;
+
+namespace Uicheck.Core.Browser;
+
+/// <summary>
+/// The base of the commands that work on one element of the page: they resolve the
+/// address of the element, wait for it, and then do their work on it (decision 0002 B5,
+/// B6).
+/// </summary>
+public abstract class ElementCommand : BrowserCommand
+{
+    /// <summary>
+    /// Starts a command that works on one element of the page.
+    /// </summary>
+    /// <param name="host">The browser of the host.</param>
+    [CLSCompliant(false)]
+    protected ElementCommand(IHostBrowser host)
+        : base(host)
+    {
+    }
+
+    /// <inheritdoc/>
+    protected override async Task<Answer> RunInPageAsync(
+        HostSession session,
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (args.Length is 0)
+        {
+            return new Answer(Name + " needs an address", ExitCode.Usage);
+        }
+
+        IPage? page = session.Browser?.Page;
+        if (page is null)
+        {
+            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        AddressResolution resolution = await AddressResolver
+            .ResolveAsync(page, args[0], session, cancellationToken)
+            .ConfigureAwait(false);
+        if (resolution.Address is not { } address)
+        {
+            return resolution.Failure ?? new Answer("bad address: " + args[0], ExitCode.Usage);
+        }
+
+        // The journal holds the address of the command, be it there or not.
+        session.Address = address.Logical;
+        session.Locator = address.Concrete;
+
+        Answer? missing = await AddressResolver
+            .WaitAsync(address.Locator, address.Logical)
+            .ConfigureAwait(false);
+        if (missing is not null)
+        {
+            return missing;
+        }
+
+        Answer answer = await RunElementAsync(address, args, session, cancellationToken)
+            .ConfigureAwait(false);
+        if (address.Count > 1)
+        {
+            // The address named more than one element: the first one is used, and the
+            // answer says how many there were.
+            return new Answer(
+                answer.Line + " (1 of " + address.Count.ToString(CultureInfo.InvariantCulture) + ")",
+                answer.Code);
+        }
+
+        return answer;
+    }
+
+    /// <summary>
+    /// Works on the element of the address.
+    /// </summary>
+    /// <param name="address">The address of the element.</param>
+    /// <param name="args">The arguments of the command.</param>
+    /// <param name="session">The session the command runs in.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    protected abstract Task<Answer> RunElementAsync(
+        Address address,
+        string[] args,
+        HostSession session,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Works on the element of the address.
+    /// </summary>
+    /// <param name="address">The address of the element.</param>
+    /// <param name="args">The arguments of the command.</param>
+    /// <param name="session">The session the command runs in.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    protected Task<Answer> RunElementAsync(
+        Address address,
+        ReadOnlySpan<string> args,
+        HostSession session,
+        CancellationToken cancellationToken) =>
+        RunElementAsync(address, args.ToArray(), session, cancellationToken);
+}

@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Playwright;
-using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 
 namespace Uicheck.Core.Sites;
@@ -35,7 +34,7 @@ public static class SiteLogin
     /// <returns>The answer of the sign-in: the line and the code of the caller.</returns>
     public static async Task<Answer> SignInAsync(
         SiteProfile profile,
-        HostPaths paths,
+        IStatePaths paths,
         TimeSpan timeout,
         bool headless,
         CancellationToken cancellationToken)
@@ -74,7 +73,7 @@ public static class SiteLogin
     /// <returns>The answer of the check: the line and the code of the caller.</returns>
     public static async Task<Answer> CheckAsync(
         SiteProfile profile,
-        HostPaths paths,
+        IStatePaths paths,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -123,7 +122,7 @@ public static class SiteLogin
     private static async Task<Answer> WaitForLoginAsync(
         IBrowser browser,
         SiteProfile profile,
-        HostPaths paths,
+        IStatePaths paths,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -194,7 +193,7 @@ public static class SiteLogin
 
     // Saves the state of the browser: it is the state of the login, and it belongs to the
     // user alone.
-    private static async Task<Answer> SaveAsync(IBrowserContext context, SiteProfile profile, HostPaths paths)
+    private static async Task<Answer> SaveAsync(IBrowserContext context, SiteProfile profile, IStatePaths paths)
     {
         string json = await context.StorageStateAsync().ConfigureAwait(false);
         if (!StorageState.Save(paths, json))
@@ -245,7 +244,7 @@ public static class SiteLogin
 
     // Tells whether the browser is not installed: the message of Playwright says so, and
     // it never reaches an answer.
-    private static bool IsBrowserMissing(Exception exception)
+    internal static bool IsBrowserMissing(Exception exception)
     {
         string message = exception.Message;
         return message.Contains("download new browsers", StringComparison.OrdinalIgnoreCase) ||

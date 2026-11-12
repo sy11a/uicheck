@@ -216,7 +216,42 @@ internal static partial class Program
             "stop",
             "Stops the host of the site.",
             startIfMissing: false);
+        AddBrowserCommands(rootCommand, site, session);
     }
+
+    // The commands of the browser: they start the host when there is none, and they
+    // forward their arguments to it.
+    private static void AddBrowserCommands(RootCommand rootCommand, Option<string> site, Option<string> session)
+    {
+        (string Name, string Description, bool WithArgs, bool WithDepth)[] commands =
+        [
+            ("open", "Opens a page of the site.", true, false),
+            ("get", "Reads the value of an element of the page.", true, false),
+            ("set", "Writes the value of an element of the page.", true, false),
+            ("act", "Acts on an element of the page.", true, false),
+            ("mark", "Marks the session and takes its tables away.", false, false),
+            ("find", "Finds the elements of the page.", true, false),
+            ("tree", "Shows the tree of a region of the page.", true, true),
+            ("net", "Shows the requests of the page since the mark.", true, false),
+            ("errors", "Shows the errors of the page since the mark.", false, false),
+            ("cache", "Tells whether the build of the page is stale.", false, false),
+            ("shot", "Takes the picture of an element of the page.", true, false),
+        ];
+
+        foreach ((string name, string description, bool withArgs, bool withDepth) in commands)
+        {
+            AddHostCommand(
+                rootCommand,
+                site,
+                session,
+                name,
+                description,
+                startIfMissing: true,
+                withArgs,
+                withDepth);
+        }
+    }
+
 
     // One command of the host: it starts the host when there is none, or it leaves it be.
     private static void AddHostCommand(
@@ -225,12 +260,40 @@ internal static partial class Program
         Option<string> session,
         string name,
         string description,
-        bool startIfMissing)
+        bool startIfMissing,
+        bool withArgs = false,
+        bool withDepth = false)
     {
         Command command = new(name) { Description = description };
+        Argument<string[]>? args = null;
+        Option<int>? depth = null;
+        if (withArgs)
+        {
+            args = new Argument<string[]>("args")
+            {
+                Description = "The arguments of the command.",
+                Arity = ArgumentArity.ZeroOrMore,
+            };
+            command.Add(args);
+        }
+
+        if (withDepth)
+        {
+            depth = new Option<int>("--depth") { Description = "The depth of the tree." };
+            command.Add(depth);
+        }
+
         command.SetAction(async (result, cancellationToken) =>
-            await RunHostCommandAsync(result, site, session, name, startIfMissing, cancellationToken)
-                .ConfigureAwait(false));
+        {
+            string[] forwarded = args is null ? [] : result.GetValue(args) ?? [];
+            if (depth is not null && result.GetResult(depth) is { Implicit: false })
+            {
+                forwarded = [.. forwarded, "--depth", result.GetValue(depth).ToString(CultureInfo.InvariantCulture)];
+            }
+
+            return await RunHostCommandAsync(result, site, session, name, startIfMissing, forwarded, cancellationToken)
+                .ConfigureAwait(false);
+        });
         rootCommand.Add(command);
     }
 
@@ -313,6 +376,7 @@ internal static partial class Program
         Option<string> session,
         string command,
         bool startIfMissing,
+        string[] args,
         CancellationToken cancellationToken)
     {
         string siteName = result.GetValue(site) ?? DefaultSite;
@@ -326,7 +390,7 @@ internal static partial class Program
 
         HostClient client = new(new HostPaths(stateDirectory, siteName), sessionName);
         HostReply? reply = await client
-            .SendAsync(command, [], startIfMissing, cancellationToken)
+            .SendAsync(command, args, startIfMissing, cancellationToken)
             .ConfigureAwait(false);
         if (reply is null)
         {
@@ -597,6 +661,12 @@ internal static partial class Program
                 // The core does not ask the process about itself: the layer that owns the
                 // process proves that the state directory belongs to the user.
                 StateDirectoryOwner = StateDirectoryOwner.Instance,
+                // The commands of the browser need the profile of the site: the host
+                // does not read the file of the sites itself.
+                Profile = profile,
+                // The browser of the host and the commands of it come from the core:
+                // the host does not look for them.
+                BrowserFactory = profile => Uicheck.Core.Browser.BrowserFactory.Create(profile),
             };
 
             return RunHost(paths, options, parseResult.GetValue(_detached));

@@ -2,7 +2,7 @@
 version: 1
 layers:
   Uicheck-Core:
-    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites"]
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser"]
   Uicheck-Acuui:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:
@@ -33,6 +33,15 @@ rules:
   - from: "Uicheck-Core"
     to: ["N:Uicheck.Core.Host"]
     principle: "the-core-keeps-the-state-of-a-site"
+  # The profiles of the sites belong to the core: the commands of the browser read them.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Sites"]
+    principle: "the-core-keeps-the-sites"
+  # The little contracts of the core are shared by its namespaces: the paths of the
+  # state of a site are one of them.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core"]
+    principle: "the-core-shares-its-contracts"
   - from: "Uicheck-Core"
     to: ["@dotnet-core"]
     principle: "one-process-host-io"

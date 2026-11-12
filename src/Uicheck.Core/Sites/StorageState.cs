@@ -1,5 +1,4 @@
 using System.Text;
-using Uicheck.Core.Host;
 
 namespace Uicheck.Core.Sites;
 
@@ -25,7 +24,7 @@ public static class StorageState
     /// <param name="paths">The paths of the state of the site.</param>
     /// <param name="json">The state of the login, as JSON.</param>
     /// <returns>True when the state was saved; false when it could not be saved.</returns>
-    public static bool Save(HostPaths paths, string json)
+    public static bool Save(IStatePaths paths, string json)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(json);
@@ -79,7 +78,7 @@ public static class StorageState
     /// <returns>
     /// The answer of the reader: the state of the login, or the line the caller prints.
     /// </returns>
-    public static StorageStateUse TryOpenForUse(HostPaths paths)
+    public static StorageStateUse TryOpenForUse(IStatePaths paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
 
