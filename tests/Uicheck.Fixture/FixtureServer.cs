@@ -36,6 +36,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private int _sessionCounter;
     private string _build = "b1";
     private int _counter = 1;
+    private string? _pinnedBuild;
+    private bool _saveBroken;
 
     private FixtureServer(WebApplication app)
     {
@@ -134,6 +136,50 @@ public sealed partial class FixtureServer : IAsyncDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// A cache in front of the server that was not reset after a front-end rebuild: the shells as they are now
+    /// are pinned, then the build moves on. A shell GET without Cache-Control no-cache or no-store answers the
+    /// pinned body, one with it answers the current build. Returns the new build and the pinned one.
+    /// </summary>
+    public Task<(string Build, string Pinned)> PinShellAsync()
+    {
+        lock (_lock)
+        {
+            _pinnedBuild ??= _build;
+            string pinned = _pinnedBuild;
+            _counter++;
+            _build = "b" + _counter.ToString(CultureInfo.InvariantCulture);
+            return Task.FromResult((_build, pinned));
+        }
+    }
+
+    /// <summary>
+    /// From now on both save routes answer 500 with {"status":"Error"}.
+    /// </summary>
+    public Task BreakSaveAsync()
+    {
+        lock (_lock)
+        {
+            _saveBroken = true;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Unpins the shells and repairs the save; the build stays where it is.
+    /// </summary>
+    public Task ResetSwitchesAsync()
+    {
+        lock (_lock)
+        {
+            _pinnedBuild = null;
+            _saveBroken = false;
+        }
+
+        return Task.CompletedTask;
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync(CancellationToken.None).ConfigureAwait(false);
@@ -190,7 +236,15 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private async Task HandleAsync(HttpContext context)
     {
         string path = context.Request.Path.Value ?? "/";
-        string build = Build;
+        string build;
+        string? pinned;
+        bool saveBroken;
+        lock (_lock)
+        {
+            build = _build;
+            pinned = _pinnedBuild;
+            saveBroken = _saveBroken;
+        }
 
         if (HttpMethods.IsGet(context.Request.Method))
         {
@@ -200,12 +254,20 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 return;
             }
 
-            await HandleGetAsync(context, path, build).ConfigureAwait(false);
+            string cacheControl = context.Request.Headers.CacheControl.ToString();
+            bool bypass = cacheControl.Contains("no-cache", StringComparison.OrdinalIgnoreCase) ||
+                cacheControl.Contains("no-store", StringComparison.OrdinalIgnoreCase);
+            await HandleGetAsync(context, path, build, bypass ? build : pinned ?? build).ConfigureAwait(false);
             return;
         }
 
         if (HttpMethods.IsPost(context.Request.Method))
         {
+            if (await HandleSwitchAsync(context, path, saveBroken).ConfigureAwait(false))
+            {
+                return;
+            }
+
             if (path is "/api/save")
             {
                 await WriteTextAsync(context, 200, LabData.SavePayload(build), "application/json", "no-store").ConfigureAwait(false);
@@ -234,12 +296,41 @@ public sealed partial class FixtureServer : IAsyncDisposable
         await NotFoundAsync(context).ConfigureAwait(false);
     }
 
-    private static async Task HandleGetAsync(HttpContext context, string path, string build)
+    // The switches: /__stale, /__break-save, /__reset, and the 500 of a broken save on both save routes.
+    private async Task<bool> HandleSwitchAsync(HttpContext context, string path, bool saveBroken)
+    {
+        if (path is "/__stale")
+        {
+            (string newBuild, string pinned) = await PinShellAsync().ConfigureAwait(false);
+            await WriteTextAsync(context, 200, "{\"build\":\"" + newBuild + "\",\"pinned\":\"" + pinned + "\"}", "application/json", "no-store").ConfigureAwait(false);
+            return true;
+        }
+
+        if (path is "/__break-save" or "/__reset")
+        {
+            await (path is "/__reset" ? ResetSwitchesAsync() : BreakSaveAsync()).ConfigureAwait(false);
+            await WriteTextAsync(context, 200, "{}", "application/json", "no-store").ConfigureAwait(false);
+            return true;
+        }
+
+        bool isSave = path is "/api/save" ||
+            (path.StartsWith("/api/screen/", StringComparison.Ordinal) && path.EndsWith("/save", StringComparison.Ordinal) &&
+                LabData.FindScreen(path["/api/screen/".Length..^"/save".Length]) is not null);
+        if (!saveBroken || !isSave)
+        {
+            return false;
+        }
+
+        await WriteTextAsync(context, 500, "{\"status\":\"Error\"}", "application/json", "no-store").ConfigureAwait(false);
+        return true;
+    }
+
+    private static async Task HandleGetAsync(HttpContext context, string path, string build, string shellBuild)
     {
         if (path is "/" or "/index.html")
         {
             string html = LabData.Resource("index.html")
-                .Replace(BuildPlaceholder, build, StringComparison.Ordinal)
+                .Replace(BuildPlaceholder, shellBuild, StringComparison.Ordinal)
                 .Replace("<!--NAV_LINKS-->", LabData.NavLinks(), StringComparison.Ordinal)
                 .Replace("<!--GRID_ROWS-->", LabData.GridRows(), StringComparison.Ordinal);
             await ShellAsync(context, ShellETag, html).ConfigureAwait(false);
@@ -280,7 +371,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return;
         }
 
-        await HandleGetPrefixedAsync(context, path, build).ConfigureAwait(false);
+        await HandleGetPrefixedAsync(context, path, shellBuild).ConfigureAwait(false);
     }
 
     private static async Task HandleGetPrefixedAsync(HttpContext context, string path, string build)
