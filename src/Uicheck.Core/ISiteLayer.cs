@@ -1,3 +1,7 @@
+using Microsoft.Playwright;
+using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
+
 [assembly: CLSCompliant(true)]
 
 namespace Uicheck.Core;
@@ -5,9 +9,58 @@ namespace Uicheck.Core;
 /// <summary>
 /// A site layer adds commands, an address resolver and cache hints to the core (decision 0002 B3).
 /// The layers are compiled into the <c>uicheck</c> executable; the site profile picks one.
+/// The commands of a layer come with the host of the site: they are part of the layer
+/// contract of the host, so that the contract of a layer stays free of the host.
 /// </summary>
+[CLSCompliant(false)]
 public interface ISiteLayer
 {
     // The name of the layer: the one a site profile uses to pick the layer.
     string Name { get; }
+
+    /// <summary>
+    /// Resolves an address of the layer: it is asked before the prefixes of the core, and
+    /// a null answer means that the text is not an address of the layer. It must not fetch
+    /// anything for a text it does not own.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="command">The name of the command that asks for the address.</param>
+    /// <param name="text">The address as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The address of the layer, or null when the text is not one of it.</returns>
+    [CLSCompliant(false)]
+    Task<AddressResolution?> ResolveAsync(
+        IPage page,
+        string command,
+        string text,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The URL of a target of the layer: it is asked before the URL of the core, and a
+    /// null answer means that the text is not an open target of the layer.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <returns>The URL to open, or null when the text is not a target of the layer.</returns>
+    Uri? OpenUrl(SiteProfile profile, string text);
+
+    /// <summary>
+    /// The build of the open page: the marker of the layer, asked when the profile of the
+    /// site does not name one. A null answer means that the page has no build.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The marker of the build, or null when the page has none.</returns>
+    [CLSCompliant(false)]
+    Task<string?> BuildMarkerAsync(IPage page, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The answer of the cache command of the layer: it is asked before the path of the
+    /// core, and a null answer means that the core answers the command.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command, or null when the core answers it.</returns>
+    [CLSCompliant(false)]
+    Task<Answer?> CacheAsync(IPage page, CancellationToken cancellationToken);
 }

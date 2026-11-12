@@ -163,6 +163,16 @@ public sealed class HostServer : IDisposable
             commands[command.Name] = command;
         }
 
+        // The commands of the layer come after the commands of the browser: a command of
+        // the layer replaces a command of the core that has the same name.
+        if (_options.SiteLayer is IHostLayer { } layer && _browser.Browser is { } browser)
+        {
+            foreach (IHostCommand command in layer.Commands(browser))
+            {
+                commands[command.Name] = command;
+            }
+        }
+
         return commands;
     }
 

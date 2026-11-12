@@ -43,8 +43,17 @@ public abstract class ElementCommand : BrowserCommand
         }
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, args[0], session, cancellationToken)
+            .ResolveAsync(page, args[0], session, Name, cancellationToken)
             .ConfigureAwait(false);
+
+        if (resolution.Direct is { } direct)
+        {
+            // The layer answered the question without an element: its answer is the answer
+            // of the command, and the journal keeps the address as the agent typed it.
+            session.Address = args[0];
+            return direct;
+        }
+
         if (resolution.Address is not { } address)
         {
             return resolution.Failure ?? new Answer("bad address: " + args[0], ExitCode.Usage);

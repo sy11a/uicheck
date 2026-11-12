@@ -47,10 +47,20 @@ public sealed class OpenCommand : BrowserCommand
             return new Answer("open needs a URL", ExitCode.Usage);
         }
 
-        Uri? url = Resolve(profile, args[0]);
+        // The layer of the site is asked first: it owns the targets of its own site, and
+        // a null answer means that the text is not one of them.
+        ISiteLayer? layer = session.Context.Options.SiteLayer;
+        Uri? url = layer?.OpenUrl(profile, args[0]);
+        string shown = args[0];
         if (url is null)
         {
-            return new Answer("open needs an http or https URL", ExitCode.Usage);
+            url = Resolve(profile, args[0]);
+            if (url is null)
+            {
+                return new Answer("open needs an http or https URL", ExitCode.Usage);
+            }
+
+            shown = SiteAddress.Shown(url);
         }
 
         IPage? page = session.Browser?.Page;
@@ -59,11 +69,17 @@ public sealed class OpenCommand : BrowserCommand
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
-        return await OpenAsync(page, url, profile).ConfigureAwait(false);
+        return await OpenAsync(page, url, profile, shown, layer, cancellationToken).ConfigureAwait(false);
     }
 
     // Goes to the URL of the page and tells what the site answered.
-    private static async Task<Answer> OpenAsync(IPage page, Uri url, SiteProfile profile)
+    private static async Task<Answer> OpenAsync(
+        IPage page,
+        Uri url,
+        SiteProfile profile,
+        string shown,
+        ISiteLayer? layer,
+        CancellationToken cancellationToken)
     {
         IResponse? response;
         try
@@ -87,7 +103,7 @@ public sealed class OpenCommand : BrowserCommand
             return SiteAddress.Unavailable(url);
         }
 
-        string line = "opened " + SiteAddress.Shown(url);
+        string line = "opened " + shown;
         if (response?.Status is { } status && status >= 400)
         {
             line += " status=" + status.ToString(CultureInfo.InvariantCulture);
@@ -99,6 +115,18 @@ public sealed class OpenCommand : BrowserCommand
                 .ReadAsync(page, profile.Build.Page)
                 .ConfigureAwait(false);
             line += " build=" + PageText.Quote(build);
+        }
+        else if (layer is not null)
+        {
+            // The site does not say where its build is: the layer of the site knows the
+            // build of the page it opened.
+            string? build = await layer
+                .BuildMarkerAsync(page, cancellationToken)
+                .ConfigureAwait(false);
+            if (build is not null)
+            {
+                line += " build=" + PageText.Quote(build);
+            }
         }
 
         return new Answer(line, ExitCode.Ok);

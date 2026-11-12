@@ -36,16 +36,34 @@ public sealed class CacheCommand : BrowserCommand
         ArgumentNullException.ThrowIfNull(session);
 
         SiteProfile? profile = session.Context.Options.Profile;
-        if (profile?.Build is not { } build)
+        ISiteLayer? layer = session.Context.Options.SiteLayer;
+
+        if (layer is null && profile?.Build is null)
         {
             // The site does not say where its build is: the command cannot judge it.
-            return new Answer("no build settings for site " + session.Context.Site, ExitCode.Usage);
+            return NoBuild(session);
         }
 
         IPage? page = session.Browser?.Page;
         if (page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        if (layer is not null)
+        {
+            // The layer of the site owns the cache of its own site: its answer is the
+            // answer of the command.
+            Answer? answer = await layer.CacheAsync(page, cancellationToken).ConfigureAwait(false);
+            if (answer is not null)
+            {
+                return answer;
+            }
+        }
+
+        if (profile?.Build is not { } build)
+        {
+            return NoBuild(session);
         }
 
         string? pageBuild = await BuildMarker.ReadAsync(page, build.Page).ConfigureAwait(false);
@@ -58,6 +76,10 @@ public sealed class CacheCommand : BrowserCommand
         ExitCode code = Stale(pageBuild, serverBuild) is "yes" ? ExitCode.CheckFalse : ExitCode.Ok;
         return new Answer(line, code);
     }
+
+    // The answer of a site that does not say where its build is.
+    private static Answer NoBuild(HostSession session) =>
+        new("no build settings for site " + session.Context.Site, ExitCode.Usage);
 
     // The line of the answer: the two builds, the verdict and the timing of the bundle.
     private static string Line(string? serverBuild, string? pageBuild, Timing? timing)

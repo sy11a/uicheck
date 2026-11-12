@@ -1,6 +1,6 @@
 using Microsoft.Playwright;
 
-namespace Uicheck.Core.Browser;
+namespace Uicheck.Core;
 
 /// <summary>
 /// The address of an element of the page: the logical one, which is what the agent

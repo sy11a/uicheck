@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using Uicheck.Acuui;
 using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -26,10 +27,10 @@ internal sealed class LabHost : IAsyncDisposable
 
     public string StatePath => Paths.StateDirectory;
 
-    public static async Task<LabHost> StartAsync(bool login, bool withBuild = true)
+    public static async Task<LabHost> StartAsync(bool login, bool withBuild = true, bool acuui = false)
     {
         LabHost lab = new();
-        await lab.InitAsync(login, withBuild);
+        await lab.InitAsync(login, withBuild, acuui);
         return lab;
     }
 
@@ -90,11 +91,11 @@ internal sealed class LabHost : IAsyncDisposable
         return dir;
     }
 
-    private async Task InitAsync(bool login, bool withBuild)
+    private async Task InitAsync(bool login, bool withBuild, bool acuui)
     {
         Fixture = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
         Paths = new HostPaths(MakeStateDirectory(), "lab");
-        SiteProfile profile = LabProfile.Make(Fixture.BaseAddress, withBuild);
+        SiteProfile profile = LabProfile.Make(Fixture.BaseAddress, withBuild, acuui ? "acuui" : null);
 
         if (login)
         {
@@ -110,6 +111,7 @@ internal sealed class LabHost : IAsyncDisposable
         HostOptions options = new()
         {
             Profile = profile,
+            SiteLayer = acuui ? new AcuuiLayer() : null,
             BrowserFactory = made =>
             {
                 (IHostBrowser Browser, IReadOnlyList<IHostCommand> Commands)? pair = BrowserFactory.Create(made);

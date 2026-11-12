@@ -120,12 +120,13 @@ public sealed class AnswerWriter
 
     /// <summary>
     /// Reserves the next number of the out directory and gives the path of a file of
-    /// that number: a picture of the session goes there as well.
+    /// that number: a picture of the session goes there as well, and so does the spill of
+    /// a command of a site layer.
     /// </summary>
     /// <param name="extension">The extension of the file.</param>
     /// <param name="command">The name of the command: it names the file.</param>
     /// <returns>The path of the file; the file itself is not made yet.</returns>
-    internal string ReserveFile(string extension, string command)
+    public string ReserveFile(string extension, string command)
     {
         ArgumentNullException.ThrowIfNull(extension);
         ArgumentNullException.ThrowIfNull(command);

@@ -26,6 +26,7 @@ public static class AddressResolver
     /// <param name="page">The page of the session.</param>
     /// <param name="text">The address as the agent typed it.</param>
     /// <param name="session">The session the command runs in: its table holds the references.</param>
+    /// <param name="command">The name of the command that asks for the address.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The address of the element, or the answer of the caller.</returns>
     [CLSCompliant(false)]
@@ -33,12 +34,26 @@ public static class AddressResolver
         IPage page,
         string text,
         HostSession session,
+        string command,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(session);
         cancellationToken.ThrowIfCancellationRequested();
+
+        // The layer of the site is asked first: it owns the addresses of its own site, and
+        // a null answer means that the text is not one of them.
+        if (session.Context.Options.SiteLayer is { } layer)
+        {
+            AddressResolution? resolved = await layer
+                .ResolveAsync(page, command, text, cancellationToken)
+                .ConfigureAwait(false);
+            if (resolved is not null)
+            {
+                return resolved;
+            }
+        }
 
         if (text.StartsWith(RolePrefix, StringComparison.Ordinal))
         {

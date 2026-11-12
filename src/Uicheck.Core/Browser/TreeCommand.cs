@@ -58,7 +58,7 @@ public sealed class TreeCommand : BrowserCommand
         }
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, region, session, cancellationToken)
+            .ResolveAsync(page, region, session, Name, cancellationToken)
             .ConfigureAwait(false);
         if (resolution.Address is not { } address)
         {

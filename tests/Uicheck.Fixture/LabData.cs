@@ -93,7 +93,27 @@ internal static class LabData
             new("CuryUnitPrice", "Unit Price", "qp-number-editor", "Decimal"),
             new("CuryTranAmt", "Ext. Price", "qp-number-editor", "Decimal"),
         ]),
+        UntrustedScreen(),
     ];
+
+    // A screen whose display name holds a quote, a line feed and two invisible code points (U+200B, U+E0041),
+    // with enough fields for the map to spill.
+    public static ScreenDef UntrustedScreen()
+    {
+        string memoName = "Say \"hi\"\nnow" + char.ConvertFromUtf32(0x200B) + char.ConvertFromUtf32(0xE0041);
+        return new("UT100000", "Doc", "Lines",
+            [
+                new("Memo", memoName, "qp-text-editor", "String", string.Empty),
+                .. Enumerable.Range(1, 21).Select(i =>
+                    new ScreenField(
+                        string.Create(CultureInfo.InvariantCulture, $"F{i:00}"),
+                        string.Create(CultureInfo.InvariantCulture, $"Field {i:00}"),
+                        "qp-text-editor",
+                        "String",
+                        string.Empty)),
+            ],
+            [new("Code", "Code", "qp-text-editor", "String")]);
+    }
 
     public static string Resource(string name)
     {

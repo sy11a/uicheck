@@ -16,6 +16,31 @@ rules:
   - from: "Uicheck-Acuui"
     to: ["Uicheck-Core"]
     principle: "layer-stands-on-core"
+  # The layer drives the browser of the site through the core it stands on.
+  - from: "Uicheck-Acuui"
+    to: ["N:Microsoft.Playwright"]
+    principle: "the-layer-drives-the-browser"
+  # The layer shares the host of the core: its commands run in the host of the core.
+  - from: "Uicheck-Acuui"
+    to: ["N:Uicheck.Core.Host"]
+    principle: "the-layer-stands-on-the-host"
+  # The layer shares the sites of the core: it reads the profile of the site.
+  - from: "Uicheck-Acuui"
+    to: ["N:Uicheck.Core.Sites"]
+    principle: "the-layer-stands-on-the-sites"
+  # The layer answers in the output contract of the core (decision 0002 B2).
+  - from: "Uicheck-Acuui"
+    to: ["N:Uicheck.Core.Output"]
+    principle: "the-layer-answers-in-the-output-contract"
+  # The layer reads the wrappers of the screens of the site, which are JSON (decision 0002 B5).
+  - from: "Uicheck-Acuui"
+    to: ["N:System.Text.Json.*"]
+    principle: "the-layer-reads-the-wrappers"
+  # The map command of the layer writes a long map to the file the output contract
+  # reserves for it (decision 0002 B2).
+  - from: "Uicheck-Acuui"
+    to: ["N:System.IO.*"]
+    principle: "the-layer-spills-its-map"
   # The executable holds the core and the layers; the site profile picks one.
   - from: "Uicheck-Cli"
     to: ["Uicheck-Core", "Uicheck-Acuui"]

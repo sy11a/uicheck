@@ -152,6 +152,27 @@ internal static partial class Program
     internal static string BadSiteName(string name) =>
         SiteName.IsPlain(name) ? "bad site name: " + name : "bad site name";
 
+    // The layer of a profile: the compiled layer whose name the profile holds. Null when
+    // the profile has no layer, or when it names a layer that is not compiled.
+    internal static ISiteLayer? LayerFor(SiteProfile? profile)
+    {
+        string? name = profile?.Layer;
+        if (name is null)
+        {
+            return null;
+        }
+
+        foreach (ISiteLayer layer in Layers)
+        {
+            if (string.Equals(layer.Name, name, StringComparison.Ordinal))
+            {
+                return layer;
+            }
+        }
+
+        return null;
+    }
+
     // The root command with its subcommands and its global options.
     private static RootCommand BuildRootCommand(out HostCommand host, out Option<string> site)
     {
@@ -236,6 +257,7 @@ internal static partial class Program
             ("errors", "Shows the errors of the page since the mark.", false, false),
             ("cache", "Tells whether the build of the page is stale.", false, false),
             ("shot", "Takes the picture of an element of the page.", true, false),
+            ("map", "Maps the views and fields of a screen of the site.", true, false),
         ];
 
         foreach ((string name, string description, bool withArgs, bool withDepth) in commands)
@@ -667,6 +689,9 @@ internal static partial class Program
                 // The browser of the host and the commands of it come from the core:
                 // the host does not look for them.
                 BrowserFactory = profile => Uicheck.Core.Browser.BrowserFactory.Create(profile),
+                // The layer of the site: the compiled layer whose name the profile holds.
+                // A site without a layer gets the core alone.
+                SiteLayer = LayerFor(profile),
             };
 
             return RunHost(paths, options, parseResult.GetValue(_detached));

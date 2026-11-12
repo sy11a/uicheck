@@ -197,6 +197,14 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
             foreach (JsonElement field in container.GetProperty("fields").EnumerateArray())
             {
                 string id = field.GetProperty("id").GetString()!;
+                if (screenId is "AR301000" && id.EndsWith("-DocDesc", StringComparison.Ordinal))
+                {
+                    // The label-fallback field: listed by the wrapper, no id on the page, the input nested in its label.
+                    Assert.DoesNotContain($"id=\"{id}\"", page, StringComparison.Ordinal);
+                    Assert.Contains("<label>Description <input", page, StringComparison.Ordinal);
+                    continue;
+                }
+
                 bool isColumn = container.GetProperty("isCollection").GetBoolean();
                 string expected = isColumn ? $"data-field=\"{id}\"" : $"id=\"{id}\"";
                 Assert.Contains(expected, page, StringComparison.Ordinal);

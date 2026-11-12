@@ -48,4 +48,12 @@ public sealed record HostOptions
     /// </summary>
     [CLSCompliant(false)]
     public Func<SiteProfile?, (IHostBrowser Browser, IReadOnlyList<IHostCommand> Commands)?>? BrowserFactory { get; init; }
+
+    /// <summary>
+    /// The layer of the site: it adds its commands and its addressing to the commands of
+    /// the core (decision 0002 B3). The layer that owns the process gives it: the core
+    /// does not look for it. Null when the site has no layer: the core answers alone.
+    /// </summary>
+    [CLSCompliant(false)]
+    public ISiteLayer? SiteLayer { get; init; }
 }

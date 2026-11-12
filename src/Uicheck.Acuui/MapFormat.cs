@@ -1,0 +1,157 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using Uicheck.Core.Output;
+
+namespace Uicheck.Acuui;
+
+/// <summary>
+/// The text of the map command: the summary of a screen and the full map of it. Pure: no
+/// input or output. The wrapper is untrusted: only safe names and ids reach the text, and
+/// the labels are quoted as page text.
+/// </summary>
+internal static partial class MapFormat
+{
+    // The number of the views the summary names.
+    private const int TopViews = 3;
+
+    // The time a pattern may take: the names come from the wrappers response.
+    private const int TimeoutMilliseconds = 1000;
+
+    /// <summary>
+    /// The summary line: <c>&lt;ID&gt;: &lt;v&gt; views, &lt;f&gt; fields; top: V(n) ...</c>.
+    /// The fields are the ones the full map shows.
+    /// </summary>
+    /// <param name="screen">The screen id.</param>
+    /// <param name="wrapper">The wrapper of the screen.</param>
+    /// <returns>The summary line.</returns>
+    public static string Summary(string screen, ScreenWrapper wrapper)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(wrapper);
+
+        List<(string View, int Count)> views = Views(wrapper);
+        int fields = 0;
+        foreach ((string _, int count) in views)
+        {
+            fields += count;
+        }
+
+        StringBuilder builder = new();
+        builder.Append(CultureInfo.InvariantCulture, $"{screen}: {views.Count} views, {fields} fields");
+
+        List<(string View, int Count)> top = [.. views];
+        top.Sort(static (left, right) =>
+        {
+            int byCount = right.Count.CompareTo(left.Count);
+            return byCount is not 0 ? byCount : string.CompareOrdinal(left.View, right.View);
+        });
+
+        if (top.Count > 0)
+        {
+            builder.Append("; top:");
+            for (int index = 0; index < Math.Min(TopViews, top.Count); index++)
+            {
+                builder.Append(CultureInfo.InvariantCulture, $" {top[index].View}({top[index].Count})");
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// The full map: one line per field <c>&lt;view&gt;.&lt;fieldName&gt; &lt;id&gt; p"&lt;label&gt;"</c>,
+    /// then one line of the actions when there are any.
+    /// </summary>
+    /// <param name="wrapper">The wrapper of the screen.</param>
+    /// <returns>The lines of the map.</returns>
+    public static IReadOnlyList<string> Lines(ScreenWrapper wrapper)
+    {
+        ArgumentNullException.ThrowIfNull(wrapper);
+
+        List<string> lines = [];
+        foreach (WrapperContainer container in wrapper.Containers)
+        {
+            if (!IsSafeName(container.GraphView))
+            {
+                continue;
+            }
+
+            foreach (WrapperField field in container.Fields)
+            {
+                if (IsShown(field))
+                {
+                    lines.Add(container.GraphView + "." + field.FieldName + " " + field.Id + " "
+                        + PageText.Quote(field.DisplayName));
+                }
+            }
+        }
+
+        StringBuilder actions = new();
+        foreach (WrapperAction action in wrapper.Actions)
+        {
+            if (ScreenAddress.IsSafeId(action.Id))
+            {
+                actions.Append(' ').Append(action.Id);
+            }
+        }
+
+        if (actions.Length > 0)
+        {
+            lines.Add("actions:" + actions);
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// Tells whether a view or field name may reach an answer.
+    /// </summary>
+    /// <param name="text">The name to check.</param>
+    /// <returns>True when the name is safe.</returns>
+    public static bool IsSafeName(string? text) => text is not null && SafeNamePattern.IsMatch(text);
+
+    // The views of the screen, in the order of the wrapper, with the number of the fields
+    // the map shows for each.
+    private static List<(string View, int Count)> Views(ScreenWrapper wrapper)
+    {
+        List<(string View, int Count)> views = [];
+        Dictionary<string, int> index = new(StringComparer.Ordinal);
+        foreach (WrapperContainer container in wrapper.Containers)
+        {
+            if (container.GraphView is not { } view || !IsSafeName(view))
+            {
+                continue;
+            }
+
+            int count = 0;
+            foreach (WrapperField field in container.Fields)
+            {
+                if (IsShown(field))
+                {
+                    count++;
+                }
+            }
+
+            if (index.TryGetValue(view, out int at))
+            {
+                views[at] = (view, views[at].Count + count);
+            }
+            else
+            {
+                index[view] = views.Count;
+                views.Add((view, count));
+            }
+        }
+
+        return views;
+    }
+
+    // A field the map shows: a safe name and a safe id.
+    private static bool IsShown(WrapperField field) =>
+        IsSafeName(field.FieldName) && ScreenAddress.IsSafeId(field.Id);
+
+    // The pattern ends with \z: a $ would let a trailing line feed through.
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant, TimeoutMilliseconds)]
+    private static partial Regex SafeNamePattern { get; }
+}

@@ -85,8 +85,10 @@ internal sealed record ScreenDef(string Id, string View, string GridId, ScreenFi
         foreach (ScreenField f in Fields)
         {
             string id = Html(FieldId(f));
-            fields.Append(CultureInfo.InvariantCulture,
-                $"<div><label for=\"{id}\">{Html(f.DisplayName)}</label><input id=\"{id}\" type=\"text\" value=\"{Html(f.Value)}\"></div>\n");
+            string input = IsLabelOnly(f)
+                ? $"<div><label>{Html(f.DisplayName)} <input type=\"text\" value=\"{Html(f.Value)}\"></label></div>\n"
+                : $"<div><label for=\"{id}\">{Html(f.DisplayName)}</label><input id=\"{id}\" type=\"text\" value=\"{Html(f.Value)}\"></div>\n";
+            fields.Append(input);
         }
 
         StringBuilder headers = new();
@@ -137,6 +139,11 @@ internal sealed record ScreenDef(string Id, string View, string GridId, ScreenFi
 
         return JsonSerializer.Serialize(new { status = "Saved", screen = Id, rows });
     }
+
+    // A field the page shows with its input nested in the label and no id: the wrapper still lists its id
+    // (the label-fallback tests).
+    private bool IsLabelOnly(ScreenField field) =>
+        (Id is "AR301000" && field.Name is "DocDesc") || (Id is "UT100000" && field.Name is "Memo");
 
     private static string CellValue(ScreenField column, int row)
     {

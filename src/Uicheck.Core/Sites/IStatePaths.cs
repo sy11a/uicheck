@@ -1,4 +1,4 @@
-namespace Uicheck.Core;
+namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// The paths of the state of a site: the places the state of the login lives in. The

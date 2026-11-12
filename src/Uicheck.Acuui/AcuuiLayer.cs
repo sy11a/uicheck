@@ -1,4 +1,12 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
 using Uicheck.Core;
+using Uicheck.Core.Browser;
+using Uicheck.Core.Host;
+using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
 
 [assembly: CLSCompliant(true)]
 
@@ -8,8 +16,481 @@ namespace Uicheck.Acuui;
 /// The layer of the Acumatica Modern UI stand: it adds the screen knowledge to the core
 /// (decision 0002 B3).
 /// </summary>
-public sealed class AcuuiLayer : ISiteLayer
+public sealed class AcuuiLayer : IHostLayer
 {
+    // The time the pattern of a bundle may take: the text comes from the page.
+    private static readonly TimeSpan _hashTimeout = TimeSpan.FromSeconds(1);
+
+    // The wrappers of the screens, for the life of the host.
+    private readonly WrapperCache _wrappers = new();
+
+    // The origin of the site, from the first profile the layer sees; null until then. Only a
+    // page on it is a screen of the layer: a page elsewhere gets no fetch and no build.
+    private string? _siteOrigin;
+
     // The name of the layer: the site profile picks it with "layer: acuui".
     public string Name => "acuui";
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public IReadOnlyList<IHostCommand> Commands(IHostBrowser host) => [new AcuuiMapCommand(host, this)];
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<AddressResolution?> ResolveAsync(
+        IPage page,
+        string command,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(command);
+
+        // A text that is not an address of the layer is never fetched for.
+        LayerAddress? address = ScreenAddress.Parse(text);
+        if (address is null)
+        {
+            return null;
+        }
+
+        if (SiteScreen(page) is not (string origin, string screen))
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // A new build of the screen fetches its wrapper again.
+        string build = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty;
+        ScreenWrapper? wrapper = await WrapperAsync(page.Context, origin, screen, build, cancellationToken)
+            .ConfigureAwait(false);
+        if (wrapper is null)
+        {
+            return Failure("no wrapper for " + screen, ExitCode.Unavailable);
+        }
+
+        if (address.Field is null)
+        {
+            return await BareAsync(page, command, text, address.View, wrapper).ConfigureAwait(false);
+        }
+
+        if (address.Row is { } row)
+        {
+            return await CellAsync(page, text, address.View, row, address.Field, wrapper).ConfigureAwait(false);
+        }
+
+        return await FieldAsync(page, text, address.View, address.Field, wrapper).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public Uri? OpenUrl(SiteProfile profile, string text)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        KnowSite(profile);
+        return ScreenAddress.IsScreenId(text) ? new Uri(profile.BaseUrl, "/screen/" + text) : null;
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<string?> BuildMarkerAsync(IPage page, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        if (SiteScreen(page) is not (_, string screen))
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        string[]? sources;
+        try
+        {
+            sources = await page
+                .EvaluateAsync<string[]>("Array.from(document.scripts, s => s.getAttribute('src') || '')")
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            return null;
+        }
+
+        foreach (string source in sources ?? [])
+        {
+            if (Hash(screen, source) is { } hash)
+            {
+                return hash;
+            }
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<Answer?> CacheAsync(IPage page, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        if (SiteScreen(page) is not (_, string screen))
+        {
+            // Not a screen of the site: the core path of the cache answers.
+            return null;
+        }
+
+        string? pageBuild = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false);
+        string? serverBuild = await ServerBuildAsync(page, screen).ConfigureAwait(false);
+        (long TransferSize, string DeliveryType)? timing = await TimingAsync(page, screen).ConfigureAwait(false);
+
+        bool stale = pageBuild is not null && serverBuild is not null && pageBuild != serverBuild;
+        string line = CacheLine(serverBuild, pageBuild, timing?.TransferSize, timing?.DeliveryType);
+        return stale ? new Answer(line + StaleHints, ExitCode.CheckFalse) : new Answer(line, ExitCode.Ok);
+    }
+
+    /// <summary>
+    /// The hints of a stale screen: the ways to bring the new build to the page.
+    /// </summary>
+    internal const string StaleHints =
+        "; hints: restart the instance (Restart Application on Apply Updates SM203510), then hard-refresh;"
+        + " Reset Caches on SM203510 if the change still does not show;"
+        + " recycle the application pool after a schema change";
+
+    /// <summary>
+    /// The line of the cache answer, in the shape of the core: the two builds, the verdict
+    /// and the timing of the bundle of the screen.
+    /// </summary>
+    /// <param name="serverBuild">The build the server serves, or null.</param>
+    /// <param name="pageBuild">The build the page shows, or null.</param>
+    /// <param name="transferSize">The bytes of the bundle over the wire, negative when unknown; null without timing.</param>
+    /// <param name="deliveryType">The way the bundle came; null without timing.</param>
+    /// <returns>The line, without the hints.</returns>
+    internal static string CacheLine(string? serverBuild, string? pageBuild, long? transferSize, string? deliveryType)
+    {
+        string stale = (pageBuild, serverBuild) switch
+        {
+            (null, _) or (_, null) => "unknown",
+            _ when pageBuild == serverBuild => "no",
+            _ => "yes",
+        };
+        string fromCache = transferSize switch
+        {
+            null or < 0 => "unknown",
+            0 => "yes",
+            _ => "no",
+        };
+        string transfer = transferSize is not { } bytes || bytes < 0
+            ? "unknown"
+            : bytes.ToString(CultureInfo.InvariantCulture);
+        string delivery = (transferSize, deliveryType) switch
+        {
+            (null, _) => "unknown",
+            (_, "") => "network",
+            (_, "cache") => "cache",
+            (_, "navigational-prefetch") => "navigational-prefetch",
+            _ => "unknown",
+        };
+
+        return $"build={QuoteBuild(serverBuild)} page={QuoteBuild(pageBuild)} stale={stale}"
+            + $" from_cache={fromCache} transfer={transfer} delivery={delivery}";
+    }
+
+    /// <summary>
+    /// The wrapper of a screen through the cache of the layer, fetched through the context
+    /// of a page: the login cookies apply.
+    /// </summary>
+    /// <param name="context">The browser context of the session.</param>
+    /// <param name="origin">The origin of the stand.</param>
+    /// <param name="screen">The screen id.</param>
+    /// <param name="build">The build of the screen; empty when it is not known.</param>
+    /// <param name="cancellationToken">The token that stops the fetch.</param>
+    /// <returns>The wrapper, or null when there is none.</returns>
+    internal async Task<ScreenWrapper?> WrapperAsync(
+        IBrowserContext context,
+        string origin,
+        string screen,
+        string build,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return await _wrappers
+            .GetAsync(
+                origin,
+                screen,
+                async () => await FetchAsync(context, origin + "/ui/wrappers/" + screen).ConfigureAwait(false),
+                build)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Learns the origin of the site from a profile; the first profile the layer sees wins.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    internal void KnowSite(SiteProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _ = Interlocked.CompareExchange(ref _siteOrigin, profile.BaseUrl.GetLeftPart(UriPartial.Authority), comparand: null);
+    }
+
+    // The origin and the screen of the page, or null when the page is not a screen on the
+    // origin of the site (or the origin is not known yet).
+    private (string Origin, string Screen)? SiteScreen(IPage page)
+    {
+        string? site = Volatile.Read(ref _siteOrigin);
+        if (site is null || !Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url))
+        {
+            return null;
+        }
+
+        string origin = url.GetLeftPart(UriPartial.Authority);
+        if (!string.Equals(origin, site, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return ScreenAddress.ScreenFromUrl(url) is { } screen ? (origin, screen) : null;
+    }
+
+    // The hash of the bundle of the screen in a text: a script path, or the body of a page.
+    private static string? Hash(string screen, string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        try
+        {
+            Match match = Regex.Match(
+                text,
+                "/Scripts/Screens/" + Regex.Escape(screen) + @"\.(?<hash>[0-9a-f]{6,64})\.bundle\.js",
+                RegexOptions.CultureInvariant,
+                _hashTimeout);
+            return match.Success ? match.Groups["hash"].Value : null;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
+
+    // The build the server serves: a fetch of the page that keeps nothing, through the
+    // context of the page.
+    private static async Task<string?> ServerBuildAsync(IPage page, string screen)
+    {
+        try
+        {
+            IAPIResponse response = await page.Context.APIRequest.GetAsync(
+                page.Url,
+                new APIRequestContextOptions
+                {
+                    Headers = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["Cache-Control"] = "no-cache",
+                    },
+                })
+                .ConfigureAwait(false);
+            await using (response.ConfigureAwait(false))
+            {
+                return response.Ok ? Hash(screen, await response.TextAsync().ConfigureAwait(false)) : null;
+            }
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    // The timing of the bundle of the screen: the first resource-timing entry whose path
+    // matches it.
+    private static async Task<(long TransferSize, string DeliveryType)?> TimingAsync(IPage page, string screen)
+    {
+        string glob = "/Scripts/Screens/" + screen + ".*.bundle.js";
+        string? json;
+        try
+        {
+            json = await page.EvaluateAsync<string>(
+                "JSON.stringify(performance.getEntriesByType('resource').map(e => ({"
+                + " name: e.name,"
+                + " transferSize: typeof e.transferSize === 'number' ? e.transferSize : -1,"
+                + " deliveryType: e.deliveryType || '' })))")
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            return null;
+        }
+
+        return string.IsNullOrEmpty(json) ? null : FindTiming(json, glob);
+    }
+
+    // The first entry of the resource timing whose path matches the glob of the bundle.
+    private static (long TransferSize, string DeliveryType)? FindTiming(string json, string glob)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind is not JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            foreach (JsonElement entry in document.RootElement.EnumerateArray())
+            {
+                if (entry.ValueKind is not JsonValueKind.Object
+                    || !entry.TryGetProperty("name", out JsonElement name)
+                    || name.ValueKind is not JsonValueKind.String
+                    || !Uri.TryCreate(name.GetString(), UriKind.Absolute, out Uri? uri)
+                    || !UrlGlob.IsMatch(glob, uri.AbsolutePath))
+                {
+                    continue;
+                }
+
+                long size = entry.TryGetProperty("transferSize", out JsonElement transfer)
+                    && transfer.ValueKind is JsonValueKind.Number
+                    && transfer.TryGetInt64(out long value)
+                        ? value
+                        : -1;
+                string delivery = entry.TryGetProperty("deliveryType", out JsonElement kind)
+                    && kind.ValueKind is JsonValueKind.String
+                        ? kind.GetString() ?? string.Empty
+                        : string.Empty;
+                return (size, delivery);
+            }
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    // The build as the answer shows it: page text is quoted, a missing build is unknown.
+    private static string QuoteBuild(string? value) => value is null ? "unknown" : PageText.Quote(value);
+
+    // The field of a view: View.Field, by its id, else by its label.
+    private static async Task<AddressResolution> FieldAsync(
+        IPage page,
+        string text,
+        string view,
+        string name,
+        ScreenWrapper wrapper)
+    {
+        WrapperField? field = wrapper.Field(view, name);
+        if (field?.Id is not { } id)
+        {
+            return UnknownField(text);
+        }
+
+        string concrete = "#" + id;
+        ILocator locator = page.Locator(concrete);
+        int count = await locator.CountAsync().ConfigureAwait(false);
+        if (count is 0 && !string.IsNullOrEmpty(field.DisplayName))
+        {
+            ILocator label = page.GetByLabel(field.DisplayName, new() { Exact = true });
+            int labelCount = await label.CountAsync().ConfigureAwait(false);
+            if (labelCount > 0)
+            {
+                // The name is page text: the answer shows it quoted; the locator keeps the raw name.
+                return Ok(label, text, "internal:label=" + PageText.Quote(field.DisplayName), labelCount);
+            }
+        }
+
+        // No element yet: the id address stays, and the wait of the command answers.
+        return Ok(locator, text, concrete, count);
+    }
+
+    // The cell of a row of a grid: View[row].Field.
+    private static async Task<AddressResolution> CellAsync(
+        IPage page,
+        string text,
+        string view,
+        int row,
+        string name,
+        ScreenWrapper wrapper)
+    {
+        WrapperContainer? grid = wrapper.Grid(view);
+        WrapperField? column = grid is null ? null : ScreenWrapper.Column(grid, name);
+        if (grid?.Id is not { } gridId || column?.Id is not { } columnId)
+        {
+            return UnknownField(text);
+        }
+
+        string concrete = "#" + gridId + " tbody tr:nth-child("
+            + row.ToString(CultureInfo.InvariantCulture) + ") td[data-field=\"" + columnId + "\"]";
+        ILocator locator = page.Locator(concrete);
+        int count = await locator.CountAsync().ConfigureAwait(false);
+        return Ok(locator, text, concrete, count);
+    }
+
+    // A bare word: the rows of a grid for get, an action for act; else the core answers.
+    private static async Task<AddressResolution?> BareAsync(
+        IPage page,
+        string command,
+        string text,
+        string word,
+        ScreenWrapper wrapper)
+    {
+        if (string.Equals(command, "get", StringComparison.Ordinal) && wrapper.Grid(word)?.Id is { } gridId)
+        {
+            int rows = await page.Locator("#" + gridId + " tbody tr").CountAsync().ConfigureAwait(false);
+            return new()
+            {
+                Direct = new(rows.ToString(CultureInfo.InvariantCulture) + " rows", ExitCode.Ok),
+            };
+        }
+
+        if (!string.Equals(command, "act", StringComparison.Ordinal) || wrapper.Action(word)?.Id is not { } actionId)
+        {
+            return null;
+        }
+
+        string concrete = "#" + actionId;
+        ILocator locator = page.Locator(concrete);
+        int count = await locator.CountAsync().ConfigureAwait(false);
+        return Ok(locator, text, concrete, count);
+    }
+
+    // The wrapper of a screen through the context of the page: the login cookies apply.
+    private static async Task<ScreenWrapper?> FetchAsync(IBrowserContext context, string url)
+    {
+        try
+        {
+            IAPIResponse response = await context.APIRequest.GetAsync(url).ConfigureAwait(false);
+            await using (response.ConfigureAwait(false))
+            {
+                return response.Ok ? ScreenWrapper.Parse(await response.TextAsync().ConfigureAwait(false)) : null;
+            }
+        }
+        catch (PlaywrightException)
+        {
+            return null;
+        }
+    }
+
+    // The address of the element: the first one when there are more (decision 0002 B5).
+    private static AddressResolution Ok(ILocator locator, string logical, string concrete, int count)
+    {
+        return new()
+        {
+            Address = new()
+            {
+                Locator = count > 1 ? locator.First : locator,
+                Logical = logical,
+                Concrete = concrete,
+                Count = count,
+            },
+        };
+    }
+
+    // The answer of the caller: the screen has no such field.
+    private static AddressResolution UnknownField(string text) =>
+        Failure("unknown field: " + text, ExitCode.CheckFalse);
+
+    // The answer of the caller: the address names no element.
+    private static AddressResolution Failure(string line, ExitCode code) =>
+        new() { Failure = new(line, code) };
 }

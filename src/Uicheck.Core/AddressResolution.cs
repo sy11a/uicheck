@@ -1,6 +1,6 @@
 using Uicheck.Core.Output;
 
-namespace Uicheck.Core.Browser;
+namespace Uicheck.Core;
 
 /// <summary>
 /// The answer of the resolver: the address of the element, or the answer of the caller
@@ -17,6 +17,13 @@ public sealed record AddressResolution
     /// The answer of the caller; null when the address names an element.
     /// </summary>
     public Answer? Failure { get; init; }
+
+    /// <summary>
+    /// The answer of the layer: it comes instead of the address of an element, because
+    /// the layer answered the question without an element. Null when the address names an
+    /// element.
+    /// </summary>
+    public Answer? Direct { get; init; }
 
     /// <summary>
     /// Tells whether the address names an element.
