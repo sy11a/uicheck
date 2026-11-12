@@ -41,13 +41,19 @@ public sealed class ScreenWrapperTests
     }
 
     [Fact]
-    public void Parse_EmptyObject_IsAnEmptyWrapper()
+    public void Parse_EmptyContainers_IsAnEmptyWrapper()
     {
-        ScreenWrapper? wrapper = ScreenWrapper.Parse("{}");
+        ScreenWrapper? wrapper = ScreenWrapper.Parse("""{"containers":[]}""");
 
         Assert.NotNull(wrapper);
         Assert.Empty(wrapper.Containers);
     }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"error":"x"}""")]
+    public void Parse_NoContainersArray_IsNull(string json)
+        => Assert.Null(ScreenWrapper.Parse(json));
 
     [Theory]
     [InlineData("")]

@@ -152,6 +152,6 @@ internal static partial class MapFormat
         IsSafeName(field.FieldName) && ScreenAddress.IsSafeId(field.Id);
 
     // The pattern ends with \z: a $ would let a trailing line feed through.
-    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant, TimeoutMilliseconds)]
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{0,127}\z", RegexOptions.CultureInvariant, TimeoutMilliseconds)]
     private static partial Regex SafeNamePattern { get; }
 }

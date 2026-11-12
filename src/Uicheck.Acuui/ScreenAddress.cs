@@ -93,11 +93,11 @@ internal static partial class ScreenAddress
     [GeneratedRegex(@"^[A-Z0-9]{6,10}\z", RegexOptions.CultureInvariant, TimeoutMilliseconds)]
     private static partial Regex ScreenIdPattern { get; }
 
-    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_-]*\z", RegexOptions.CultureInvariant, TimeoutMilliseconds)]
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_-]{0,127}\z", RegexOptions.CultureInvariant, TimeoutMilliseconds)]
     private static partial Regex SafeIdPattern { get; }
 
     [GeneratedRegex(
-        @"^(?<view>[A-Za-z][A-Za-z0-9_]*)(?:\[(?<row>[0-9]{1,9})\])?(?:\.(?<field>[A-Za-z][A-Za-z0-9_]*))?\z",
+        @"^(?<view>[A-Za-z][A-Za-z0-9_]{0,127})(?:\[(?<row>[0-9]{1,9})\])?(?:\.(?<field>[A-Za-z][A-Za-z0-9_]{0,127}))?\z",
         RegexOptions.CultureInvariant,
         TimeoutMilliseconds)]
     private static partial Regex AddressPattern { get; }

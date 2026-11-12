@@ -89,4 +89,15 @@ public sealed class ScreenAddressTests
     [InlineData(null, false)]
     public void IsSafeId_TellsTheRule(string? text, bool expected)
         => Assert.Equal(expected, ScreenAddress.IsSafeId(text));
+
+    [Theory]
+    [InlineData(128, true)]
+    [InlineData(129, false)]
+    public void SafeNames_AreBoundedTo128Characters(int length, bool expected)
+    {
+        string text = new('a', length);
+
+        Assert.Equal(expected, ScreenAddress.IsSafeId(text));
+        Assert.Equal(expected, MapFormat.IsSafeName(text));
+    }
 }

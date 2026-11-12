@@ -19,7 +19,7 @@ public sealed partial class HostLifecycleTests
         await using RunningHost host = await RunningHost.StartAsync(state, new HostOptions { BusyWait = TimeSpan.Zero });
 
         List<HostReply> busy = [];
-        for (int round = 0; round < 30 && busy.Count is 0; round++)
+        for (int round = 0; round < 30 && !busy.Exists(reply => BusyLine.IsMatch(reply.Line)); round++)
         {
             HostReply[] replies = await Task.WhenAll(
                 Enumerable.Range(0, 100).Select(async _ => await Wire.AskAsync(host.Paths, "default", "ping")));
@@ -29,6 +29,8 @@ public sealed partial class HostLifecycleTests
 
         Assert.NotEmpty(busy);
         Assert.All(busy, reply => Assert.StartsWith("busy: ", reply.Line, StringComparison.Ordinal));
+        Assert.All(busy, reply => Assert.True(
+            BusyLine.IsMatch(reply.Line) || reply.Line is "busy: another command", reply.Line));
         Assert.Contains(busy, reply => BusyLine.IsMatch(reply.Line));
     }
 

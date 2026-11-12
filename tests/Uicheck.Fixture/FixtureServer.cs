@@ -294,6 +294,11 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return;
         }
 
+        if (await HandleEdgeScreensAsync(context, path).ConfigureAwait(false))
+        {
+            return;
+        }
+
         const string wrappers = "/ui/wrappers/";
         if (path.StartsWith(wrappers, StringComparison.Ordinal))
         {
@@ -332,5 +337,33 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
 
         await NotFoundAsync(context).ConfigureAwait(false);
+    }
+
+    // Edge screens of the wrapper fetch: NOWRAP01 has no wrapper (404), REDIR001 redirects its wrapper
+    // to the wrapper of a real screen (another path), BIGWRAP1 serves a wrapper above 4 MB.
+    private static async Task<bool> HandleEdgeScreensAsync(HttpContext context, string path)
+    {
+        if (path is "/screen/NOWRAP01" or "/screen/REDIR001" or "/screen/BIGWRAP1")
+        {
+            const string edgePage = "<!doctype html><html><head><title>edge lab</title></head><body><h1>edge lab</h1>" +
+                "<p>Lonelytext</p></body></html>";
+            await WriteTextAsync(context, 200, edgePage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            return true;
+        }
+
+        if (path is "/ui/wrappers/REDIR001")
+        {
+            context.Response.Redirect("/ui/wrappers/SO301000");
+            return true;
+        }
+
+        if (path is not "/ui/wrappers/BIGWRAP1")
+        {
+            return false;
+        }
+
+        string padding = new('x', 5 * 1024 * 1024);
+        await WriteTextAsync(context, 200, "{\"containers\":[],\"pad\":\"" + padding + "\"}", "application/json", "no-store").ConfigureAwait(false);
+        return true;
     }
 }

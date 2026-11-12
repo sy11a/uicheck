@@ -29,7 +29,7 @@ internal sealed class ScreenWrapper
     /// Parses the wrappers response; unknown keys are ignored and missing keys are empty.
     /// </summary>
     /// <param name="json">The body of the response.</param>
-    /// <returns>The wrapper, or null when the body is not a JSON object.</returns>
+    /// <returns>The wrapper, or null when the body is not a JSON object with an array of containers.</returns>
     public static ScreenWrapper? Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -41,7 +41,10 @@ internal sealed class ScreenWrapper
         {
             using JsonDocument document = JsonDocument.Parse(json);
             JsonElement root = document.RootElement;
-            if (root.ValueKind is not JsonValueKind.Object)
+            // An object without an array of containers is an error or a stranger, not a wrapper.
+            if (root.ValueKind is not JsonValueKind.Object
+                || !root.TryGetProperty("containers", out JsonElement list)
+                || list.ValueKind is not JsonValueKind.Array)
             {
                 return null;
             }

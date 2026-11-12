@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
@@ -20,6 +21,19 @@ public sealed class AcuuiLayer : IHostLayer
 {
     // The time the pattern of a bundle may take: the text comes from the page.
     private static readonly TimeSpan _hashTimeout = TimeSpan.FromSeconds(1);
+
+    // The largest body of a wrapper the layer reads.
+    private const int MaxWrapperBytes = 4 * 1024 * 1024;
+
+    // The largest body of a page the layer reads for the build of the server.
+    private const int MaxPageBytes = 4 * 1024 * 1024;
+
+    // The number of the script srcs of a page the layer reads, and the length of each.
+    private const int MaxScripts = 500;
+    private const int MaxScriptSource = 2048;
+
+    // The wait of a GET of the layer.
+    private const float FetchTimeoutMilliseconds = 10_000;
 
     // The wrappers of the screens, for the life of the host.
     private readonly WrapperCache _wrappers = new();
@@ -53,7 +67,7 @@ public sealed class AcuuiLayer : IHostLayer
             return null;
         }
 
-        if (SiteScreen(page) is not (string origin, string screen))
+        if (SiteScreen(page) is not (string origin, string screen, _))
         {
             return null;
         }
@@ -66,7 +80,8 @@ public sealed class AcuuiLayer : IHostLayer
             .ConfigureAwait(false);
         if (wrapper is null)
         {
-            return Failure("no wrapper for " + screen, ExitCode.Unavailable);
+            // A bare word may be page text: without a wrapper the core path answers it.
+            return address.Field is null ? null : Failure("no wrapper for " + screen, ExitCode.Unavailable);
         }
 
         if (address.Field is null)
@@ -96,7 +111,7 @@ public sealed class AcuuiLayer : IHostLayer
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        if (SiteScreen(page) is not (_, string screen))
+        if (SiteScreen(page) is not (_, string screen, _))
         {
             return null;
         }
@@ -106,7 +121,10 @@ public sealed class AcuuiLayer : IHostLayer
         try
         {
             sources = await page
-                .EvaluateAsync<string[]>("Array.from(document.scripts, s => s.getAttribute('src') || '')")
+                .EvaluateAsync<string[]>(
+                    "Array.from(document.scripts).slice(0, " + MaxScripts.ToString(CultureInfo.InvariantCulture)
+                    + ").map(s => (s.getAttribute('src') || '').slice(0, "
+                    + MaxScriptSource.ToString(CultureInfo.InvariantCulture) + "))")
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
@@ -114,8 +132,14 @@ public sealed class AcuuiLayer : IHostLayer
             return null;
         }
 
-        foreach (string source in sources ?? [])
+        // The page is untrusted: the caps hold here too, whatever the script gave back.
+        foreach (string source in (sources ?? []).Take(MaxScripts))
         {
+            if (source is null || source.Length > MaxScriptSource)
+            {
+                continue;
+            }
+
             if (Hash(screen, source) is { } hash)
             {
                 return hash;
@@ -131,15 +155,18 @@ public sealed class AcuuiLayer : IHostLayer
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        if (SiteScreen(page) is not (_, string screen))
+        if (SiteScreen(page) is not (_, string screen, Uri url))
         {
             // Not a screen of the site: the core path of the cache answers.
             return null;
         }
 
         string? pageBuild = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false);
-        string? serverBuild = await ServerBuildAsync(page, screen).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        string? serverBuild = await ServerBuildAsync(page.Context, url, screen).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         (long TransferSize, string DeliveryType)? timing = await TimingAsync(page, screen).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         bool stale = pageBuild is not null && serverBuild is not null && pageBuild != serverBuild;
         string line = CacheLine(serverBuild, pageBuild, timing?.TransferSize, timing?.DeliveryType);
@@ -215,8 +242,9 @@ public sealed class AcuuiLayer : IHostLayer
             .GetAsync(
                 origin,
                 screen,
-                async () => await FetchAsync(context, origin + "/ui/wrappers/" + screen).ConfigureAwait(false),
-                build)
+                async () => await FetchAsync(context, origin, origin + "/ui/wrappers/" + screen).ConfigureAwait(false),
+                build,
+                cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -232,7 +260,8 @@ public sealed class AcuuiLayer : IHostLayer
 
     // The origin and the screen of the page, or null when the page is not a screen on the
     // origin of the site (or the origin is not known yet).
-    private (string Origin, string Screen)? SiteScreen(IPage page)
+    // The url is the one that was checked: a later read of page.Url may name another place.
+    private (string Origin, string Screen, Uri Url)? SiteScreen(IPage page)
     {
         string? site = Volatile.Read(ref _siteOrigin);
         if (site is null || !Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url))
@@ -246,7 +275,48 @@ public sealed class AcuuiLayer : IHostLayer
             return null;
         }
 
-        return ScreenAddress.ScreenFromUrl(url) is { } screen ? (origin, screen) : null;
+        return ScreenAddress.ScreenFromUrl(url) is { } screen ? (origin, screen, url) : null;
+    }
+
+    // The options of a GET of the layer: no redirect is followed, and the wait is bounded.
+    private static APIRequestContextOptions GetOptions(bool noCache)
+    {
+        APIRequestContextOptions options = new()
+        {
+            MaxRedirects = 0,
+            Timeout = FetchTimeoutMilliseconds,
+        };
+        if (noCache)
+        {
+            options.Headers = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["Cache-Control"] = "no-cache",
+            };
+        }
+
+        return options;
+    }
+
+    // The body of a 2xx response from the origin of the site, or null: another origin, a
+    // body above the limit, or an answer that is not a success.
+    private static async Task<string?> BodyAsync(IAPIResponse response, string origin, int maxBytes)
+    {
+        if (!response.Ok
+            || !Uri.TryCreate(response.Url, UriKind.Absolute, out Uri? url)
+            || !string.Equals(url.GetLeftPart(UriPartial.Authority), origin, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (response.Headers.TryGetValue("content-length", out string? length)
+            && (!long.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out long declared)
+                || declared > maxBytes))
+        {
+            return null;
+        }
+
+        byte[] body = await response.BodyAsync().ConfigureAwait(false);
+        return body.Length > maxBytes ? null : Encoding.UTF8.GetString(body);
     }
 
     // The hash of the bundle of the screen in a text: a script path, or the body of a page.
@@ -274,23 +344,17 @@ public sealed class AcuuiLayer : IHostLayer
 
     // The build the server serves: a fetch of the page that keeps nothing, through the
     // context of the page.
-    private static async Task<string?> ServerBuildAsync(IPage page, string screen)
+    private static async Task<string?> ServerBuildAsync(IBrowserContext context, Uri url, string screen)
     {
         try
         {
-            IAPIResponse response = await page.Context.APIRequest.GetAsync(
-                page.Url,
-                new APIRequestContextOptions
-                {
-                    Headers = new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["Cache-Control"] = "no-cache",
-                    },
-                })
+            IAPIResponse response = await context.APIRequest
+                .GetAsync(url.AbsoluteUri, GetOptions(noCache: true))
                 .ConfigureAwait(false);
             await using (response.ConfigureAwait(false))
             {
-                return response.Ok ? Hash(screen, await response.TextAsync().ConfigureAwait(false)) : null;
+                string origin = url.GetLeftPart(UriPartial.Authority);
+                return Hash(screen, await BodyAsync(response, origin, MaxPageBytes).ConfigureAwait(false));
             }
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
@@ -455,17 +519,17 @@ public sealed class AcuuiLayer : IHostLayer
     }
 
     // The wrapper of a screen through the context of the page: the login cookies apply.
-    private static async Task<ScreenWrapper?> FetchAsync(IBrowserContext context, string url)
+    private static async Task<ScreenWrapper?> FetchAsync(IBrowserContext context, string origin, string url)
     {
         try
         {
-            IAPIResponse response = await context.APIRequest.GetAsync(url).ConfigureAwait(false);
+            IAPIResponse response = await context.APIRequest.GetAsync(url, GetOptions(noCache: false)).ConfigureAwait(false);
             await using (response.ConfigureAwait(false))
             {
-                return response.Ok ? ScreenWrapper.Parse(await response.TextAsync().ConfigureAwait(false)) : null;
+                return ScreenWrapper.Parse(await BodyAsync(response, origin, MaxWrapperBytes).ConfigureAwait(false));
             }
         }
-        catch (PlaywrightException)
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
             return null;
         }
