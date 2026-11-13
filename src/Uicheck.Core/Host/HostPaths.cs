@@ -56,7 +56,9 @@ public sealed class HostPaths : IStatePaths
         SocketPath = Path.Combine(StateDirectory, SocketFileName);
         LogPath = Path.Combine(StateDirectory, LogFileName);
         StorageStatePath = Path.Combine(StateDirectory, StorageStateFileName);
-        PipeName = OperatingSystem.IsWindows() ? PipePrefix + Hash(StateDirectory) : SocketPath;
+        // The paths of Windows do not tell the case: the hash is made from the path in
+        // upper case, so that two spellings of one directory give one pipe.
+        PipeName = OperatingSystem.IsWindows() ? PipePrefix + Hash(StateDirectory.ToUpperInvariant()) : SocketPath;
         SocketPathTooLongMessage = SocketPathFits
             ? null
             : "state directory path too long for the host socket: " + StateDirectory;

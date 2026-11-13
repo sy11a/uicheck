@@ -11,6 +11,9 @@ namespace Uicheck.Cli;
 // (decision 0002 B1).
 internal sealed class HostClient
 {
+    // The name of the command that stops the host.
+    private const string StopCommandName = "stop";
+
     // The time a connection attempt waits.
     private static readonly TimeSpan _connectTimeout = TimeSpan.FromSeconds(2);
 
@@ -19,6 +22,16 @@ internal sealed class HostClient
 
     // The time between two connection attempts while the host starts.
     private static readonly TimeSpan _retryDelay = TimeSpan.FromMilliseconds(100);
+
+    // The time between two looks at the process of the host while the client waits for
+    // its reply: the wait has no end of its own, a command may run for hours, and only a
+    // host that is gone ends it.
+    private static readonly TimeSpan _hostWatch = TimeSpan.FromSeconds(1);
+
+    // The longest time a stop waits for the host to be gone, and the time between two
+    // looks: the next command then finds no host and starts a new one at once.
+    private static readonly TimeSpan _stopTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _stopCheck = TimeSpan.FromMilliseconds(20);
 
     private readonly HostPaths _paths;
     private readonly string _session;
@@ -44,8 +57,11 @@ internal sealed class HostClient
             return new HostReply(tooLong, (int)ExitCode.Unavailable);
         }
 
-        (ConnectResult result, NamedPipeClientStream? pipe) =
-            await ConnectAsync(_connectTimeout, cancellationToken).ConfigureAwait(false);
+        // A site with no host answers at once: the pipe API would wait the whole connect
+        // timeout for a socket that is not there.
+        (ConnectResult result, NamedPipeClientStream? pipe) = HostMayBeThere()
+            ? await ConnectAsync(_connectTimeout, cancellationToken).ConfigureAwait(false)
+            : (ConnectResult.NoHost, null);
         if (result is ConnectResult.ForeignHost)
         {
             // The pipe belongs to another user: the client does not talk to it, and it
@@ -63,10 +79,22 @@ internal sealed class HostClient
             return await StartHostAndAskAsync(command, args, cancellationToken).ConfigureAwait(false);
         }
 
+        // The host that answers wrote its process number before it opened the pipe.
+        int processId = HostLock.RunningProcessId(_paths);
+        HostReply reply;
         await using (pipe)
         {
-            return await AskAsync(pipe, command, args, cancellationToken).ConfigureAwait(false);
+            reply = await AskAsync(pipe, processId, command, args, cancellationToken).ConfigureAwait(false);
         }
+
+        if (string.Equals(command, StopCommandName, StringComparison.Ordinal) && reply.Code is (int)ExitCode.Ok)
+        {
+            // The stop returns when the host is gone: its socket, its process number and
+            // its lock are free, and the next command starts a new host at once.
+            await WaitForStopAsync(processId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return reply;
     }
 
     // Starts a host of the site and asks it the one question.
@@ -103,22 +131,41 @@ internal sealed class HostClient
 
         await using (pipe)
         {
-            return await AskAsync(pipe, command, args, cancellationToken).ConfigureAwait(false);
+            int processId = HostLock.RunningProcessId(_paths);
+            return await AskAsync(pipe, processId, command, args, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    // Sends the request to the host that is there and reads its answer.
+    // Sends the request to the host that is there and reads its answer. The wait has no
+    // timeout: a command may run for hours. It ends when the host answers, when the host
+    // closes its end of the pipe, or when the process of the host is gone.
+    // A pipe that closed before a reply is never followed by the same request to a new
+    // host: the host may have run the command (a save, a set, a cache clear, a mark) and
+    // died before its reply, and a second run would repeat it. The client waits a few
+    // seconds for that host to be gone, so the next command finds no host and starts a new
+    // one, and answers that the host did not answer.
     private async Task<HostReply> AskAsync(
         NamedPipeClientStream pipe,
+        int processId,
         string command,
         string[] args,
         CancellationToken cancellationToken)
     {
+        using CancellationTokenSource watch = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<HostReply?> send = HostProtocol.SendAsync(pipe, command, args, _session, watch.Token);
+        Task<bool> gone = WatchHostAsync(processId, watch.Token);
+        bool closed = false;
         try
         {
-            HostReply? reply = await HostProtocol
-                .SendAsync(pipe, command, args, _session, cancellationToken)
-                .ConfigureAwait(false);
+            Task first = await Task.WhenAny(send, gone).ConfigureAwait(false);
+            if (first == gone && await gone.ConfigureAwait(false))
+            {
+                // The process of the host is gone and the pipe did not say so.
+                return new HostReply("host unavailable", (int)ExitCode.Unavailable);
+            }
+
+            HostReply? reply = await send.ConfigureAwait(false);
+            closed = reply is null;
             return reply ?? new HostReply("host did not answer", (int)ExitCode.Unavailable);
         }
         catch (IOException)
@@ -130,6 +177,115 @@ internal sealed class HostClient
         {
             // The host closed the pipe.
             return new HostReply("host did not answer", (int)ExitCode.Unavailable);
+        }
+        finally
+        {
+            // The task that did not end the wait ends with the token and with the pipe:
+            // the pipe goes first, so a read that does not heed the token ends too. Its
+            // failure is seen here and not left behind.
+            await watch.CancelAsync().ConfigureAwait(false);
+            await pipe.DisposeAsync().ConfigureAwait(false);
+            _ = await Task.WhenAny(send).ConfigureAwait(false);
+            _ = send.Exception;
+            _ = await Task.WhenAny(gone).ConfigureAwait(false);
+            if (closed)
+            {
+                // The pipe closed before a reply: the answer waits for the host to be gone,
+                // and the request is never sent again.
+                await WaitForStopAsync(processId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // Watches the process of the host while the client waits for its reply: true when
+    // the host is gone, false when the wait ended otherwise. A host whose process number
+    // is unknown is not watched: its end of the pipe tells.
+    private async Task<bool> WatchHostAsync(int processId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (processId <= 0)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            }
+
+            while (true)
+            {
+                await Task.Delay(_hostWatch, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+                if (HostGone(processId))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    // Waits until the host that was told to stop is gone, a few seconds at most.
+    private async Task WaitForStopAsync(int processId, CancellationToken cancellationToken)
+    {
+        if (processId <= 0)
+        {
+            return;
+        }
+
+        long deadline = Environment.TickCount64 + (long)_stopTimeout.TotalMilliseconds;
+        try
+        {
+            while (Environment.TickCount64 < deadline && !HostGone(processId))
+            {
+                await Task.Delay(_stopCheck, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The user stopped the wait: the host already said it stops.
+        }
+    }
+
+    // Tells whether a host may be there: its process runs, or a socket is there whose
+    // host is unknown. A socket left by a dead host is no host.
+    private bool HostMayBeThere()
+    {
+        int processId = HostLock.RunningProcessId(_paths);
+        if (processId > 0 && IsRunning(processId))
+        {
+            return true;
+        }
+
+        return !OperatingSystem.IsWindows() && processId is 0 && File.Exists(_paths.SocketPath);
+    }
+
+    // Tells whether the host of that process number is gone: its file of the process
+    // number went away (the host deletes it before it frees the lock), or its process
+    // does not run any more.
+    private bool HostGone(int processId) => !File.Exists(_paths.PidPath) || !IsRunning(processId);
+
+    // Tells whether a process of that number runs.
+    private static bool IsRunning(int processId)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            // No process has that number.
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            // The process left while it was looked at.
+            return false;
+        }
+        catch (Win32Exception)
+        {
+            // The process cannot be looked at: it is taken for one that runs.
+            return true;
         }
     }
 

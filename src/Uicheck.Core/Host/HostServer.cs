@@ -10,6 +10,9 @@ namespace Uicheck.Core.Host;
 /// </summary>
 public sealed class HostServer : IDisposable
 {
+    // The line of a host that cannot write the file of its process number.
+    private const string PidNotWritten = "the host could not write its process number";
+
     // The time between two looks at the idle timeout.
     private static readonly TimeSpan _idleCheck = TimeSpan.FromMilliseconds(500);
 
@@ -26,6 +29,7 @@ public sealed class HostServer : IDisposable
     private readonly HostQueue _queue;
     private readonly HostBrowserRegistry _browser;
     private readonly CancellationTokenSource _shutdown = new();
+    private int _browserClosed;
 
     /// <summary>
     /// Starts the host of a site.
@@ -68,10 +72,14 @@ public sealed class HostServer : IDisposable
         HostLock? hostLock = null;
         try
         {
-            hostLock = HostLock.TryAcquire(_paths, _processId);
+            hostLock = HostLock.TryAcquire(_paths, _processId, out bool pidFailed);
             if (hostLock is null)
             {
-                return new HostOutcome((int)ExitCode.Unavailable, AlreadyRunning());
+                // A host whose process number cannot be written is a host the clients
+                // cannot find: it does not start, and the lock already went back.
+                return new HostOutcome(
+                    (int)ExitCode.Unavailable,
+                    pidFailed ? PidNotWritten : AlreadyRunning());
             }
 
             using HostLog log = new(_paths.LogPath, _time);
@@ -86,21 +94,28 @@ public sealed class HostServer : IDisposable
             catch (Exception exception) when (
                 exception is IOException or SocketException or UnauthorizedAccessException or ObjectDisposedException)
             {
-                // The channel broke: the host leaves with a line that says so.
+                // The channel broke: the host leaves with a line that says so. The line
+                // names the kind of the failure and never its text: the text may hold a
+                // path of the disk.
                 return new HostOutcome(
                     (int)ExitCode.Unavailable,
-                    "the channel of the host failed: " + exception.Message);
+                    "the channel of the host failed: " + exception.GetType());
             }
         }
         finally
         {
             // The way out of the host is the same everywhere: the channel is closed by the
-            // using above, the socket file goes, the lock is free for the next host. A
-            // host that never took the lock touches nothing: the socket of the host that
-            // holds it stays.
+            // using above, the browser closes, the socket file goes, the lock is free for
+            // the next host. A host that never took the lock touches nothing: the socket of
+            // the host that holds it stays. The browser closes while the host still holds
+            // the lock: a stop returns once the old browser is gone, and no new host
+            // starts next to it. The file of the process number goes before the lock:
+            // once the lock is free, the file belongs to the next host.
             if (hostLock is not null)
             {
+                CloseBrowser();
                 DeleteSocket();
+                DeleteFile(_paths.PidPath);
             }
 
             hostLock?.Dispose();
@@ -112,9 +127,29 @@ public sealed class HostServer : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
-        _browser.Browser?.Dispose();
+        CloseBrowser();
         _shutdown.Dispose();
         _queue.Dispose();
+    }
+
+    // Closes the browser of the host once: a host that ran closes it on its way out, a
+    // host that never ran closes it here. A browser that fails to close never fails the
+    // way out of the host: the process of the host ends anyway.
+    private void CloseBrowser()
+    {
+        if (Interlocked.Exchange(ref _browserClosed, 1) is not 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _browser.Browser?.Dispose();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The browser is left to the end of the process.
+        }
     }
 
     // The checks before the lock: null, with the table of the commands, when the host may
@@ -241,7 +276,8 @@ public sealed class HostServer : IDisposable
         await accept.ConfigureAwait(false);
     }
 
-    // The host leaves when no request arrived for the idle timeout.
+    // The host leaves when no request is in flight and none was answered for the idle
+    // timeout: a long command never ends the host under it.
     private async Task WatchIdleAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -255,7 +291,7 @@ public sealed class HostServer : IDisposable
                 return;
             }
 
-            if (_context.SinceLastRequest > _options.IdleTimeout)
+            if (_context.LeaveIfIdle(_options.IdleTimeout))
             {
                 await _shutdown.CancelAsync().ConfigureAwait(false);
                 return;
@@ -264,22 +300,25 @@ public sealed class HostServer : IDisposable
     }
 
     // The socket file of a dead host goes away; the lock keeps that safe.
-    private void DeleteSocket()
+    private void DeleteSocket() => DeleteFile(_paths.SocketPath);
+
+    // A file of the host goes away; the next host takes it over when it cannot.
+    private static void DeleteFile(string path)
     {
         try
         {
-            if (File.Exists(_paths.SocketPath))
+            if (File.Exists(path))
             {
-                File.Delete(_paths.SocketPath);
+                File.Delete(path);
             }
         }
         catch (IOException)
         {
-            // The next host takes the socket over.
+            // The next host takes the file over.
         }
         catch (UnauthorizedAccessException)
         {
-            // The next host takes the socket over.
+            // The next host takes the file over.
         }
     }
 }

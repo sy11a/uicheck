@@ -146,6 +146,62 @@ public sealed class ProgramTests
         Assert.False(Directory.Exists(sandbox.StatePath));
     }
 
+    // m11: a session name breaks the rule of a site name -> the fixed line "bad session name", exit 2, on the
+    // host commands and on more; the name is never echoed, and no state directory (so no host) is made.
+    [Theory]
+    [InlineData("a/b")]
+    [InlineData("a\\b")]
+    [InlineData("..")]
+    [InlineData(".")]
+    [InlineData("a b")]
+    [InlineData("-a")]
+    [InlineData("a\u001b[31m")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public void Run_BadSessionName_ReturnsUsageWithAFixedLineOnEveryCommand(string session)
+    {
+        using CliSandbox sandbox = new();
+
+        (int moreCode, string moreOut, string moreError) = sandbox.Run("--session", session, "more", "1");
+        (int pingCode, string pingOut, string pingError) = sandbox.Run("--session", session, "ping");
+        (int stopCode, string stopOut, string stopError) = sandbox.Run("--session", session, "stop");
+        (int openCode, string openOut, string openError) = sandbox.Run("--session", session, "open", "x");
+
+        Assert.Equal((2, "bad session name"), (moreCode, moreOut.Trim()));
+        Assert.Equal((2, "bad session name"), (pingCode, pingOut.Trim()));
+        Assert.Equal((2, "bad session name"), (stopCode, stopOut.Trim()));
+        Assert.Equal((2, "bad session name"), (openCode, openOut.Trim()));
+        Assert.Equal(string.Empty, moreError + pingError + stopError + openError);
+        Assert.False(Directory.Exists(sandbox.StatePath));
+    }
+
+    [Fact]
+    public void Run_EmptySessionName_ReturnsUsage()
+    {
+        using CliSandbox sandbox = new();
+
+        (int moreCode, string moreOut, string _) = sandbox.Run("--session", string.Empty, "more", "1");
+        (int pingCode, string pingOut, string _) = sandbox.Run("--session", string.Empty, "ping");
+
+        Assert.Equal((2, "bad session name"), (moreCode, moreOut.Trim()));
+        Assert.Equal((2, "bad session name"), (pingCode, pingOut.Trim()));
+        Assert.False(Directory.Exists(sandbox.StatePath));
+    }
+
+    // The longest session name (64 characters) and one with every allowed kind of character are sessions.
+    [Theory]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    [InlineData("A9.b_c-d")]
+    public void Run_ValidSessionName_ReadsThatSession(string session)
+    {
+        using CliSandbox sandbox = new();
+        sandbox.Spill(session, Items(12));
+
+        (int exitCode, string output, string _) = sandbox.Run("--session", session, "more", "1");
+
+        Assert.Equal(0, exitCode);
+        Assert.StartsWith("1 lines 0-11 of 12: item1;", output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Run_BadSiteNameOf65Characters_ReturnsUsage()
     {

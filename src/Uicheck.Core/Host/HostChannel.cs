@@ -86,10 +86,11 @@ internal sealed class HostChannel : IDisposable
                         return;
                     }
 
+                    // The kind of the failure, never its text: the text may hold a path.
                     failures++;
                     _log.WriteNote(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"the channel failed {failures} times in a row: {exception.Message}"));
+                        $"the channel failed {failures} times in a row: {exception.GetType()}"));
                     if (failures >= MaxFailures)
                     {
                         // The pipe is not there any more: the host leaves with the failure.

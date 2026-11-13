@@ -1,8 +1,12 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Playwright;
 using Uicheck.Core.Host;
+using Uicheck.Core.Output;
 using Xunit;
 
 namespace Uicheck.Host.Tests;
@@ -128,6 +132,98 @@ public sealed partial class HostLifecycleTests
 
         Assert.Equal(0, outcome.Code);
         Assert.False(File.Exists(host.Paths.SocketPath));
+        Assert.False(File.Exists(host.Paths.PidPath));
+    }
+
+    // m2: a request that runs three idle timeouts long keeps the host up; the idle clock starts again when it
+    // answers, and the host leaves one idle timeout after that.
+    [Fact]
+    public async Task Idle_ARequestLongerThanTheIdleTimeout_KeepsTheHostUp_ThenItLeavesAfterTheAnswerAsync()
+    {
+        using TempState state = new();
+        GateCommand wait = new();
+        await using RunningHost host = await RunningHost.StartAsync(
+            state,
+            new HostOptions
+            {
+                IdleTimeout = TimeSpan.FromSeconds(1),
+                BrowserFactory = _ => (new FakeBrowser(), [wait]),
+            });
+
+        Task<HostReply> running = Wire.AskAsync(host.Paths, "default", "wait");
+        await wait.Started.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System, TestContext.Current.CancellationToken);
+        await Task.Delay(TimeSpan.FromSeconds(3), TimeProvider.System, TestContext.Current.CancellationToken);
+        bool upWhileRunning = !host.Outcome.IsCompleted;
+        wait.Release();
+        HostReply reply = await running;
+        Stopwatch afterAnswer = Stopwatch.StartNew();
+        HostOutcome outcome = await host.Outcome.WaitAsync(
+            TimeSpan.FromSeconds(20),
+            TimeProvider.System,
+            TestContext.Current.CancellationToken);
+        afterAnswer.Stop();
+
+        Assert.True(upWhileRunning);
+        Assert.Equal(("waited", 0), (reply.Line, reply.Code));
+        Assert.Equal(0, outcome.Code);
+        Assert.True(
+            afterAnswer.Elapsed >= TimeSpan.FromMilliseconds(800),
+            afterAnswer.Elapsed.TotalMilliseconds.ToString(CultureInfo.InvariantCulture));
+        Assert.False(File.Exists(host.Paths.SocketPath));
+        Assert.False(File.Exists(host.Paths.PidPath));
+    }
+
+    // m3: a client that connects and sends nothing is dropped after the read limit of 5 s; another client is
+    // served while it hangs, and the host notes the drop in its log.
+    [Fact]
+    public async Task Read_AClientThatSendsNothing_IsDroppedAfterTheReadLimit_WhileAnotherIsServedAsync()
+    {
+        using TempState state = new();
+        await using RunningHost host = await RunningHost.StartAsync(state);
+        await using NamedPipeClientStream silent = new(".", host.Paths.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await silent.ConnectAsync(10_000, TestContext.Current.CancellationToken);
+        Stopwatch held = Stopwatch.StartNew();
+
+        // The silent connection is open while the other client is served; the drop comes seconds later.
+        HostReply served = await Wire.AskAsync(host.Paths, "default", "ping");
+        TimeSpan servedAfter = held.Elapsed;
+        int received = await ReadUntilDroppedAsync(silent).WaitAsync(
+            TimeSpan.FromSeconds(20),
+            TimeProvider.System,
+            TestContext.Current.CancellationToken);
+        held.Stop();
+        string[] lines = ReadLines(host.Paths.LogPath);
+
+        Assert.Equal(0, served.Code);
+        Assert.True(servedAfter < TimeSpan.FromSeconds(3), servedAfter.TotalMilliseconds.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(0, received);
+        Assert.InRange(held.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(12));
+        Assert.Contains(lines, line => line.EndsWith("note=the request was not read in time", StringComparison.Ordinal));
+        Assert.False(host.Outcome.IsCompleted);
+    }
+
+    // m3: half a frame is dropped the same way: the header promises a body that never comes.
+    [Fact]
+    public async Task Read_AClientThatSendsHalfAFrame_IsDroppedAfterTheReadLimitAsync()
+    {
+        using TempState state = new();
+        await using RunningHost host = await RunningHost.StartAsync(state);
+        await using NamedPipeClientStream half = new(".", host.Paths.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await half.ConnectAsync(10_000, TestContext.Current.CancellationToken);
+        await half.WriteAsync(FakeHost.Frame(100, new byte[10]), TestContext.Current.CancellationToken);
+        await half.FlushAsync(TestContext.Current.CancellationToken);
+        Stopwatch held = Stopwatch.StartNew();
+
+        int received = await ReadUntilDroppedAsync(half).WaitAsync(
+            TimeSpan.FromSeconds(20),
+            TimeProvider.System,
+            TestContext.Current.CancellationToken);
+        held.Stop();
+        HostReply after = await Wire.AskAsync(host.Paths, "default", "ping");
+
+        Assert.Equal(0, received);
+        Assert.InRange(held.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(12));
+        Assert.Equal(0, after.Code);
     }
 
     [Fact]
@@ -205,6 +301,105 @@ public sealed partial class HostLifecycleTests
         Assert.False(Directory.Exists(path));
     }
 
+    // #25: a host that cannot write host.pid is a host the clients cannot find: it does not start (exit 3, a fixed
+    // line), opens no socket, and gives the lock back, so a host starts once the obstacle is gone. The obstacle is
+    // honest: host.pid is a directory, or a file the user may not write.
+    [Theory]
+    [InlineData("directory")]
+    [InlineData("read-only")]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Lock_AHostThatCannotWriteHostPid_DoesNotStartCode3_AndGivesTheLockBackAsync(string obstacle)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+        Assert.SkipWhen(obstacle is "read-only" && Environment.UserName is "root", "root writes a read-only file");
+        using TempState state = new();
+        state.Create();
+        if (obstacle is "directory")
+        {
+            _ = Directory.CreateDirectory(state.Paths.PidPath);
+        }
+        else
+        {
+            await File.WriteAllTextAsync(state.Paths.PidPath, "1", TestContext.Current.CancellationToken);
+            File.SetUnixFileMode(state.Paths.PidPath, UnixFileMode.UserRead);
+        }
+
+        HostOutcome outcome;
+        using (HostServer refused = new(state.Paths, new HostOptions(), Environment.ProcessId))
+        {
+            outcome = await refused.RunAsync(TestContext.Current.CancellationToken)
+                .WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System, TestContext.Current.CancellationToken);
+        }
+
+        bool socketMade = File.Exists(state.Paths.SocketPath);
+        bool lockFree = LockIsFree(state.Paths);
+        if (obstacle is "directory")
+        {
+            Directory.Delete(state.Paths.PidPath);
+        }
+        else
+        {
+            File.Delete(state.Paths.PidPath);
+        }
+
+        await using RunningHost next = await RunningHost.StartAsync(state);
+        HostReply reply = await Wire.AskAsync(next.Paths, "default", "ping");
+
+        Assert.Equal((3, "the host could not write its process number"), (outcome.Code, outcome.Message));
+        Assert.False(socketMade);
+        Assert.True(lockFree);
+        Assert.False(next.Outcome.IsCompleted);
+        Assert.Equal(0, reply.Code);
+        Assert.Equal(
+            Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
+            await File.ReadAllTextAsync(state.Paths.PidPath, TestContext.Current.CancellationToken));
+    }
+
+    // #25: stop closes the browser while host.pid is still there and the host still holds the lock; host.pid and the
+    // socket are gone once the host left (the socket file goes already with the channel: the pipe API takes it away
+    // when its last instance closes). The browser is closed once, the dispose of the server after the run included.
+    // A browser whose close throws keeps the stop clean: "stopped", exit 0, the files gone, the lock free.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stop_ClosesTheBrowserBeforeHostPidAndTheSocketGo_AndAThrowingCloseKeepsExit0Async(bool closeThrows)
+    {
+        using TempState state = new();
+#pragma warning disable CA2000 // the host owns the browser: it closes it, and the test counts that close
+        ClosingBrowser browser = new(state.Paths, closeThrows);
+#pragma warning restore CA2000
+        bool upBeforeStop;
+        HostReply reply;
+        HostOutcome outcome;
+        bool pidGone;
+        bool socketGone;
+        await using (RunningHost host = await RunningHost.StartAsync(
+            state,
+            new HostOptions { BrowserFactory = _ => (browser, []) }))
+        {
+            upBeforeStop = !host.Outcome.IsCompleted && browser.Closes is 0;
+            reply = await Wire.AskAsync(host.Paths, "default", "stop");
+            outcome = await host.Outcome.WaitAsync(
+                TimeSpan.FromSeconds(15),
+                TimeProvider.System,
+                TestContext.Current.CancellationToken);
+            pidGone = !File.Exists(host.Paths.PidPath);
+            socketGone = !File.Exists(host.Paths.SocketPath);
+        }
+
+        bool lockFree = LockIsFree(state.Paths);
+
+        Assert.True(upBeforeStop);
+        Assert.Equal(("stopped", 0), (reply.Line, reply.Code));
+        Assert.Equal((0, string.Empty), (outcome.Code, outcome.Message));
+        Assert.Equal(1, browser.Closes);
+        Assert.True(browser.PidAtClose, "host.pid was gone before the browser closed");
+        Assert.True(browser.LockHeldAtClose, "the lock was free before the browser closed");
+        Assert.True(pidGone);
+        Assert.True(socketGone);
+        Assert.True(lockFree);
+    }
+
     [GeneratedRegex(@"^busy: ping since \d\d:\d\d:\d\d$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex BusyLine { get; }
 
@@ -217,11 +412,123 @@ public sealed partial class HostLifecycleTests
     [GeneratedRegex(@"\b2\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex CodeTwo { get; }
 
+    // Reads until the host closes the connection: the number of bytes it sent, zero when it sent none.
+    private static async Task<int> ReadUntilDroppedAsync(NamedPipeClientStream pipe)
+    {
+        byte[] buffer = new byte[64];
+        try
+        {
+            return await pipe.ReadAsync(buffer, TestContext.Current.CancellationToken);
+        }
+        catch (IOException)
+        {
+            // The host reset the connection: it sent nothing.
+            return 0;
+        }
+    }
+
     // Reads the log while the host still holds it open.
     private static string[] ReadLines(string path)
     {
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using StreamReader reader = new(stream, Encoding.UTF8);
         return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    // Tells whether no host holds the lock of the site: the lock is a file only one holder opens.
+    private static bool LockIsFree(HostPaths paths)
+    {
+        try
+        {
+            using FileStream taken = new(paths.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    // A browser that never launches and notes its close: how many closes, and whether host.pid and the socket were
+    // still there at the first one. Its close can throw, the way a browser that fails to close does.
+    private sealed class ClosingBrowser(HostPaths paths, bool closeThrows) : IHostBrowser
+    {
+        private int _closes;
+        private int _pidAtClose;
+        private int _lockHeldAtClose;
+
+        public int Closes => Volatile.Read(ref _closes);
+
+        public bool PidAtClose => Volatile.Read(ref _pidAtClose) is not 0;
+
+        public bool LockHeldAtClose => Volatile.Read(ref _lockHeldAtClose) is not 0;
+
+        public int Generation => 0;
+
+        public bool IsAlive => false;
+
+        public Task<bool> EnsureAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+
+        public Task<bool> RestartAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+
+        public Task<IBrowserContext> NewContextAsync(BrowserNewContextOptions options) =>
+            throw new InvalidOperationException("no browser in this test");
+
+        public void Dispose()
+        {
+            if (Interlocked.Increment(ref _closes) is 1)
+            {
+                Volatile.Write(ref _pidAtClose, File.Exists(paths.PidPath) ? 1 : 0);
+                Volatile.Write(ref _lockHeldAtClose, LockIsFree(paths) ? 0 : 1);
+            }
+
+            if (!closeThrows)
+            {
+                return;
+            }
+
+            throw new InvalidOperationException("the browser did not close");
+        }
+    }
+
+    // A browser that never launches: the host only needs it to take the command of the test.
+    private sealed class FakeBrowser : IHostBrowser
+    {
+        public int Generation => 0;
+
+        public bool IsAlive => false;
+
+        public Task<bool> EnsureAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+
+        public Task<bool> RestartAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+
+        public Task<IBrowserContext> NewContextAsync(BrowserNewContextOptions options) =>
+            throw new InvalidOperationException("no browser in this test");
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // A command named "wait" that runs until the test releases it, then answers "waited".
+    private sealed class GateCommand : IHostCommand
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string Name => "wait";
+
+#pragma warning disable VSTHRD003 // the gates are tasks that the test itself completes
+        public Task Started => _started.Task;
+
+        public void Release() => _ = _release.TrySetResult();
+
+        public async Task<Answer> RunAsync(HostSession session, string[] args, CancellationToken cancellationToken)
+        {
+            _ = _started.TrySetResult();
+            await _release.Task.WaitAsync(cancellationToken);
+            return new Answer("waited", ExitCode.Ok);
+        }
+#pragma warning restore VSTHRD003
     }
 }

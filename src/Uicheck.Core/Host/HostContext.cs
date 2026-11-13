@@ -9,11 +9,27 @@ namespace Uicheck.Core.Host;
 /// </summary>
 public sealed class HostContext
 {
-    private readonly ConcurrentDictionary<string, HostSession> _sessions = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The most sessions one host holds; a request for one more is refused.
+    /// </summary>
+    public const int MaxSessions = 32;
+
+    // The names of the sessions do not tell the case apart: on a disk that does not either,
+    // two such names would share one out folder and one journal.
+    private readonly ConcurrentDictionary<string, HostSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _stateDirectory;
     private readonly long _startedAt;
+
+    // The gate of the requests in flight and of the idle leave: a request that begins and
+    // the idle watch that decides to leave never cross.
+    private readonly Lock _requestGate = new();
+
+    // The gate of the making of a session: the cap of the sessions is counted under it.
+    private readonly Lock _sessionGate = new();
     private long _lastRequest;
     private int _stopRequested;
+    private int _inFlight;
+    private bool _leaving;
 
     /// <summary>
     /// Starts the state of a host.
@@ -88,14 +104,87 @@ public sealed class HostContext
     public void Touch() => Interlocked.Exchange(ref _lastRequest, Time.GetTimestamp());
 
     /// <summary>
-    /// The session of that name; it is made when it is used the first time.
+    /// The session of that name; it is made when it is used the first time. Null when the
+    /// name is not the name of a session, or when the host holds the most sessions it may.
     /// </summary>
     /// <param name="name">The name of the session.</param>
-    /// <returns>The session.</returns>
-    public HostSession SessionFor(string name)
+    /// <returns>The session, or null when it is refused.</returns>
+    public HostSession? SessionFor(string name)
     {
+        if (!HostSession.IsValidName(name))
+        {
+            return null;
+        }
+
         string safe = HostPaths.SafeName(name);
-        return _sessions.GetOrAdd(safe, (key, context) => Make(key, context), this);
+        if (_sessions.TryGetValue(safe, out HostSession? known))
+        {
+            return known;
+        }
+
+        // A new session is counted under the gate: two requests for two new sessions
+        // never pass the cap together. Sessions are never removed while the host runs.
+        lock (_sessionGate)
+        {
+            if (_sessions.TryGetValue(safe, out known))
+            {
+                return known;
+            }
+
+            if (_sessions.Count >= MaxSessions)
+            {
+                return null;
+            }
+
+            HostSession made = Make(safe, this);
+            _sessions[safe] = made;
+            return made;
+        }
+    }
+
+    // Notes that a connection began to be served: the host does not leave on its idle
+    // timer while a request is read, queued or run. False when the host already decided
+    // to leave: the connection is dropped.
+    internal bool BeginRequest()
+    {
+        lock (_requestGate)
+        {
+            if (_leaving)
+            {
+                return false;
+            }
+
+            _inFlight++;
+            return true;
+        }
+    }
+
+    // Notes that a connection was served: the idle clock starts again from here.
+    internal void EndRequest()
+    {
+        lock (_requestGate)
+        {
+            _inFlight--;
+            Touch();
+        }
+    }
+
+    // Tells whether the host leaves on its idle timer: no request in flight, and none
+    // answered for the idle timeout. Once true, no request begins any more. A known limit:
+    // a command that never returns keeps the host up; the time limits of the commands
+    // themselves (the limit of a run, the timeouts of the browser) bound that.
+    internal bool LeaveIfIdle(TimeSpan idleTimeout)
+    {
+        lock (_requestGate)
+        {
+            if (_inFlight > 0 || SinceLastRequest <= idleTimeout)
+            {
+                return false;
+            }
+
+            _leaving = true;
+            return true;
+        }
     }
 
     /// <summary>

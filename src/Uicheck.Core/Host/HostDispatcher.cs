@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
 using Microsoft.Playwright;
@@ -12,6 +13,17 @@ internal sealed class HostDispatcher
     // The number of characters of the name of a command the host does not know that go
     // into the log.
     private const int MaxLoggedName = 32;
+
+    // The line of a request whose session name breaks the rule of a session name.
+    private const string BadSessionName = "bad session name";
+
+    // The time a client has to send its whole request once it connected: a client that
+    // sends nothing, or half a frame, is dropped and holds no connection of the host.
+    private static readonly TimeSpan _requestReadTimeout = TimeSpan.FromSeconds(5);
+
+    // The line of a request for one more session than the host holds.
+    private static readonly string _tooManySessions =
+        "too many sessions (max " + HostContext.MaxSessions.ToString(CultureInfo.InvariantCulture) + ")";
 
     private readonly HostContext _context;
     private readonly HostQueue _queue;
@@ -43,11 +55,51 @@ internal sealed class HostDispatcher
     // Answers one request of a client.
     public async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
     {
+        // The request is in flight from the connection on: the host does not leave on its
+        // idle timer while it reads, queues or runs it. A host that already decided to
+        // leave drops the connection.
+        if (!_context.BeginRequest())
+        {
+            await pipe.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await ServeRequestAsync(pipe, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _context.EndRequest();
+        }
+    }
+
+    // Reads the request of a client in a bounded time: null when the client sent no
+    // whole request in time, or went away.
+    private async Task<byte[]?> ReadRequestAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource read = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        read.CancelAfter(_requestReadTimeout);
+        try
+        {
+            return await HostProtocol.ReadFrameAsync(pipe, read.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The client sent no whole request in time: the connection is dropped.
+            _log.WriteNote("the request was not read in time");
+            return null;
+        }
+    }
+
+    // Answers one request of a client once it is in flight.
+    private async Task ServeRequestAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
+    {
         HostRequest? request = null;
         bool answered = false;
         try
         {
-            byte[]? payload = await HostProtocol.ReadFrameAsync(pipe, cancellationToken).ConfigureAwait(false);
+            byte[]? payload = await ReadRequestAsync(pipe, cancellationToken).ConfigureAwait(false);
             if (payload is null)
             {
                 return;
@@ -106,10 +158,15 @@ internal sealed class HostDispatcher
     {
         string command = request.Args.Length > 0 ? request.Args[0] : string.Empty;
         string[] args = request.Args.Length > 1 ? request.Args[1..] : [];
-        HostSession session = _context.SessionFor(request.Session);
         _context.Touch();
 
         long start = _time.GetTimestamp();
+        HostSession? session = _context.SessionFor(request.Session);
+        if (session is null)
+        {
+            return RefuseSession(request.Session, command, start);
+        }
+
         Answer answer;
         if (!_commands.TryGetValue(command, out IHostCommand? implementation))
         {
@@ -156,6 +213,21 @@ internal sealed class HostDispatcher
             milliseconds,
             known ? null : LogName(command));
         return answer;
+    }
+
+    // The answer of a request whose session is refused: a session name that breaks the
+    // rule, or one session more than the host holds. A fixed line, and no session is made.
+    private Answer RefuseSession(string session, string command, long start)
+    {
+        Answer refused = HostSession.IsValidName(session)
+            ? new Answer(_tooManySessions, ExitCode.Usage)
+            : new Answer(BadSessionName, ExitCode.Usage);
+        _log.Write(
+            "-",
+            _commands.ContainsKey(command) ? command : "?",
+            (int)refused.Code,
+            (long)_time.GetElapsedTime(start).TotalMilliseconds);
+        return refused;
     }
 
     // The answer of the host goes through the writer of its session: the writer belongs

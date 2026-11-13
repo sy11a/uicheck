@@ -1,4 +1,5 @@
 using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
 
 namespace Uicheck.Core.Host;
 
@@ -27,6 +28,15 @@ public sealed class HostSession
     /// The name of the session, as a directory name.
     /// </summary>
     public string Name { get; }
+
+    /// <summary>
+    /// Tells whether the text is the name of a session: the rule of the name of a site,
+    /// a letter or a digit first, then letters, digits, dots, underscores and dashes, 64
+    /// characters at most. The name of a session is the name of a directory too.
+    /// </summary>
+    /// <param name="name">The name to check.</param>
+    /// <returns>True when the text is the name of a session.</returns>
+    public static bool IsValidName(string? name) => SiteName.IsValid(name);
 
     /// <summary>
     /// The writer of the answers of this session: it holds the cap of the answer

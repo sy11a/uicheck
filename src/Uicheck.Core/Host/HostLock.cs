@@ -19,17 +19,28 @@ public sealed class HostLock : IDisposable
     /// </summary>
     /// <param name="paths">The paths of the site.</param>
     /// <param name="processId">The process number of this host.</param>
-    /// <returns>The lock, or null when another host holds it.</returns>
-    public static HostLock? TryAcquire(HostPaths paths, int processId)
+    /// <param name="pidFailed">True when the lock was free but the file of the process
+    /// number could not be written: the lock is let go again.</param>
+    /// <returns>The lock, or null when another host holds it or when the file of the
+    /// process number could not be written.</returns>
+    public static HostLock? TryAcquire(HostPaths paths, int processId, out bool pidFailed)
     {
         ArgumentNullException.ThrowIfNull(paths);
 
+        pidFailed = false;
         FileStream? stream = null;
         try
         {
             stream = new FileStream(paths.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             WritePid(stream, processId);
-            WritePidFile(paths.PidPath, processId);
+            if (!WritePidFile(paths.PidPath, processId))
+            {
+                // The clients find the host through that file: a host they cannot find
+                // does not run, and the lock goes back.
+                pidFailed = true;
+                return null;
+            }
+
             HostLock hostLock = new(stream);
             stream = null;
             return hostLock;
@@ -85,16 +96,22 @@ public sealed class HostLock : IDisposable
     }
 
     // The process number goes into a file of its own: the lock cannot be read while the
-    // host holds it, and a second host has to name the host it finds.
-    private static void WritePidFile(string path, int processId)
+    // host holds it, a second host has to name the host it finds, and the clients watch
+    // the host through it. False when the file could not be written.
+    private static bool WritePidFile(string path, int processId)
     {
         try
         {
             File.WriteAllText(path, processId.ToString(CultureInfo.InvariantCulture));
+            return true;
         }
         catch (IOException)
         {
-            // The file is a convenience; the lock itself is what guards the site.
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 }

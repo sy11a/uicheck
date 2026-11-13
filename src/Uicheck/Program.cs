@@ -28,6 +28,13 @@ internal static partial class Program
     // The site used when the command line names none.
     internal const string DefaultSite = "default";
 
+    // The line of a session name that breaks the rule of a session name.
+    internal const string BadSessionName = "bad session name";
+
+    // The line the host leaves with when something it did not expect ends it: the text
+    // of the failure never reaches the console or the log.
+    internal const string HostFailed = "host failed";
+
     // The layers compiled into the executable; the site profile picks one (decision 0002 B3).
     internal static readonly ISiteLayer[] Layers = [new AcuuiLayer()];
 
@@ -322,6 +329,12 @@ internal static partial class Program
     {
         string siteName = result.GetValue(site) ?? DefaultSite;
         string sessionName = result.GetValue(session) ?? DefaultSession;
+        if (!HostSession.IsValidName(sessionName))
+        {
+            Console.Out.WriteLine(BadSessionName);
+            return (int)ExitCode.Usage;
+        }
+
         string? stateDirectory = StateDirectory(siteName);
         if (stateDirectory is null)
         {
@@ -363,6 +376,14 @@ internal static partial class Program
     {
         string siteName = result.GetValue(site) ?? DefaultSite;
         string sessionName = result.GetValue(session) ?? DefaultSession;
+        if (!HostSession.IsValidName(sessionName))
+        {
+            // The name of a session is the name of a directory of the state: a fixed
+            // line, and the name itself never reaches the console.
+            await Console.Out.WriteLineAsync(BadSessionName).ConfigureAwait(false);
+            return (int)ExitCode.Usage;
+        }
+
         string? stateDirectory = StateDirectory(siteName);
         if (stateDirectory is null)
         {
@@ -686,11 +707,12 @@ internal static partial class Program
                     {
                         code = await RunHostAsync(paths, options, detached).ConfigureAwait(false);
                     }
-                    catch (Exception exception) when (
-                        exception is IOException or UnauthorizedAccessException)
+                    catch (Exception exception) when (exception is not OutOfMemoryException)
                     {
-                        // The host fails: it says so on one line and leaves.
-                        Say(paths, exception.Message, detached);
+                        // The host fails, whatever the failure: the host already freed
+                        // its socket, its process number and its lock on the way out,
+                        // and it says one fixed line and leaves with one fixed code.
+                        Say(paths, HostFailed, detached);
                         code = (int)ExitCode.Unavailable;
                     }
                     finally

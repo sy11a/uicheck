@@ -6,6 +6,7 @@ description: Check a web page with one narrow question per command instead of re
 
 Run `uicheck <command> [--site <name>] [--session <name>]` (both default `default`). Each answer is one line.
 Exit 0 ok, 1 check false, 2 usage, 3 site or host unavailable, 4 timeout or busy.
+Sessions live until `stop`, at most 32 per host (`too many sessions (max 32)`): reuse names.
 
 ## Addresses
 `role:button[name="Save"]`, `testid:<id>`, `css:<selector>`, `ref:e12`. Refs come from the last `find`; a new
