@@ -9,19 +9,19 @@
        Directory.Build.props and Directory.Build.targets, Directory.Packages.props and nuget.config beside
        it, and scripts/verify-release.sh compares the five files of a release with its output. -->
   <!-- in-repo: end -->
-  <!-- The first restore of a parkDir is not locked (it writes packages.lock.json), and a Uicheck.Testing of the same version already in the global packages folder (~/.nuget/packages/uicheck.testing/<version>) wins over packages/: delete that folder before a restore of a rebuilt package of the same version (a -dirty test build). -->
+  <!-- uicheck run refuses a parkDir without packages.lock.json, which the first restore writes: run dotnet restore here once, keep packages.lock.json beside this file, then uicheck run. A Uicheck.Testing of the same version already in the global packages folder (~/.nuget/packages/uicheck.testing/<version>) wins over packages/: delete that folder before a restore of a rebuilt package of the same version (a -dirty test build). -->
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AssemblyName>Parked</AssemblyName>
-    <RootNamespace>Parked</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <!-- The lock file does not exist before the first restore, which writes it (even in locked mode, which only checks a lock file that exists): restore once, keep packages.lock.json beside this file, then restore with locked mode. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- The accepted tests only: parked/*.cs, not recursive, so parked/pending/ (what uicheck park wrote and
-         nobody has accepted yet, decision 0002 B8) is never compiled. -->
+         nobody has accepted yet, decision 0002 B8) is never compiled; no default item (None,
+         EmbeddedResource) either. -->
+    <EnableDefaultItems>false</EnableDefaultItems>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
 
@@ -43,8 +43,11 @@
        Microsoft.Testing.Platform, and this project has no test of its own. So it is a library here: the build
        assets of Microsoft.NET.Test.Sdk (OutputType=Exe and a generated Main) stay out, as in Uicheck.Testing.
        The reference to Uicheck.Testing is a project here, so that the build and the lock files cover the
-       template. -->
+       template. The shipped file is Parked.csproj, so its assembly and root namespace are Parked by
+       default; here they are set to the same name. -->
   <PropertyGroup>
+    <AssemblyName>Parked</AssemblyName>
+    <RootNamespace>Parked</RootNamespace>
     <IsTestProject>false</IsTestProject>
     <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
     <GenerateProgramFile>false</GenerateProgramFile>

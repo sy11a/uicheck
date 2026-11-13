@@ -42,6 +42,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The literal text of the template the small tests of the guard build their parkDir from: compared here with
+         the output of scripts/parked-template.sh (ParkProjectTemplateTests), so the two cannot drift apart. -->
+    <Compile Include="..\Uicheck.Core.Tests\Run\ParkedTemplateText.cs" Link="Template\ParkedTemplateText.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Where the referenced project built uicheck.dll (same configuration and target framework). -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>UicheckOutputDir</_Parameter1>
