@@ -1,0 +1,649 @@
+using System.Text;
+using Uicheck.Core.Host;
+
+namespace Uicheck.Core.Park;
+
+/// <summary>
+/// The directory where the tests of a site are parked: an agent drives the tool that writes
+/// in it, so the guard fails closed (decision 0002 B8). No git process is ever started, so
+/// nothing can be pushed; nothing here deletes or overwrites a file.
+/// </summary>
+public static class ParkDirGuard
+{
+    // The reasons of a refusal: fixed short phrases, never the text of a journal or a page.
+    private const string NotRooted = "not a rooted path";
+    private const string Missing = "does not exist";
+    private const string NotDirectory = "not a directory";
+    private const string Link = "is a symbolic link";
+    private const string StateDirectory = "overlaps the state directory";
+    private const string ParkedLink = "parked is a symbolic link";
+    private const string ParkedNotDirectory = "parked is not a directory";
+    private const string ParkedOutside = "parked lies outside parkDir";
+    private const string ParkedWritable = "parked is writable by others";
+    private const string ParkedForeign = "parked is not owned by the user";
+    private const string Foreign = "is not owned by the user";
+    private const string Writable = "is writable by others";
+    private const string ForeignAncestor = "has an ancestor others can change";
+    private const string GitFile = "repository is a worktree or submodule";
+    private const string Remote = "repository has a remote";
+    private const string Unexpected = "could not be looked at";
+
+    // The directory of the accepted tests and the directory of the pending ones under it.
+    private const string ParkedName = "parked";
+    private const string PendingName = "pending";
+
+    // The name of the file of the configuration of a git repository.
+    private const string ConfigName = "config";
+
+    // The files of a git directory that make git read its configuration somewhere else.
+    private static readonly string[] _elsewhereNames = ["commondir", "config.worktree"];
+
+    // The sections of a configuration that may name a remote or send git to another one.
+    private static readonly string[] _remoteSections = ["remote", "include", "branch", "url", "submodule"];
+
+    // The keys of a configuration that may name a remote, in whatever section.
+    private static readonly string[] _remoteKeys = ["url", "pushurl", "remote", "pushremote", "pushdefault"];
+
+    // The largest configuration of a git repository the guard reads: a larger one is
+    // refused.
+    private const int MaxConfigBytes = 1024 * 1024;
+
+    // The byte order mark a configuration may start with, as one UTF-16 unit.
+    private const char ByteOrderMark = (char)0xFEFF;
+
+    // The mode of a directory that belongs to the user alone.
+    private const UnixFileMode OwnerOnly =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    /// <summary>
+    /// Looks at the directory of the park and prepares <c>parked</c> and
+    /// <c>parked/pending</c> in it.
+    /// </summary>
+    /// <param name="parkDir">The directory of the park from the profile of the site.</param>
+    /// <param name="stateDirectory">The state directory of the site.</param>
+    /// <param name="owner">
+    /// The proof that a directory belongs to the user that runs now, the one the state
+    /// directory takes (decision 0002 B4). Without it the guard falls back on the mode of the
+    /// directory, which only its owner may change, the way the state directory does.
+    /// </param>
+    /// <returns>The prepared directories, or the reason of the refusal.</returns>
+    [CLSCompliant(false)]
+    public static ParkDirCheck Check(string parkDir, string stateDirectory, IStateDirectoryOwner? owner)
+    {
+        ArgumentNullException.ThrowIfNull(parkDir);
+        ArgumentNullException.ThrowIfNull(stateDirectory);
+
+        try
+        {
+            return CheckPath(parkDir, stateDirectory, owner);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException)
+        {
+            // The directory could not be looked at: the tool does not write where it
+            // cannot look.
+            return ParkDirCheck.Refused(Unexpected);
+        }
+    }
+
+    /// <summary>
+    /// Tells whether the directory of the accepted tests already holds an entry of the
+    /// name, in any letter case: a test that differs only in case would replace it on a
+    /// system whose names ignore case.
+    /// </summary>
+    /// <param name="acceptedDir">The directory of the accepted tests.</param>
+    /// <param name="fileName">The name of the file of the test.</param>
+    /// <returns>
+    /// True when an entry of the name is there, or when the directory cannot be listed.
+    /// </returns>
+    public static bool AcceptedExists(string acceptedDir, string fileName)
+    {
+        ArgumentNullException.ThrowIfNull(acceptedDir);
+        ArgumentNullException.ThrowIfNull(fileName);
+
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(acceptedDir)
+                .Any(entry => string.Equals(Path.GetFileName(entry), fileName, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException)
+        {
+            // The directory cannot be listed: the name is taken as there, so that nothing
+            // is written next to what cannot be seen.
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The first entry of the directory that belongs to the test of the name: its file
+    /// <c>&lt;name&gt;.cs</c> or any name that starts with <c>&lt;name&gt;.</c>, in any letter
+    /// case. A test is only parked when neither directory of the park holds one, so a
+    /// baseline is always new.
+    /// </summary>
+    /// <param name="directory">A directory of the park: <c>parked</c> or <c>parked/pending</c>.</param>
+    /// <param name="name">The name of the test.</param>
+    /// <returns>
+    /// The name of the entry; the name of the file of the test when the directory cannot be
+    /// listed; null when there is none.
+    /// </returns>
+    public static string? StaleEntry(string directory, string name)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+
+        string fileName = name + ".cs";
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(directory)
+                .Select(entry => Path.GetFileName(entry))
+                .FirstOrDefault(entry => entry is not null && (
+                    string.Equals(entry, fileName, StringComparison.OrdinalIgnoreCase) ||
+                    entry.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase)));
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException)
+        {
+            // The directory cannot be listed: the name is taken as there, so that nothing
+            // is written next to what cannot be seen.
+            return fileName;
+        }
+    }
+
+    /// <summary>
+    /// Tells whether a file the park has just written lies where it was meant to: no
+    /// component of its path, from the root, is a link, and it lies inside the directory of
+    /// the park. Another process may have swapped a directory for a link between the look
+    /// and the write.
+    /// </summary>
+    /// <param name="parkDir">The directory of the park.</param>
+    /// <param name="file">The file just written.</param>
+    /// <returns>True when the file lies inside the directory of the park on a way without links.</returns>
+    public static bool IsWrittenInside(string parkDir, string file)
+    {
+        ArgumentNullException.ThrowIfNull(parkDir);
+        ArgumentNullException.ThrowIfNull(file);
+
+        try
+        {
+            string full = FullPath(file);
+            return !HasLinkOnTheWay(full) && IsInside(full, FullPath(parkDir));
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException)
+        {
+            // The way cannot be looked at: it is no proof.
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Tells whether the whole path, or any directory on the way to it from the root, is a
+    /// symbolic link or another reparse point. A textual look at such a path does not see
+    /// where it really lies.
+    /// </summary>
+    /// <param name="fullPath">A whole path.</param>
+    /// <returns>True when a component of the path is a link.</returns>
+    public static bool HasLinkOnTheWay(string fullPath)
+    {
+        ArgumentNullException.ThrowIfNull(fullPath);
+
+        string? current = Path.TrimEndingDirectorySeparator(fullPath);
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (IsLink(current))
+            {
+                return true;
+            }
+
+            string? parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            current = parent;
+        }
+
+        return false;
+    }
+
+    // Every look that needs no write comes first: the directory of the park, the state
+    // directory, the directories already there and the repository. Only when all of them
+    // pass are the missing directories made, and looked at once more; so a refused
+    // directory of the park is never written to.
+    private static ParkDirCheck CheckPath(string parkDir, string stateDirectory, IStateDirectoryOwner? owner)
+    {
+        if (!Path.IsPathFullyQualified(parkDir))
+        {
+            return ParkDirCheck.Refused(NotRooted);
+        }
+
+        string full = FullPath(parkDir);
+        string accepted = Path.Combine(full, ParkedName);
+        string pending = Path.Combine(accepted, PendingName);
+        string? refusal = DirectoryRefusal(full)
+            ?? StateRefusal(full, FullPath(stateDirectory))
+            ?? OwnerRefusal(full, owner)
+            ?? AncestorRefusal(full, owner)
+            ?? ExistingRefusal(full, accepted, owner)
+            ?? ExistingRefusal(full, pending, owner);
+        if (refusal is not null)
+        {
+            return ParkDirCheck.Refused(refusal);
+        }
+
+        refusal = RepositoryRefusal(full, out string repository);
+        if (refusal is not null)
+        {
+            return ParkDirCheck.Refused(refusal);
+        }
+
+        refusal = Prepare(full, accepted, owner) ?? Prepare(full, pending, owner);
+        if (refusal is not null)
+        {
+            return ParkDirCheck.Refused(refusal);
+        }
+
+        return ParkDirCheck.Ready(accepted, pending, repository);
+    }
+
+    // A directory of the park that is already there must not be a link, must be a
+    // directory and must lie inside the directory of the park; a missing one passes, it is
+    // made later. It must belong to the user, and no other may write in it. Nothing is
+    // written here, but for the proof of the owner without the layer, which sets the mode
+    // the directory already has, the way the state directory does.
+    private static string? ExistingRefusal(string parkDir, string directory, IStateDirectoryOwner? owner)
+    {
+        if (IsLink(directory))
+        {
+            return ParkedLink;
+        }
+
+        if (File.Exists(directory))
+        {
+            return ParkedNotDirectory;
+        }
+
+        if (!Directory.Exists(directory))
+        {
+            return null;
+        }
+
+        if (!IsInside(FullPath(directory), parkDir))
+        {
+            return ParkedOutside;
+        }
+
+        if (!BelongsToUser(directory, owner))
+        {
+            return ParkedForeign;
+        }
+
+        return IsWritableByOthers(directory) ? ParkedWritable : null;
+    }
+
+    // The directory of the park must belong to the user that runs now, and no other may
+    // write in it: another user could swap what the park writes.
+    private static string? OwnerRefusal(string full, IStateDirectoryOwner? owner)
+    {
+        if (!BelongsToUser(full, owner))
+        {
+            return Foreign;
+        }
+
+        return IsWritableByOthers(full) ? Writable : null;
+    }
+
+    // Every ancestor of the directory of the park, up to the root, takes the rule of the
+    // ancestors of the state directory: another user must not be able to replace the park
+    // in it. An ancestor that the group or the others may write to is refused unless it is
+    // sticky, the way /tmp is; with the proof of the layer, an ancestor that belongs neither
+    // to the user nor to the root is refused too, and so is one whose owner cannot be read.
+    // Windows keeps the mode to its own security model: the state directory skips the walk
+    // there, and so does the park. No ancestor is a link: the look at the directory refused
+    // a link on the way already. Nothing is written here.
+    private static string? AncestorRefusal(string full, IStateDirectoryOwner? owner)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        string? current = Path.GetDirectoryName(full);
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (!StateDirectoryGuard.ParentIsSafe(current) ||
+                !StateDirectoryGuard.BelongsToUserOrRoot(current, owner))
+            {
+                return ForeignAncestor;
+            }
+
+            string? parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            current = parent;
+        }
+
+        return null;
+    }
+
+    // Tells whether the directory belongs to the user that runs now, by the rule of the
+    // state directory. Windows keeps the owner to its own security model: the state
+    // directory skips the look there, and so does the park.
+    private static bool BelongsToUser(string directory, IStateDirectoryOwner? owner) =>
+        OperatingSystem.IsWindows() || StateDirectoryGuard.BelongsToCurrentUser(directory, owner);
+
+    // Tells whether the group or the others may write in the directory, on Unix.
+    private static bool IsWritableByOthers(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows keeps the mode of the directory to its own security model.
+            return false;
+        }
+
+        UnixFileMode mode = File.GetUnixFileMode(directory);
+        return mode.HasFlag(UnixFileMode.GroupWrite) || mode.HasFlag(UnixFileMode.OtherWrite);
+    }
+
+    // The whole path, without the separator at the end: the look at a link follows the
+    // path when it ends with a separator.
+    private static string FullPath(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    // The directory of the park must be there, be a directory and not be a link, nor lie
+    // under one: the look at the state directory and the walk of the repositories are
+    // textual, so they must see the real path. A link is looked at first: the look at a
+    // directory follows it.
+    private static string? DirectoryRefusal(string full)
+    {
+        if (HasLinkOnTheWay(full))
+        {
+            return Link;
+        }
+
+        if (Directory.Exists(full))
+        {
+            return null;
+        }
+
+        return File.Exists(full) ? NotDirectory : Missing;
+    }
+
+    // The directory of the park must neither be the state directory, nor lie inside it,
+    // nor hold it: the state of a site holds the secrets of the login.
+    private static string? StateRefusal(string full, string state) =>
+        IsInside(full, state) || IsInside(state, full) ? StateDirectory : null;
+
+    // Tells whether the path is the directory or lies inside it. Both are whole paths; on
+    // Windows the names compare without regard to case.
+    private static bool IsInside(string path, string directory)
+    {
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (string.Equals(path, directory, comparison))
+        {
+            return true;
+        }
+
+        string prefix = Path.EndsInDirectorySeparator(directory)
+            ? directory
+            : directory + Path.DirectorySeparatorChar;
+        return path.StartsWith(prefix, comparison);
+    }
+
+    // Makes one directory of the park when it is missing, after every look that needs no
+    // write has passed: the user alone on Unix. It must not be a link, before the making and
+    // after it, and it must still lie inside the directory of the park. A refusal here can
+    // only come from another process that changed the path after the first look (or from a
+    // failed making of the second directory), and may leave the empty directory made here.
+    private static string? Prepare(string parkDir, string directory, IStateDirectoryOwner? owner)
+    {
+        if (IsLink(directory))
+        {
+            return ParkedLink;
+        }
+
+        if (File.Exists(directory))
+        {
+            return ParkedNotDirectory;
+        }
+
+        bool wasThere = Directory.Exists(directory);
+        if (!wasThere)
+        {
+            CreateOwnerOnly(directory);
+        }
+
+        // Another process may have put a link in its place between the look and the
+        // making: the path is looked at once more.
+        if (IsLink(directory))
+        {
+            return ParkedLink;
+        }
+
+        if (!IsInside(FullPath(directory), parkDir))
+        {
+            return ParkedOutside;
+        }
+
+        // Another user may have made the directory between the look and the making.
+        return BelongsToUser(directory, owner) ? null : ParkedForeign;
+    }
+
+    // Makes the directory with the mode of the user alone. The mode is set again after the
+    // making, because the mode of a new directory comes out of the umask of the shell.
+    private static void CreateOwnerOnly(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows keeps the mode of the directory to its own security model.
+            Directory.CreateDirectory(directory);
+            return;
+        }
+
+        Directory.CreateDirectory(directory, OwnerOnly);
+        if (IsLink(directory))
+        {
+            // The mode of a link would be set on what it points at: the caller refuses
+            // the link instead.
+            return;
+        }
+
+        File.SetUnixFileMode(directory, OwnerOnly);
+    }
+
+    // The repositories the directory of the park lies in: none is allowed, repositories of
+    // their own without a remote are allowed, and every other one is refused. Every
+    // ancestor is looked at, not only the nearest: git goes on to the parent when the
+    // nearest is no repository to it. Nothing is written here; the kind of the repository
+    // comes out when it is allowed.
+    private static string? RepositoryRefusal(string full, out string repository)
+    {
+        repository = ParkDirCheck.NoRepository;
+        IReadOnlyList<string> workTrees = GitWorkTree.FindAll(full);
+        if (workTrees.Count is 0)
+        {
+            return null;
+        }
+
+        repository = ParkDirCheck.LocalRepository;
+        foreach (string workTree in workTrees)
+        {
+            string? refusal = GitDirectoryRefusal(Path.Combine(workTree, GitWorkTree.EntryName));
+            if (refusal is not null)
+            {
+                return refusal;
+            }
+        }
+
+        return null;
+    }
+
+    // The entry of the work tree must be a directory of its own: a file is a worktree or a
+    // submodule, whose repository lies somewhere else, and a link is no proof either. A
+    // directory that sends git to a configuration elsewhere may hold a remote there.
+    private static string? GitDirectoryRefusal(string gitEntry)
+    {
+        if (IsLink(gitEntry) || !Directory.Exists(gitEntry))
+        {
+            return GitFile;
+        }
+
+        foreach (string name in _elsewhereNames)
+        {
+            string path = Path.Combine(gitEntry, name);
+            if (IsLink(path) || File.Exists(path) || Directory.Exists(path))
+            {
+                return Remote;
+            }
+        }
+
+        string? config = ReadConfig(Path.Combine(gitEntry, ConfigName));
+        return config is null || HasRemote(config) ? Remote : null;
+    }
+
+    // The text of the configuration of the repository, or null when it is missing, a link,
+    // too large or cannot be read: such a configuration may hold a remote.
+    private static string? ReadConfig(string path)
+    {
+        try
+        {
+            return ReadConfigText(path);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException)
+        {
+            // The configuration cannot be read: it may hold a remote.
+            return null;
+        }
+    }
+
+    // The text of the configuration, read up to one byte over the limit, so that a larger
+    // one is seen without being read whole.
+    private static string? ReadConfigText(string path)
+    {
+        if (IsLink(path) || !File.Exists(path))
+        {
+            return null;
+        }
+
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        byte[] buffer = new byte[MaxConfigBytes + 1];
+        int total = 0;
+        int read;
+        while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0)
+        {
+            total += read;
+        }
+
+        if (total > MaxConfigBytes)
+        {
+            return null;
+        }
+
+        // Git reads a configuration that starts with the byte order mark of UTF-8 too.
+        string text = Encoding.UTF8.GetString(buffer, 0, total);
+        return text.Length > 0 && text[0] == ByteOrderMark ? text[1..] : text;
+    }
+
+    // Tells whether the configuration may name a remote: a remote section, an include of
+    // another file, or a URL key anywhere.
+    private static bool HasRemote(string config)
+    {
+        foreach (string line in config.Split('\n'))
+        {
+            if (IsRemoteLine(line))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Tells whether one line of the configuration may name a remote: a line that goes on in
+    // the next one, a section of a remote, an include, a branch, a URL rewrite or a
+    // submodule anywhere in it (git takes several sections on one line), or a key of a URL
+    // or of a remote at its start or after the end of a section. The names of the sections
+    // and of the keys compare without regard to case, the way git reads them.
+    private static bool IsRemoteLine(string line)
+    {
+        // A line that goes on in the next one: the line scan cannot see what it holds.
+        if (line.TrimEnd().EndsWith('\\'))
+        {
+            return true;
+        }
+
+        int open = line.IndexOf('[', StringComparison.Ordinal);
+        while (open >= 0)
+        {
+            ReadOnlySpan<char> section = line.AsSpan(open + 1).TrimStart();
+            foreach (string name in _remoteSections)
+            {
+                if (section.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            open = line.IndexOf('[', open + 1);
+        }
+
+        int start = 0;
+        while (true)
+        {
+            string key = KeyOf(line[start..].Trim());
+            if (_remoteKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            int close = line.IndexOf(']', start);
+            if (close < 0)
+            {
+                return false;
+            }
+
+            start = close + 1;
+        }
+    }
+
+    // The name of the key of a line: what stands before the sign of the value or the
+    // first space.
+    private static string KeyOf(string line)
+    {
+        int end = line.IndexOfAny(['=', ' ', '\t']);
+        return end < 0 ? line : line[..end];
+    }
+
+    // Tells whether the path is a symbolic link or another reparse point: the look does
+    // not follow it, so a link that points nowhere is a link too.
+    private static bool IsLink(string path)
+    {
+        FileInfo info = new(path);
+        if (info.LinkTarget is not null)
+        {
+            return true;
+        }
+
+        if (!info.Exists && !Directory.Exists(path))
+        {
+            // Nothing is there: a missing path is no link.
+            return false;
+        }
+
+        return info.Attributes.HasFlag(FileAttributes.ReparsePoint);
+    }
+}

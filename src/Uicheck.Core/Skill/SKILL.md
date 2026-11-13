@@ -24,6 +24,8 @@ Exit 0 ok, 1 check false, 2 usage, 3 site or host unavailable, 4 timeout or busy
 - `cache` -> `build=p"b7" page=p"b6" stale=yes from_cache=yes transfer=0 delivery=cache`; stale is exit 1
 - `shot <addr>` -> `<path> 160x22 tokens=6`
 - `more <seq> [--from n]` -> `4 lines 0-49 of 214: ...`; `stop` -> `stopped`
+- `park <session> --name SalesOrderSave [--steps a-b] [--assert-shot n]` -> `parked <path> steps=7 ...` (only
+  when the operator asks)
 - A long answer ends `… (spilled <path>; uicheck more <seq>)`; a long list ends
   `; +N more: <path>, uicheck more <seq> --from 10`.
 

@@ -21,10 +21,6 @@ public static class StateDirectoryGuard
         UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
         UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
-    // The entry of a git work tree: a directory in a repository, a file in a worktree or
-    // in a submodule.
-    private const string GitEntryName = ".git";
-
     // The number of links the guard follows among the ancestors of the state
     // directory: a chain of links that never ends is no proof at all.
     private const int MaxLinkHops = 8;
@@ -199,35 +195,8 @@ public static class StateDirectoryGuard
     // Tells whether the state directory is inside a git work tree: the walk goes up from
     // the directory to the root of the path, and a directory with the entry of a git work
     // tree in it ends the walk.
-    private static bool InsideGitWorkTree(string path)
-    {
-        string? current = path;
-        while (!string.IsNullOrEmpty(current))
-        {
-            if (HasGitEntry(current))
-            {
-                return true;
-            }
-
-            string? parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            current = parent;
-        }
-
-        return false;
-    }
-
-    // Tells whether the directory holds the entry of a git work tree: a directory in a
-    // repository, a file in a worktree or in a submodule.
-    private static bool HasGitEntry(string directory)
-    {
-        string entry = Path.Combine(directory, GitEntryName);
-        return Directory.Exists(entry) || File.Exists(entry);
-    }
+    private static bool InsideGitWorkTree(string path) =>
+        GitWorkTree.Find(path) is not null;
 
     // The way to the state directory: every ancestor of it is looked at, the way
     // OpenSSH looks at them under StrictModes, and every component of it that is
@@ -499,8 +468,9 @@ public static class StateDirectoryGuard
     }
 
     // Tells whether the parent of the state directory is a safe place for it: a parent
-    // that other users may write to is only safe when it is sticky, the way /tmp is.
-    private static bool ParentIsSafe(string parent)
+    // that other users may write to is only safe when it is sticky, the way /tmp is. The
+    // ancestors of the directory of the park take the same rule.
+    internal static bool ParentIsSafe(string parent)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -530,8 +500,9 @@ public static class StateDirectoryGuard
     }
 
     // Tells whether the path belongs to the user that runs now or to the root: another
-    // user may replace the state directory in it.
-    private static bool BelongsToUserOrRoot(string path, IStateDirectoryOwner? owner)
+    // user may replace the state directory in it. The ancestors of the directory of the
+    // park take the same rule.
+    internal static bool BelongsToUserOrRoot(string path, IStateDirectoryOwner? owner)
     {
         if (owner is null)
         {
@@ -562,8 +533,9 @@ public static class StateDirectoryGuard
         return ownerOfPath is 0 || ownerOfPath == owner.CurrentUser;
     }
 
-    // Tells whether the directory belongs to the user that runs now.
-    private static bool BelongsToCurrentUser(string path, IStateDirectoryOwner? owner)
+    // Tells whether the directory belongs to the user that runs now. The directory of the
+    // park takes the same rule.
+    internal static bool BelongsToCurrentUser(string path, IStateDirectoryOwner? owner)
     {
         if (owner is not null)
         {

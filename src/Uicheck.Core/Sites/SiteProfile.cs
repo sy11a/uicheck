@@ -50,4 +50,11 @@ public sealed record SiteProfile
     /// name a build.
     /// </summary>
     public SiteBuild? Build { get; init; }
+
+    /// <summary>
+    /// The directory where the tests of the site are parked: a rooted path without control
+    /// characters. Null when the profile does not name one. The reader does not look
+    /// whether it exists: the guard of the park does (decision 0002 B8).
+    /// </summary>
+    public string? ParkDir { get; init; }
 }

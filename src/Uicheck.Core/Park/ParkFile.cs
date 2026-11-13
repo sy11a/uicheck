@@ -1,0 +1,62 @@
+using System.Text;
+
+namespace Uicheck.Core.Park;
+
+// The files the park writes: always made new (never an overwrite, no check-then-write
+// race), for the user alone on Unix, UTF-8 without a byte order mark.
+internal static class ParkFile
+{
+    // The UTF-8 of a parked test: no byte order mark.
+    private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    // The options of a file made new for the user alone.
+    internal static FileStreamOptions CreateNewOptions()
+    {
+        FileStreamOptions options = new()
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        return options;
+    }
+
+    // Writes the text to a new file; false when the file is there already.
+    internal static bool TryWriteNew(string path, string text)
+    {
+        try
+        {
+            using FileStream stream = new(path, CreateNewOptions());
+            stream.Write(_utf8.GetBytes(text));
+            return true;
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            // Another file of the name came first: it is never overwritten.
+            return false;
+        }
+    }
+
+    // Tells whether the path is a symbolic link or another reparse point; the look does not
+    // follow it.
+    internal static bool IsLink(string path)
+    {
+        FileInfo info = new(path);
+        if (info.LinkTarget is not null)
+        {
+            return true;
+        }
+
+        if (!info.Exists && !Directory.Exists(path))
+        {
+            return false;
+        }
+
+        return info.Attributes.HasFlag(FileAttributes.ReparsePoint);
+    }
+}

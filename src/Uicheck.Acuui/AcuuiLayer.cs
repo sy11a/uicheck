@@ -7,6 +7,7 @@ using Uicheck.Core;
 using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
+using Uicheck.Core.Park;
 using Uicheck.Core.Sites;
 using Uicheck.Core.Skill;
 
@@ -18,7 +19,7 @@ namespace Uicheck.Acuui;
 /// The layer of the Acumatica Modern UI stand: it adds the screen knowledge to the core
 /// (decision 0002 B3).
 /// </summary>
-public sealed class AcuuiLayer : IHostLayer, ISkillSection
+public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 {
     // The section of the layer in the skill (decision 0002 B9).
     private static readonly string _skillSection =
@@ -112,6 +113,9 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection
         KnowSite(profile);
         return ScreenAddress.IsScreenId(text) ? new Uri(profile.BaseUrl, "/screen/" + text) : null;
     }
+
+    /// <inheritdoc/>
+    public string? Category(string openTarget) => ScreenAddress.IsScreenId(openTarget) ? openTarget : null;
 
     /// <inheritdoc/>
     [CLSCompliant(false)]

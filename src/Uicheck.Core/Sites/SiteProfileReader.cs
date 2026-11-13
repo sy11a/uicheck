@@ -34,6 +34,12 @@ internal ref struct SiteProfileReader
     // The name of the property that holds the build of a site.
     private const string BuildProperty = "build";
 
+    // The name of the property that holds the directory where the tests of a site are parked.
+    private const string ParkDirProperty = "parkDir";
+
+    // The longest path of the directory of the park that the reader takes.
+    private const int MaxParkDirLength = 1024;
+
     // The name of the property that holds the marker of the build in the page.
     private const string PageProperty = "page";
 
@@ -310,6 +316,10 @@ internal ref struct SiteProfileReader
         {
             values.Build = ReadBuild();
         }
+        else if (property == ParkDirProperty)
+        {
+            values.ParkDir = ReadParkDir();
+        }
         else
         {
             Fail(UnknownProperty(property));
@@ -481,6 +491,53 @@ internal ref struct SiteProfileReader
         return null;
     }
 
+    // The directory of the park of a site: a rooted path without control characters, and
+    // not longer than the reader takes. The failure is on the line of the value; the line
+    // does not carry the path. Whether the directory exists is the guard of the park's
+    // look, not the reader's.
+    private string? ReadParkDir()
+    {
+        string? text = ReadText();
+        if (text is null || HasFailed)
+        {
+            return null;
+        }
+
+        if (!IsParkDir(text))
+        {
+            Fail("parkDir must be a rooted path without control characters, at most 1024 characters");
+            return null;
+        }
+
+        return text;
+    }
+
+    // Tells whether the text may be the directory of the park: rooted, without control
+    // characters, and not too long.
+    private static bool IsParkDir(string text)
+    {
+        if (text.Length is 0 or > MaxParkDirLength)
+        {
+            return false;
+        }
+
+        if (text.Any(character => char.IsControl(character)))
+        {
+            return false;
+        }
+
+        // Two separators at the start make a network share or a device path on Windows
+        // (UNC, \\?\): a parked test does not land there.
+        if (text.Length >= 2 && text[0] is '\\' or '/' && text[1] is '\\' or '/')
+        {
+            return false;
+        }
+
+        // A path like "C:x" or "\x" is rooted on Windows, yet it depends on the current
+        // drive or directory: only a whole path is taken.
+        return Path.IsPathFullyQualified(text);
+    }
+
     // The value of a property, when it is a whole number: null when the value is null.
     private int? ReadNumber()
     {
@@ -583,6 +640,7 @@ internal ref struct SiteProfileReader
             LoginProbe = new SiteLoginProbe { Url = probeUrl, Selector = probe.Selector },
             IdleMinutes = values.IdleMinutes,
             Build = build,
+            ParkDir = values.ParkDir,
         };
     }
 
@@ -776,6 +834,7 @@ internal ref struct SiteProfileReader
         internal (string Url, string Selector)? Probe;
         internal int? IdleMinutes;
         internal BuildValues? Build;
+        internal string? ParkDir;
     }
 
     // The values of the properties of the build of a site, before they are checked.

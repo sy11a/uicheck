@@ -194,6 +194,7 @@ internal static partial class Program
         rootCommand.Add(siteOption);
 
         AddMore(rootCommand, siteOption, session);
+        ParkCommand.Add(rootCommand, siteOption);
         LoginCommand.Add(rootCommand);
         SkillCommand.Add(rootCommand);
         InstallBrowsersCommand.Add(rootCommand);

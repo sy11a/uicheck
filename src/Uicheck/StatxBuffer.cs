@@ -15,4 +15,8 @@ internal struct StatxBuffer
     // The owner of the path.
     [FieldOffset(20)]
     public uint Uid;
+
+    // The type and the mode of the path: the bit 0x1 of the mask is the type.
+    [FieldOffset(28)]
+    public ushort Mode;
 }
