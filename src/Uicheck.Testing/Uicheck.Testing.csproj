@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Uicheck.Testing</RootNamespace>
+    <AssemblyName>Uicheck.Testing</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The base of the parked tests: a library the parked-test project references, never a test project
+         itself (decision 0002 B11). -->
+    <IsTestProject>false</IsTestProject>
+    <IsPackable>true</IsPackable>
+    <!-- A class library: see the Microsoft.NET.Test.Sdk reference below. -->
+    <OutputType>Library</OutputType>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <!-- Nor a Microsoft.Testing.Platform app: `dotnet test` must not run it (NUnit3TestAdapter can turn on
+         the NUnit runner and its entry point). -->
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <EnableNUnitRunner>false</EnableNUnitRunner>
+    <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright.NUnit" />
+    <PackageReference Include="NUnit" />
+    <!-- Transitives of Microsoft.Playwright.NUnit, pinned here to current versions: the parked-test project
+         needs both anyway. -->
+    <PackageReference Include="NUnit3TestAdapter" />
+    <!-- Its build assets set OutputType=Exe unconditionally after the project body and generate a Main:
+         this library takes the package without them. -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" ExcludeAssets="build;buildMultiTargeting" />
+  </ItemGroup>
+
+</Project>

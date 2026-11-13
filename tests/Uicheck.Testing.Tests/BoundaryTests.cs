@@ -1,0 +1,125 @@
+using System.Reflection;
+using System.Text.Json;
+using Xunit;
+
+namespace Uicheck.Testing.Tests;
+
+// Decision 0002 B10/B11: the NUnit side (Uicheck.Testing) and the executable side do not leak into each other.
+public sealed class BoundaryTests
+{
+    private static string[] References(Assembly assembly) =>
+        [.. assembly.GetReferencedAssemblies().Select(r => r.Name!)];
+
+    [Fact]
+    public void Testing_ReferencesNoVerifyArgonOrDiffEngine()
+    {
+        // A licence decision is open: these must not come back silently.
+        string[] found =
+        [
+            .. References(typeof(ParkedTest).Assembly)
+                .Where(n => n.StartsWith("Verify", StringComparison.OrdinalIgnoreCase)
+                    || n.StartsWith("Argon", StringComparison.OrdinalIgnoreCase)
+                    || n.StartsWith("DiffEngine", StringComparison.OrdinalIgnoreCase)),
+        ];
+
+        Assert.Empty(found);
+    }
+
+    // Reached through a public type, not by file name.
+    public static TheoryData<string> ProductAssemblies =>
+        [typeof(Core.ISiteLayer).Assembly.GetName().Name!, typeof(Acuui.AcuuiLayer).Assembly.GetName().Name!];
+
+    private static JsonElement DepsJson()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "Uicheck.Testing.Tests.deps.json");
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+        return doc.RootElement.Clone();
+    }
+
+    private static string[] LibraryIds() =>
+        [.. DepsJson().GetProperty("libraries").EnumerateObject().Select(p => p.Name.Split('/')[0])];
+
+    private static string[] LibraryDependencies(string library)
+    {
+        JsonElement targets = DepsJson().GetProperty("targets");
+        foreach (JsonProperty target in targets.EnumerateObject())
+        {
+            foreach (JsonProperty entry in target.Value.EnumerateObject())
+            {
+                if (entry.Name.Split('/')[0] == library && entry.Value.TryGetProperty("dependencies", out JsonElement deps))
+                {
+                    return [.. deps.EnumerateObject().Select(d => d.Name)];
+                }
+            }
+        }
+
+        return [];
+    }
+
+    [Fact]
+    public void Closure_HasNoVerifyArgonDiffEngineEmptyFilesOrSimpleInfoName()
+    {
+        string[] found =
+        [
+            .. LibraryIds().Where(id => id.StartsWith("Verify", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("Argon", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("DiffEngine", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("EmptyFiles", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("SimpleInfoName", StringComparison.OrdinalIgnoreCase)),
+        ];
+
+        Assert.Empty(found);
+    }
+
+    [Fact]
+    public void Closure_ReallyListsNUnit_SoTheCheckAboveCanFail()
+        => Assert.Contains(LibraryIds(), id => id.Equals("NUnit", StringComparison.OrdinalIgnoreCase));
+
+    [Theory]
+    [MemberData(nameof(ProductAssemblies))]
+    public void ProductLibraries_DeclareNoNUnitPlaywrightNUnitTestSdkOrTestingDependency(string name)
+    {
+        string[] dependencies = LibraryDependencies(name);
+
+        string[] found =
+        [
+            .. dependencies.Where(n => n.StartsWith("NUnit", StringComparison.OrdinalIgnoreCase)
+                || n.StartsWith("Microsoft.Playwright.NUnit", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("Uicheck.Testing", StringComparison.OrdinalIgnoreCase)),
+        ];
+
+        Assert.Empty(found);
+    }
+
+    [Fact]
+    public void ProductLibraries_ReallyListDependencies_SoTheCheckAboveCanFail()
+    {
+        Assert.Contains("Microsoft.Playwright", LibraryDependencies(typeof(Core.ISiteLayer).Assembly.GetName().Name!), StringComparer.Ordinal);
+        Assert.Contains("Uicheck.Core", LibraryDependencies(typeof(Acuui.AcuuiLayer).Assembly.GetName().Name!), StringComparer.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(ProductAssemblies))]
+    public void ExecutableSide_ReferencesNoNUnitPlaywrightNUnitOrTesting(string name)
+    {
+        Assembly assembly = Assembly.Load(name);
+
+        string[] found =
+        [
+            .. References(assembly)
+                .Where(n => n.StartsWith("nunit", StringComparison.OrdinalIgnoreCase)
+                    || n.StartsWith("Microsoft.Playwright.NUnit", StringComparison.OrdinalIgnoreCase)
+                    || n.Equals("Uicheck.Testing", StringComparison.OrdinalIgnoreCase)),
+        ];
+
+        Assert.Empty(found);
+    }
+
+    [Fact]
+    public void Testing_ReallyReferencesPlaywrightNUnit_SoTheCheckAboveCanFail()
+    {
+        Assert.Contains(References(typeof(ParkedTest).Assembly),
+            n => n.Equals("Microsoft.Playwright.NUnit", StringComparison.Ordinal));
+    }
+}

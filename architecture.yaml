@@ -9,6 +9,8 @@ layers:
     namespaces: ["Uicheck.Cli"]
   Uicheck-Fixture:
     namespaces: ["Uicheck.Fixture"]
+  Uicheck-Testing:
+    namespaces: ["Uicheck.Testing"]
   global:
     namespaces: ["<global>"]
 rules:
@@ -131,3 +133,11 @@ rules:
   - from: "Uicheck-Core"
     to: ["N:System.Net.Sockets"]
     principle: "the-host-talks-over-a-socket"
+  # A parked test is an NUnit test of Playwright: its base is the page test of
+  # Microsoft.Playwright.NUnit.
+  - from: "Uicheck-Testing"
+    to: ["N:Microsoft.Playwright.NUnit"]
+    principle: "parked-tests-run-in-nunit"
+  - from: "Uicheck-Testing"
+    to: ["@dotnet-core"]
+    principle: "one-process-host-io"
