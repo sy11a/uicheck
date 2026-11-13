@@ -231,22 +231,71 @@ public sealed partial class CacheClearTests
     }
 
     [Fact]
-    public async Task Clear_SessionThatNeverOpenedAPage_AnswersBrowserClosedClearsNothingAndTheNextOpenWorksAsync()
+    public async Task Clear_SessionThatNeverOpenedAPage_GoesToTheBaseUrlAndAnswersClearedAsync()
     {
         await using LabHost lab = await LabHost.StartAsync(login: true);
+        int rootBefore = lab.Fixture.RequestedPaths.Count(path => path is "/");
 
-        // The page of the session is blank and the session has no URL: there is nothing to come back to.
+        // The page of the session is blank and the session has no URL: the clear goes to the base URL of the site.
         HostReply clear = await lab.AskAsync("fresh", "cache", "clear");
         int contextsAfterClear = lab.Counting!.OpenedContexts;
-        HostReply open = await lab.AskAsync("fresh", Open, "/");
+        int rootAfterClear = lab.Fixture.RequestedPaths.Count(path => path is "/");
+        HostReply desc = await lab.AskAsync("fresh", "get", "css:#desc");
+        HostReply mark = await lab.AskAsync("fresh", "mark");
+
+        Assert.Equal(0, clear.Code);
+        Assert.Equal(Cleared(lab), clear.Line);
+        // the context the first command of the session opens, and the one of the swap of the clear
+        Assert.Equal(2, contextsAfterClear);
+        // the fresh page loaded the base URL once, and the next command runs on it as it is, no restart line
+        Assert.Equal(rootBefore + 1, rootAfterClear);
+        Assert.Equal(0, desc.Code);
+        Assert.DoesNotContain("restarted", desc.Line, StringComparison.Ordinal);
+        // the clear took the mark 1
+        Assert.Equal("mark 2", mark.Line);
+        Assert.Equal(2, lab.Counting.OpenedContexts);
+    }
+
+    [Fact]
+    public async Task Clear_FirstCommandAndTheBaseUrlIsNotOfTheWeb_AnswersBrowserClosedClearsNothingAsync()
+    {
+        // The reader of sites.json refuses such a base URL; a profile built in code may still hold one.
+        await using LabHost lab = await LabHost.StartAsync(
+            login: true,
+            shape: profile => profile with { BaseUrl = new Uri("file:///lab/") });
+
+        HostReply clear = await lab.AskAsync("fresh", "cache", "clear");
+        int contextsAfterClear = lab.Counting!.OpenedContexts;
+        HostReply open = await lab.AskAsync("fresh", Open, lab.Url("/").AbsoluteUri);
         HostReply mark = await lab.AskAsync("fresh", "mark");
 
         Assert.Equal(3, clear.Code);
         Assert.Equal("browser closed: run the command again", clear.Line);
+        // the context of the first command only: the clear opened none of its own
+        Assert.Equal(1, contextsAfterClear);
         Assert.Equal(0, open.Code);
-        // nothing was cleared, no mark was taken, and the clear opened no context of its own
+        // nothing was cleared and no mark was taken
         Assert.Equal("mark 1", mark.Line);
-        Assert.Equal(contextsAfterClear, lab.Counting.OpenedContexts);
+        Assert.Equal(1, lab.Counting.OpenedContexts);
+    }
+
+    [Fact]
+    public async Task Clear_IdnBaseUrl_AnswerKeepsTheUnicodeOriginAndThePageComesBackAsync()
+    {
+        // The page is on the fixture (127.0.0.1); only the base URL of the profile names an IDN host. The protocol
+        // gets its punycode form (a host that the browser never saw: nothing to clear there, and no failure).
+        Uri idn = new("http://bücher.example:8123/");
+        await using LabHost lab = await LabHost.StartAsync(login: true, shape: profile => profile with { BaseUrl = idn });
+        _ = await lab.AskAsync("i", Open, lab.Url("/screen/SO301000").AbsoluteUri);
+
+        HostReply clear = await lab.AskAsync("i", "cache", "clear");
+        HostReply mark = await lab.AskAsync("i", "mark");
+
+        Assert.Equal(0, clear.Code);
+        Assert.Equal("cache cleared origin=http://bücher.example:8123 context=new", clear.Line);
+        Assert.DoesNotContain("xn--", clear.Line, StringComparison.Ordinal);
+        Assert.Equal(2, lab.Fixture.RequestedPaths.Count(path => path is "/screen/SO301000"));
+        Assert.Equal("mark 2", mark.Line);
     }
 
     [Fact]

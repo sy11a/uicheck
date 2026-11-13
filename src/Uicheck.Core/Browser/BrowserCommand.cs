@@ -17,8 +17,8 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     // The time after which the probe of the login runs again.
     private static readonly TimeSpan _probeAge = TimeSpan.FromMinutes(5);
 
-    // The time a page may take to come back after a restart.
-    private static readonly TimeSpan _reopenTimeout = TimeSpan.FromSeconds(30);
+    // The time the queue waits for the old context of a session to close.
+    private static readonly TimeSpan _closeTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IHostBrowser _host;
 
@@ -29,6 +29,15 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     [CLSCompliant(false)]
     protected BrowserCommand(IHostBrowser host) => _host = host;
 
+    // What comes back before the command runs: nothing, the context and the page of the
+    // session alone in the browser that is there, or the browser of the host itself.
+    private enum Restart
+    {
+        None,
+        Page,
+        Browser,
+    }
+
     /// <summary>
     /// The name of the command: the client names it.
     /// </summary>
@@ -36,6 +45,12 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
 
     /// <inheritdoc/>
     public string JournalName => Name;
+
+    /// <summary>
+    /// The time a page may take to come back on a new context: after a restart, and after
+    /// the clear of the cache.
+    /// </summary>
+    internal static TimeSpan ReopenTimeout { get; } = TimeSpan.FromSeconds(30);
 
     /// <inheritdoc/>
     public async Task<Answer> RunAsync(
@@ -83,14 +98,19 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         string[] args,
         CancellationToken cancellationToken)
     {
-        // The browser of the host and the page of the session: a browser that died or a
-        // page that died starts the browser again.
-        bool restarted = NeedsRestart(session);
-        if (restarted && !await _host.RestartAsync(cancellationToken).ConfigureAwait(false))
+        // The browser of the host and the page of the session: a browser that died starts
+        // the browser again, once; a page that died, or a context of a browser that was
+        // launched again since, gets a new context in the browser that is there, and the
+        // other sessions are not touched.
+        int seen = _host.Generation;
+        Restart restart = NeedsRestart(session);
+        int generation = Before(session, restart);
+        if (restart is Restart.Browser && !await _host.RestartAsync(seen, cancellationToken).ConfigureAwait(false))
         {
             return new Answer("browser not started", ExitCode.Unavailable);
         }
 
+        bool restarted = restart is not Restart.None;
         (ISessionBrowser? Browser, Answer? Refusal) opened = await OpenAsync(session, profile, restarted, cancellationToken)
             .ConfigureAwait(false);
         if (opened.Refusal is not null)
@@ -101,6 +121,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         }
 
         ISessionBrowser browser = opened.Browser!;
+        string? what = What(restart, generation, browser);
         string? reopened = null;
         if (restarted)
         {
@@ -117,18 +138,39 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
                 .ConfigureAwait(false);
             if (probe is not null)
             {
-                return Finish(restarted, reopened, probe);
+                return Finish(session, what, reopened, probe);
             }
 
             Answer answer = await RunInPageAsync(session, args, cancellationToken).ConfigureAwait(false);
-            return Finish(restarted, reopened, answer);
+            return Finish(session, what, reopened, answer);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // The page of the session and the probe of the login fail: the answer names
             // the failure, and the marks of the session are gone when it restarted.
-            return Finish(restarted, reopened, Failure(exception, session));
+            Answer failure = await InPageFailureAsync(exception, session, cancellationToken).ConfigureAwait(false);
+            return Finish(session, what, reopened, failure);
         }
+    }
+
+    // The answer of a failure in the page. A failure that tells no reason (a timeout, or a
+    // failure that is not a missing browser, a closed page or a site that is not there) asks
+    // the browser of the host, once, whether its driver still answers: a dead driver goes,
+    // and the page of the session with it.
+    private async Task<Answer> InPageFailureAsync(
+        Exception exception,
+        HostSession session,
+        CancellationToken cancellationToken)
+    {
+        bool explained = exception is not TimeoutException
+            && (SiteLogin.IsBrowserMissing(exception) || IsClosed(exception) || IsNavigationFailure(exception));
+        if (explained || await _host.CheckDriverAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Failure(exception, session);
+        }
+
+        session.Browser?.MarkDead();
+        return new Answer("browser closed: run the command again", ExitCode.Unavailable);
     }
 
     /// <inheritdoc/>
@@ -171,20 +213,60 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         CancellationToken cancellationToken) =>
         RunInPageAsync(session, args.ToArray(), cancellationToken);
 
-    // Tells whether the browser of the host or the page of the session is gone: the
-    // browser that never came up is not a crash.
-    private bool NeedsRestart(HostSession session)
+    // Tells what is gone: the browser of the host (the process disconnected or crashed; the
+    // browser that never came up is not a crash), or the page of the session alone (its page
+    // or its context closed or crashed, or its context went with a browser that was launched
+    // again since). The first session that finds the browser gone restarts it; the others
+    // find the new browser alive and take a context of their own in it.
+    private Restart NeedsRestart(HostSession session)
     {
-        if (session.Browser is { } browser && browser.IsDead)
+        if (_host.Generation > 0 && !_host.IsAlive)
         {
-            return true;
+            return Restart.Browser;
         }
 
-        return _host.Generation > 0 && !_host.IsAlive;
+        // A browser that never had a context (generation 0) has no page to restart, dead or
+        // not: the open gives it its first page.
+        if (session.Browser is { } browser
+            && ((browser.IsDead && browser.Generation is not 0)
+                || (browser.Context is not null && browser.Generation != _host.Generation)))
+        {
+            return Restart.Page;
+        }
+
+        return Restart.None;
+    }
+
+    // The generation of the context of the session before the restart. A restart whose
+    // answer did not say yet what came back keeps the generation from before it: a reopen
+    // that failed after a restart of the browser still answers that the browser restarted.
+    private static int Before(HostSession session, Restart restart)
+    {
+        int generation = session.RestartedFrom ?? session.Browser?.Generation ?? 0;
+        if (restart is not Restart.None)
+        {
+            session.RestartedFrom = generation;
+        }
+
+        return generation;
+    }
+
+    // What the answer says restarted, once the page is open: the browser, when it restarted
+    // for this session, since the context of the session was made, or inside the open; the
+    // page, when it alone came back.
+    private static string? What(Restart restart, int generation, ISessionBrowser browser)
+    {
+        return restart switch
+        {
+            Restart.None => null,
+            Restart.Page when generation is 0 || browser.Generation == generation => "page",
+            _ => "browser",
+        };
     }
 
     // Makes the page of the session: a session that has none gets one, and a session
-    // whose page died gets a new one. The refusal of the browser is the answer of the
+    // whose page died gets a new one. The old context of the session is closed quietly,
+    // until a short deadline or the token stops the wait. The refusal of the browser is the answer of the
     // caller when the page may not come.
     private async Task<(ISessionBrowser? Browser, Answer? Refusal)> OpenAsync(
         HostSession session,
@@ -200,14 +282,43 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             return (browser, null);
         }
 
-        browser.Dispose();
-        browser = new SessionBrowser(session, _host);
-        session.Browser = browser;
+        if (browser is SessionBrowser old)
+        {
+            // The close holds the queue of the host: it is waited for a short time only, and
+            // goes on alone after it.
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(_closeTimeout);
+            await old.CloseAsync(deadline.Token).ConfigureAwait(false);
+        }
+        else
+        {
+            browser.Dispose();
+        }
 
-        Answer? refusal = await browser
-            .OpenAsync(profile, session.Context.Paths, cancellationToken)
-            .ConfigureAwait(false);
-        return refusal is null ? (browser, null) : (null, refusal);
+        // The session keeps its old browser, dead, until the new one is open: an open that
+        // refuses, fails or is cancelled leaves the restart to the next command.
+        browser.MarkDead();
+        SessionBrowser? fresh = new(session, _host);
+        try
+        {
+            Answer? refusal = await fresh
+                .OpenAsync(profile, session.Context.Paths, cancellationToken)
+                .ConfigureAwait(false);
+            if (refusal is not null)
+            {
+                return (null, refusal);
+            }
+
+            session.Browser = fresh;
+            ISessionBrowser opened = fresh;
+            fresh = null;
+            return (opened, null);
+        }
+        finally
+        {
+            // A new browser whose page did not come leaves nothing behind.
+            fresh?.Dispose();
+        }
     }
 
     // The restart of a session: the marks are gone, and the page comes back where it
@@ -224,7 +335,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
 
         Uri last = session.LastUrl ?? profile.BaseUrl;
         bool opened = await browser
-            .ReopenAsync(last, _reopenTimeout, cancellationToken)
+            .ReopenAsync(last, ReopenTimeout, cancellationToken)
             .ConfigureAwait(false);
 
         // The URL of the page is text of the page: it shows the path only, and the path
@@ -265,17 +376,19 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         return null;
     }
 
-    // The answer of the command: the restart of the browser says in front of it that the
-    // page came back and that the marks are gone.
-    private static Answer Finish(bool restarted, string? reopened, Answer answer)
+    // The answer of the command: the restart of the browser, or of the page of the session
+    // alone, says in front of it that the page came back and that the marks are gone. Once it
+    // said so, no restart is pending for the session.
+    private static Answer Finish(HostSession session, string? restarted, string? reopened, Answer answer)
     {
-        if (!restarted)
+        if (restarted is null)
         {
             return answer;
         }
 
+        session.RestartedFrom = null;
         return new Answer(
-            "browser restarted: reopened " + reopened + ", marks lost; " + answer.Line,
+            restarted + " restarted: reopened " + reopened + ", marks lost; " + answer.Line,
             answer.Code);
     }
 

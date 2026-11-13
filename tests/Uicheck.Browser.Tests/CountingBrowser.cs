@@ -5,31 +5,92 @@ namespace Uicheck.Browser.Tests;
 
 // The browser of the host with a count of the contexts it made: a clear that refuses opens none, a clear that works
 // opens exactly one. (Whether a context is still open cannot be asked here: the members of Playwright that say it
-// are banned in this tier.)
+// are banned in this tier.) It counts the restarts that reach it, can say that the browser is gone (not alive) until
+// the next restart, which closes the old browser for real and launches a new one, and can make the next restarts
+// fail without touching the browser. It counts the contexts asked for (a refused one included) and the checks of the
+// driver; a check is the real one of the host unless the test says that the driver is dead, and then the browser is
+// gone as the host leaves it when its probe fails. The contexts made while HangCloses is set never finish their close
+// (the real context is closed under it), the way a close that hangs holds its caller.
 internal sealed class CountingBrowser : IHostBrowser
 {
     private readonly IHostBrowser _inner;
     private int _opened;
+    private int _asked;
+    private int _restarts;
+    private int _failRestarts;
+    private int _gone;
+    private int _checks;
+    private int _driverDead;
+    private int _hangCloses;
 
     public CountingBrowser(IHostBrowser inner) => _inner = inner;
 
     public int OpenedContexts => Volatile.Read(ref _opened);
 
+    // The calls of NewContextAsync that reached the browser of the host, a refused one included.
+    public int AskedContexts => Volatile.Read(ref _asked);
+
+    // The calls of RestartAsync that reached the browser of the host, a failed one included.
+    public int Restarts => Volatile.Read(ref _restarts);
+
+    // The calls of CheckDriverAsync.
+    public int DriverChecks => Volatile.Read(ref _checks);
+
     public int Generation => _inner.Generation;
 
-    public bool IsAlive => _inner.IsAlive;
+    public bool IsAlive => Volatile.Read(ref _gone) is 0 && _inner.IsAlive;
+
+    // The contexts made while this is set never finish their close.
+    public bool HangCloses
+    {
+        get => Volatile.Read(ref _hangCloses) is not 0;
+        set => Volatile.Write(ref _hangCloses, value ? 1 : 0);
+    }
+
+    // The browser is gone, the way a process that died leaves the host: not alive until the next restart.
+    public void Gone() => Volatile.Write(ref _gone, 1);
+
+    // The next restarts answer false without touching the browser, the way a launch that fails leaves the host.
+    public void FailNextRestarts(int count) => Volatile.Write(ref _failRestarts, count);
+
+    // The checks of the driver answer that it is dead (true) or ask the host (false).
+    public void DriverDead(bool dead) => Volatile.Write(ref _driverDead, dead ? 1 : 0);
 
     public async Task<bool> EnsureAsync(CancellationToken cancellationToken) =>
         await _inner.EnsureAsync(cancellationToken);
 
-    public async Task<bool> RestartAsync(CancellationToken cancellationToken) =>
-        await _inner.RestartAsync(cancellationToken);
+    public async Task<bool> RestartAsync(CancellationToken cancellationToken)
+    {
+        _ = Interlocked.Increment(ref _restarts);
+        if (Interlocked.Decrement(ref _failRestarts) >= 0)
+        {
+            return false;
+        }
+
+        Volatile.Write(ref _failRestarts, 0);
+        Volatile.Write(ref _gone, 0);
+        return await _inner.RestartAsync(cancellationToken);
+    }
+
+    public async Task<bool> CheckDriverAsync(CancellationToken cancellationToken)
+    {
+        _ = Interlocked.Increment(ref _checks);
+        if (Volatile.Read(ref _driverDead) is 0)
+        {
+            return await _inner.CheckDriverAsync(cancellationToken);
+        }
+
+        // The host drops a browser whose driver makes no context: the next command launches it again.
+        Gone();
+        return false;
+    }
 
     public async Task<IBrowserContext> NewContextAsync(BrowserNewContextOptions options)
     {
+        _ = Interlocked.Increment(ref _asked);
         IBrowserContext context = await _inner.NewContextAsync(options);
         _ = Interlocked.Increment(ref _opened);
-        return context;
+        return HangCloses ? HangingClose.Wrap(context) : context;
     }
 
     public void Dispose() => _inner.Dispose();

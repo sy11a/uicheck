@@ -30,10 +30,17 @@ internal sealed class LabHost : IAsyncDisposable
     // The browser of the host with its count of contexts (made and still open).
     public CountingBrowser? Counting { get; private set; }
 
-    public static async Task<LabHost> StartAsync(bool login, bool withBuild = true, bool acuui = false, TimeSpan? busyWait = null)
+    // The host gets the profile of the fixture; shape changes it after the login (the login always signs in on the
+    // fixture), e.g. to give the site another base URL.
+    public static async Task<LabHost> StartAsync(
+        bool login,
+        bool withBuild = true,
+        bool acuui = false,
+        TimeSpan? busyWait = null,
+        Func<SiteProfile, SiteProfile>? shape = null)
     {
         LabHost lab = new();
-        await lab.InitAsync(login, withBuild, acuui, busyWait);
+        await lab.InitAsync(login, withBuild, acuui, busyWait, shape);
         return lab;
     }
 
@@ -110,7 +117,7 @@ internal sealed class LabHost : IAsyncDisposable
         return dir;
     }
 
-    private async Task InitAsync(bool login, bool withBuild, bool acuui, TimeSpan? busyWait)
+    private async Task InitAsync(bool login, bool withBuild, bool acuui, TimeSpan? busyWait, Func<SiteProfile, SiteProfile>? shape)
     {
         Fixture = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
         Paths = new HostPaths(MakeStateDirectory(), "lab");
@@ -127,6 +134,11 @@ internal sealed class LabHost : IAsyncDisposable
             Assert.Equal("login saved: lab", answer.Line);
         }
 
+        if (shape is not null)
+        {
+            profile = shape(profile);
+        }
+
         HostOptions options = new()
         {
             Profile = profile,
@@ -137,7 +149,7 @@ internal sealed class LabHost : IAsyncDisposable
                 CountingBrowser counting = new(new HostBrowser(made));
                 Counting = counting;
                 _browser = counting;
-                return (counting, BrowserRegistration.Commands(counting));
+                return (counting, [.. BrowserRegistration.Commands(counting), new PageGoneCommand()]);
             },
         };
         if (busyWait is { } wait)
@@ -157,5 +169,24 @@ internal sealed class LabHost : IAsyncDisposable
         // The client waits for the host to come up.
         HostReply ping = await AskAsync("default", "ping");
         Assert.Equal(0, ping.Code);
+    }
+
+    // A command of the tests only: the page of the session is gone, as the close or the crash of the page tells the
+    // session (both end in MarkDead). The page itself cannot be closed from this tier: the members of Playwright are
+    // banned here, and a script of the page may not close a window it did not open.
+    private sealed class PageGoneCommand : IHostCommand
+    {
+        public string Name => "__page-gone";
+
+        public Task<Answer> RunAsync(HostSession session, string[] args, CancellationToken cancellationToken)
+        {
+            if (session.Browser is not { } browser)
+            {
+                return Task.FromResult(new Answer("no page", ExitCode.Unavailable));
+            }
+
+            browser.MarkDead();
+            return Task.FromResult(new Answer("page gone", ExitCode.Ok));
+        }
     }
 }

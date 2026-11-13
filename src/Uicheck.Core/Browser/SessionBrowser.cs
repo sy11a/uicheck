@@ -19,6 +19,10 @@ public sealed class SessionBrowser : ISessionBrowser
     // context that still come do nothing.
     private int _detached;
 
+    // Not zero once the page of the session is gone: the events of the page write it on a
+    // thread of Playwright, and the queue of the host reads it.
+    private int _dead;
+
     /// <summary>
     /// Starts the browser of a session. The context and the page come later.
     /// </summary>
@@ -53,6 +57,9 @@ public sealed class SessionBrowser : ISessionBrowser
     /// <inheritdoc/>
     public bool IsDead => Dead || Page?.IsClosed is true;
 
+    /// <inheritdoc/>
+    public int Generation { get; private set; }
+
     /// <summary>
     /// The requests and the responses the page saw since the last mark. A request that
     /// is still on its way is in the table as well.
@@ -78,7 +85,11 @@ public sealed class SessionBrowser : ISessionBrowser
     public void MarkDead() => Dead = true;
 
     // The page of the session is gone.
-    private bool Dead { get; set; }
+    private bool Dead
+    {
+        get => Volatile.Read(ref _dead) is not 0;
+        set => Volatile.Write(ref _dead, value ? 1 : 0);
+    }
 
     /// <inheritdoc/>
     public void Reset()
@@ -126,7 +137,7 @@ public sealed class SessionBrowser : ISessionBrowser
             return refusal;
         }
 
-        if (!await Host.EnsureAsync(cancellationToken).ConfigureAwait(false))
+        if (!await EnsureAsync(cancellationToken).ConfigureAwait(false))
         {
             return new Answer("browser not started", ExitCode.Unavailable);
         }
@@ -139,25 +150,96 @@ public sealed class SessionBrowser : ISessionBrowser
             : await carried.StorageStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
         IBrowserContext? context = null;
+        Task<IPage>? making = null;
         try
         {
-            context = await NewContextAsync(state, cancellationToken).ConfigureAwait(false);
-            IPage page = await context.NewPageAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            (context, int generation, Answer? refused) = await ContextAsync(state, cancellationToken)
+                .ConfigureAwait(false);
+            if (refused is not null)
+            {
+                return refused;
+            }
+
+            making = context!.NewPageAsync();
+            IPage page = await making.WaitAsync(cancellationToken).ConfigureAwait(false);
             Context = context;
             Page = page;
+            Generation = generation;
             Dead = false;
             Listen(page);
             return null;
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
-            await CloseQuietlyAsync(context).ConfigureAwait(false);
+            await CloseQuietlyAsync(context, cancellationToken).ConfigureAwait(false);
             return new Answer("browser not started", ExitCode.Unavailable);
         }
         catch (OperationCanceledException)
         {
-            // The context never reaches the session: it goes away with its page.
-            _ = CloseQuietlyAsync(context);
+            // The context never reaches the session: it goes away with its page, and the
+            // making of the page that nobody waits for has its failure read.
+            if (making is not null)
+            {
+                HandOver.Observe(making);
+            }
+
+            _ = CloseQuietlyAsync(context, CancellationToken.None);
+            throw;
+        }
+    }
+
+    // The context of the session, with the generation of the browser it belongs to. A browser
+    // that went under the open, or that the host dropped with its dead driver, is launched
+    // again, and the context is asked for once more in the same command. A state of the login
+    // that the browser refused is the refusal of the caller: the operator signs in again, and
+    // the text of the failure never reaches an answer.
+    private async Task<(IBrowserContext? Context, int Generation, Answer? Refusal)> ContextAsync(
+        string state,
+        CancellationToken cancellationToken)
+    {
+        // The generation the context belongs to is read before the context is made: a browser
+        // launched in between only makes the session look older than its context, and an
+        // older session takes a context of its own again, never the restart of the browser.
+        int generation = Host.Generation;
+        try
+        {
+            try
+            {
+                return (await NewContextAsync(state, cancellationToken).ConfigureAwait(false), generation, null);
+            }
+            catch (Exception exception) when (exception is (PlaywrightException or TimeoutException) and not StateRefusedException
+                && !Host.IsAlive)
+            {
+                if (!await EnsureAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    return (null, generation, new Answer("browser not started", ExitCode.Unavailable));
+                }
+
+                int relaunched = Host.Generation;
+                return (await NewContextAsync(state, cancellationToken).ConfigureAwait(false), relaunched, null);
+            }
+        }
+        catch (StateRefusedException refused)
+        {
+            Answer answer = refused.Site is { } site
+                ? new Answer("login state refused: run uicheck login " + site, ExitCode.Unavailable)
+                : new Answer("browser not started", ExitCode.Unavailable);
+            return (null, generation, answer);
+        }
+    }
+
+    // Makes sure that the browser of the host is there; the token stops the wait, and a
+    // launch nobody waits for any more goes on and gives the host its browser.
+    private async Task<bool> EnsureAsync(CancellationToken cancellationToken)
+    {
+        Task<bool> ensured = Host.EnsureAsync(cancellationToken);
+        try
+        {
+            return await ensured.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            HandOver.Observe(ensured);
             throw;
         }
     }
@@ -197,19 +279,7 @@ public sealed class SessionBrowser : ISessionBrowser
     {
         IBrowserContext? context = Detach();
         Reset();
-        if (context is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await context.CloseAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException or OperationCanceledException)
-        {
-            // The context is gone already, or the close goes on without a waiter.
-        }
+        await CloseQuietlyAsync(context, cancellationToken).ConfigureAwait(false);
     }
 
     // The context of a session that the token may stop waiting for: a context that comes
@@ -228,8 +298,15 @@ public sealed class SessionBrowser : ISessionBrowser
         {
             if (handOver.Abandon())
             {
-                // The context came as the wait stopped: it is closed here.
-                await CloseQuietlyAsync(await made.ConfigureAwait(false)).ConfigureAwait(false);
+                // The context came as the wait stopped: it is closed here, once, and the
+                // close goes on without a waiter (the token stopped already).
+                await CloseQuietlyAsync(await made.ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                // The making goes on alone: it closes a context that comes, and its failure
+                // is read.
+                HandOver.Observe(made);
             }
 
             throw;
@@ -243,7 +320,7 @@ public sealed class SessionBrowser : ISessionBrowser
                 .ConfigureAwait(false);
             if (!handOver.Claim())
             {
-                await CloseQuietlyAsync(context).ConfigureAwait(false);
+                await CloseQuietlyAsync(context, CancellationToken.None).ConfigureAwait(false);
                 throw new OperationCanceledException(cancellationToken);
             }
 
@@ -251,21 +328,39 @@ public sealed class SessionBrowser : ISessionBrowser
         }
     }
 
-    // Closes a context that never reached the session.
-    private static async Task CloseQuietlyAsync(IBrowserContext? context)
+    // Closes a context quietly: one that never reached the session, or the old one of the
+    // session. The token stops the wait; the close is asked once and goes on without a
+    // waiter then, its failure read when it comes.
+    private static async Task CloseQuietlyAsync(IBrowserContext? context, CancellationToken cancellationToken)
     {
         if (context is null)
         {
             return;
         }
 
+        Task close;
         try
         {
-            await context.CloseAsync().ConfigureAwait(false);
+            close = context.CloseAsync();
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
             // The context is gone already.
+            return;
+        }
+
+        try
+        {
+            await close.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            // The context is gone already.
+        }
+        catch (OperationCanceledException)
+        {
+            // The close goes on without a waiter.
+            HandOver.Observe(close);
         }
     }
 
@@ -330,7 +425,7 @@ public sealed class SessionBrowser : ISessionBrowser
 
         try
         {
-            _ = context.CloseAsync();
+            HandOver.Observe(context.CloseAsync());
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {

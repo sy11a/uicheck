@@ -38,6 +38,26 @@ public interface IHostBrowser : IDisposable
     Task<bool> RestartAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Launches the browser again unless it was launched again since the caller saw it: a
+    /// browser of another generation that is alive is the new one already.
+    /// </summary>
+    /// <param name="seen">The generation the caller saw when it found the browser gone.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>True when the browser is there.</returns>
+    async Task<bool> RestartAsync(int seen, CancellationToken cancellationToken) =>
+        (Generation != seen && IsAlive) || await RestartAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Asks the browser for a plain context, closed at once, when a command failed in its
+    /// page for no reason the failure tells: a browser whose driver makes none goes with
+    /// that driver, and the next command launches both again. A browser without a driver
+    /// of its own has nothing to check.
+    /// </summary>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>True when the browser is there and makes a context.</returns>
+    Task<bool> CheckDriverAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+
+    /// <summary>
     /// Makes a context of the browser: the context of a session gets the state of the
     /// login of the user.
     /// </summary>

@@ -38,4 +38,20 @@ internal sealed class HandOver
             return _claimed;
         }
     }
+
+    /// <summary>
+    /// The task of the browser that nobody waits for any more goes on alone: its failure is
+    /// read when it comes, so it never surfaces as a failure that nobody saw.
+    /// </summary>
+    /// <param name="task">The task that goes on without a waiter.</param>
+    public static void Observe(Task task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+
+        _ = task.ContinueWith(
+            static done => _ = done.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
 }

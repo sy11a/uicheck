@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -16,6 +17,14 @@ namespace Uicheck.Core.Browser;
 /// while its context is replaced. Until the swap, a failure leaves the old context as it
 /// was; after it, the session keeps the fresh context on the URL of the page, and only a
 /// fresh page that is gone makes the next command restart it as a dead page.
+/// <para>
+/// The clear holds the one queue of the host for as long as it runs, up to its deadline of
+/// 45 seconds (the page may take <see cref="BrowserCommand.ReopenTimeout"/> of it to come
+/// back). Meanwhile a command of any other session waits for its turn only as long as the
+/// busy wait of the host (5 seconds unless the host is started with another), then answers
+/// <c>busy: cache since HH:mm:ss</c> with the exit code of a timeout and runs nothing; the
+/// client asks again.
+/// </para>
 /// </remarks>
 internal static class CacheClear
 {
@@ -27,11 +36,9 @@ internal static class CacheClear
     // The answer of a session whose page is not there: the line of the other commands.
     private const string Closed = "browser closed: run the command again";
 
-    // The time the whole clear may take.
-    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(45);
-
-    // The time the page may take to come back on the fresh context.
-    private static readonly TimeSpan _reopenTimeout = TimeSpan.FromSeconds(30);
+    // The deadline of the whole clear: the open of the fresh context, the close of the old
+    // one and the reopen of the page all count against it.
+    private static readonly TimeSpan _deadline = TimeSpan.FromSeconds(45);
 
     /// <summary>
     /// Clears the cache of the browser for the session and gives it a fresh context.
@@ -56,10 +63,10 @@ internal static class CacheClear
             return new Answer(Closed, ExitCode.Unavailable);
         }
 
-        if (Target(page, session) is not { } url)
+        if (Target(page, session, profile) is not { } url)
         {
-            // The page is on no page of the web, and the session never was: nothing is
-            // cleared.
+            // The page is on no page of the web, the session never was, and the site has
+            // no address of the web: nothing is cleared.
             return new Answer(Closed, ExitCode.Unavailable);
         }
 
@@ -70,7 +77,7 @@ internal static class CacheClear
 
         string origin = SiteAddress.Origin(profile.BaseUrl);
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(_timeout);
+        deadline.CancelAfter(_deadline);
         CancellationToken token = deadline.Token;
 
         // The fresh browser belongs to this method until the swap hands it to the session.
@@ -78,8 +85,9 @@ internal static class CacheClear
         try
         {
             // On the old context: nothing of the session changes until the swap. The state
-            // of the login of the old context is read right before the fresh one opens.
-            await ClearAsync(context, page, origin, token).ConfigureAwait(false);
+            // of the login of the old context is read right before the fresh one opens. The
+            // protocol takes the origin with its host in the ASCII form.
+            await ClearAsync(context, page, AsciiOrigin(profile.BaseUrl), token).ConfigureAwait(false);
 
             Answer? refusal = await pending
                 .OpenAsync(profile, session.Context.Paths, context, token)
@@ -134,24 +142,30 @@ internal static class CacheClear
             old.Dispose();
         }
 
+        Task<IResponse?>? navigation = null;
         try
         {
             IPage page = fresh.Page ?? throw new PlaywrightException(Closed);
-            _ = await page
-                .GotoAsync(
-                    url.AbsoluteUri,
-                    new PageGotoOptions
-                    {
-                        Timeout = (float)_reopenTimeout.TotalMilliseconds,
-                        WaitUntil = WaitUntilState.Load,
-                    })
-                .WaitAsync(token)
-                .ConfigureAwait(false);
+            navigation = page.GotoAsync(
+                url.AbsoluteUri,
+                new PageGotoOptions
+                {
+                    Timeout = (float)BrowserCommand.ReopenTimeout.TotalMilliseconds,
+                    WaitUntil = WaitUntilState.Load,
+                });
+            _ = await navigation.WaitAsync(token).ConfigureAwait(false);
             return Cleared(origin);
         }
         catch (Exception exception) when (
             exception is PlaywrightException or TimeoutException or OperationCanceledException)
         {
+            if (navigation is not null)
+            {
+                // The navigation goes on without a waiter, or failed as the wait stopped: its
+                // failure is read when it comes.
+                HandOver.Observe(navigation);
+            }
+
             // The fresh page did not come back where the old one was. The session keeps the
             // fresh browser: it is live and carries the login. The URL stays the one the
             // page goes to, for the next clear and for a restart.
@@ -210,17 +224,34 @@ internal static class CacheClear
         return SessionBrowser.Refusal(StorageState.TryOpenForUse(session.Context.Paths), profile);
     }
 
-    // The URL the fresh page goes to: the URL of the page when it is on the web, and the
-    // last URL of the session otherwise (a page that a failed reopen left on a blank or an
-    // error page). Null when the session has none.
-    private static Uri? Target(IPage page, HostSession session)
+    // The URL the fresh page goes to: the URL of the page when it is on the web, the last
+    // URL of the session otherwise (a page that a failed reopen left on a blank or an error
+    // page), and the address of the site when the session has none (its first command), as
+    // the restart does. Null when the site has no address of the web either.
+    private static Uri? Target(IPage page, HostSession session, SiteProfile profile)
     {
         if (Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? read) && IsHttp(read))
         {
             return read;
         }
 
-        return session.LastUrl is { } last && IsHttp(last) ? last : null;
+        if (session.LastUrl is { } last && IsHttp(last))
+        {
+            return last;
+        }
+
+        return profile.BaseUrl is { IsAbsoluteUri: true } site && IsHttp(site) ? site : null;
+    }
+
+    // The origin as the protocol of the browser takes it: the scheme, the host in its ASCII
+    // (punycode) form and the port when it is not the default of the scheme. The answer
+    // keeps the origin as the site names it.
+    private static string AsciiOrigin(Uri uri)
+    {
+        string host = uri.HostNameType is UriHostNameType.IPv6 ? uri.Host : uri.IdnHost;
+        return uri.IsDefaultPort
+            ? uri.Scheme + Uri.SchemeDelimiter + host
+            : string.Create(CultureInfo.InvariantCulture, $"{uri.Scheme}{Uri.SchemeDelimiter}{host}:{uri.Port}");
     }
 
     // Clears the HTTP cache of the browser, and the cache storage and the service workers

@@ -40,6 +40,14 @@ public interface ISessionBrowser : IDisposable
     bool IsDead { get; }
 
     /// <summary>
+    /// The generation of the browser of the host the context of the session was made in
+    /// (see <see cref="IHostBrowser.Generation"/>): zero until the context is made. A
+    /// generation older than the one of the host means that the browser of the host was
+    /// launched again since, and the context went with the old one.
+    /// </summary>
+    int Generation { get; }
+
+    /// <summary>
     /// Notes that the page of the session is gone: the next command starts it again.
     /// </summary>
     void MarkDead();

@@ -47,6 +47,13 @@ public sealed class HostSession
     public ISessionBrowser? Browser { get; set; }
 
     /// <summary>
+    /// The generation of the context of the session before a restart whose answer did not
+    /// say yet what came back: null when no such restart is pending. The commands of a
+    /// session come one at a time through the queue of the host.
+    /// </summary>
+    internal int? RestartedFrom { get; set; }
+
+    /// <summary>
     /// The number of the mark of this session: it counts from one, and the mark command
     /// gives the next one.
     /// </summary>
