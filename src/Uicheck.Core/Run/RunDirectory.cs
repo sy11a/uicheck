@@ -26,6 +26,10 @@ public static class RunDirectory
     private const string RunsName = "runs";
     private const string TracesName = "traces";
 
+    // The suffix of the method of a parked test and the extension of its trace.
+    private const string MethodSuffix = "Async";
+    private const string TraceExtension = ".zip";
+
     // The time part of the name of a run directory, and the most runs that start in one second.
     private const string TimeFormat = "yyyyMMdd'T'HHmmss'Z'";
     private const int TimeLength = 16;
@@ -55,6 +59,43 @@ public static class RunDirectory
     {
         ArgumentNullException.ThrowIfNull(runDirectory);
         return Path.Combine(runDirectory, TracesName);
+    }
+
+    /// <summary>
+    /// The file name of the trace of a failed parked test, <c>&lt;Class&gt;.&lt;Class&gt;Async.zip</c>:
+    /// the name the answer of the run looks for. The class is a name an answer may show,
+    /// <c>^[A-Za-z][A-Za-z0-9_]{0,63}$</c>, and the method is <c>&lt;Class&gt;Async</c>.
+    /// </summary>
+    /// <param name="className">The simple name of the class of the test.</param>
+    /// <param name="methodName">The name of the method of the test.</param>
+    /// <returns>The file name; null when either name does not fit.</returns>
+    public static string? TraceFileName(string? className, string? methodName)
+    {
+        if (className is null || !RunName.IsClassName(className) ||
+            !string.Equals(methodName, className + MethodSuffix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return className + "." + methodName + TraceExtension;
+    }
+
+    /// <summary>
+    /// Tells whether the directory lies below the state directory of the site, not the state
+    /// directory itself: both are taken whole and compared the way the guard of the park
+    /// compares them. The look is textual; the caller refuses a link on the way first.
+    /// </summary>
+    /// <param name="directory">The directory, a whole path.</param>
+    /// <param name="stateDirectory">The state directory of the site.</param>
+    /// <returns>True when the directory lies below the state directory.</returns>
+    public static bool IsBelowState(string directory, string stateDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(stateDirectory);
+
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        string state = Path.TrimEndingDirectorySeparator(Path.GetFullPath(stateDirectory));
+        return ParkDirGuard.IsInside(full, state) && !ParkDirGuard.IsInside(state, full);
     }
 
     /// <summary>

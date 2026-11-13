@@ -57,8 +57,11 @@ internal sealed class ParkedSandbox : IDisposable
     }
 
     // The variables of the process: the config directory and the state directory of the site itself.
-    public ParkedEnv Env() =>
-        _env.Set("UICHECK_CONFIG_DIR", Config).Set("UICHECK_STATE_DIR", State).Set("UICHECK_SITE", value: null);
+    public ParkedEnv Env()
+    {
+        return _env.Set("UICHECK_CONFIG_DIR", Config).Set("UICHECK_STATE_DIR", State).Set("UICHECK_SITE", value: null)
+            .Set("UICHECK_TRACE_DIR", value: null);
+    }
 
     public async Task WriteSitesAsync(string json) =>
         await File.WriteAllTextAsync(SitesFile, json, TestContext.Current.CancellationToken);

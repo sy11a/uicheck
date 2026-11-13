@@ -44,6 +44,9 @@ public abstract class ParkedTest : PageTest
     // The page whose requests the recorder holds.
     private IPage? _recorded;
 
+    // The trace of the test; null when the run asked for none.
+    private ParkedTrace? _trace;
+
     /// <summary>
     /// The name of the site profile the parked test runs against.
     /// </summary>
@@ -52,7 +55,8 @@ public abstract class ParkedTest : PageTest
     /// <summary>
     /// The options of the context of the test: the state of the login of the site, read at
     /// run time from the state directory of the user and never written anywhere else
-    /// (decision 0002 B4). Tracing, video and HAR stay off.
+    /// (decision 0002 B4). Video and HAR stay off; tracing is off unless <c>uicheck run</c>
+    /// names its trace directory in <c>UICHECK_TRACE_DIR</c> (see <see cref="TraceSetUpAsync"/>).
     /// </summary>
     /// <returns>The options of the context.</returns>
     public override BrowserNewContextOptions ContextOptions()
@@ -84,6 +88,93 @@ public abstract class ParkedTest : PageTest
         }
 
         return new BrowserNewContextOptions { StorageState = use.Json };
+    }
+
+    /// <summary>
+    /// The options of the launch of the browser of the worker. When <c>UICHECK_TRACE_DIR</c>
+    /// is set and not empty, Playwright writes the live trace of a context (its
+    /// <c>.trace</c>, its <c>.network</c> with the headers and the cookies, its
+    /// <c>resources/</c>) into <c>&lt;run&gt;/live</c>, the directory beside the trace
+    /// directory. The trace directory must be exactly <c>&lt;state&gt;/runs/&lt;run&gt;/traces</c>
+    /// of the site, with a run name for <c>&lt;run&gt;</c>; the live directory is made for the
+    /// user alone and checked like the trace directory, else the test fails with
+    /// <c>trace dir refused</c>. When the variable is not set, the options
+    /// stay those of Playwright.
+    /// </summary>
+    /// <returns>The options of the launch.</returns>
+    public override async Task<BrowserTypeLaunchOptions?> LaunchOptionsAsync()
+    {
+        BrowserTypeLaunchOptions? options = await base.LaunchOptionsAsync().ConfigureAwait(false);
+        string? live = ParkedTrace.LiveDirectory(() => Loaded().Paths.StateDirectory);
+        if (live is null)
+        {
+            return options;
+        }
+
+        // A copy: the options Playwright gives may be shared by every launch of the process.
+        // The base gives the options of the runsettings; should it ever give null, the copy
+        // starts empty rather than reach into the settings of the test adapter, a type of
+        // Playwright.NUnit's own wiring that this package does not take in. Safety does not
+        // rest on it: the probe of the trace set-up gates every trace either way.
+        BrowserTypeLaunchOptions traced = options is null ? new() : new(options);
+        traced.TracesDir = live;
+        return traced;
+    }
+
+    /// <summary>
+    /// Starts the Playwright trace of the context when <c>UICHECK_TRACE_DIR</c> is set and not
+    /// empty; otherwise it does nothing. NUnit runs it after the set-up of
+    /// <see cref="PageTest"/>, so the context exists, and before the test. The directory must
+    /// be fully qualified, a directory with no link on the way, below the state directory of
+    /// the site and, on Unix, the user's alone (Windows has no check of the owner or of the
+    /// ACL here); the same holds for <c>&lt;run&gt;/live</c> beside it (see
+    /// <see cref="LaunchOptionsAsync"/>). Once per browser, a context with no state proves
+    /// with a trace of its own that the browser writes its live trace into
+    /// <c>&lt;run&gt;/live</c>: a browser that does not (launched by a fixture that is no
+    /// <see cref="ParkedTest"/>, or with other options) fails the test with
+    /// <c>trace dir refused</c> before the trace of the test starts. Screenshots and
+    /// snapshots are on, sources off.
+    /// </summary>
+    /// <returns>The task of the set-up.</returns>
+    [SetUp]
+    public async Task TraceSetUpAsync()
+    {
+        _trace = null;
+        _trace = await ParkedTrace.StartAsync(Context, () => Loaded().Paths.StateDirectory).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Stops the trace before the context closes: NUnit runs it before the tear-down of
+    /// <see cref="PageTest"/>. A test that failed keeps it as
+    /// <c>&lt;Class&gt;.&lt;Class&gt;Async.zip</c> in the trace directory, for the user alone;
+    /// any other test discards it. A zip that cannot be written changes nothing of the
+    /// result of the test and adds only the words <c>trace not written</c> to its output:
+    /// so does a failed test whose class or method does not fit the name, or whose class is
+    /// a device name of Windows (<c>CON</c>, <c>PRN</c>, <c>AUX</c>, <c>NUL</c>,
+    /// <c>COM1</c>-<c>COM9</c>, <c>LPT1</c>-<c>LPT9</c>, in any case). The live trace in
+    /// <c>&lt;run&gt;/live</c> is not taken away by the stop, nor by Playwright: a discarded
+    /// trace deletes nothing. <c>uicheck run</c> keeps this contract for it (decision 0002 B4):
+    /// it makes a fresh run directory below the state directory of the site, for the user
+    /// alone (0700), and sets <c>UICHECK_TRACE_DIR=&lt;run&gt;/traces</c>, never
+    /// <c>&lt;state&gt;/traces</c> (any other trace directory fails the test with
+    /// <c>trace dir refused</c>). After the test process exits (the browsers write until
+    /// they close), it deletes <c>&lt;run&gt;/live</c> recursively, whatever the result: a
+    /// link is removed itself, never followed, and nothing in it is ever read, listed or
+    /// attached. A delete that fails prints one fixed line with no path, and the start of the
+    /// next run removes any <c>live</c> left in a run directory.
+    /// </summary>
+    /// <returns>The task of the tear-down.</returns>
+    [TearDown]
+    public async Task TraceTearDownAsync()
+    {
+        ParkedTrace? trace = _trace;
+        _trace = null;
+        if (trace is null)
+        {
+            return;
+        }
+
+        await trace.StopAsync(Context, GetType().Name).ConfigureAwait(false);
     }
 
     /// <summary>

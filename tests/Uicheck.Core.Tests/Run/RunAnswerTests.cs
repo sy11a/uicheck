@@ -234,6 +234,42 @@ public sealed class RunAnswerTests
             answer.Line);
     }
 
+    // The answer looks for the very file the trace switch of the parked test writes: one name rule on both sides.
+    [Theory]
+    [InlineData("A")]
+    [InlineData("SO301000")]
+    [InlineData("Order_1")]
+    public void Result_TheTraceShown_IsTheFileTheNameRuleGives(string name)
+    {
+        using TempDirectory temp = new();
+        string traces = Path.Combine(temp.Path, "traces");
+        _ = Directory.CreateDirectory(traces);
+        string zip = Path.Combine(traces, RunDirectory.TraceFileName(name, name + "Async")!);
+        File.WriteAllText(zip, "zip");
+
+        Answer answer = Result(temp, [Category("SO1", Fail(name))], traces: traces);
+
+        Assert.Equal(name + "." + name + "Async.zip", Path.GetFileName(zip));
+        Assert.EndsWith(" trace=" + zip, answer.Line, StringComparison.Ordinal);
+    }
+
+    // A failed test whose name is outside the rule of a class has no trace, even with a zip of the old name there.
+    [Theory]
+    [InlineData("_A")]
+    [InlineData("1A")]
+    public void Result_ANameOutsideTheRule_HasNoTrace(string name)
+    {
+        using TempDirectory temp = new();
+        string traces = Path.Combine(temp.Path, "traces");
+        _ = Directory.CreateDirectory(traces);
+        File.WriteAllText(Path.Combine(traces, name + "." + name + "Async.zip"), "zip");
+
+        Answer answer = Result(temp, [Category("SO1", Fail(name))], traces: traces);
+
+        Assert.Null(RunDirectory.TraceFileName(name, name + "Async"));
+        Assert.DoesNotContain("trace=", answer.Line, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Result_NoTraceDirectory_ShowsNoTrace()
     {

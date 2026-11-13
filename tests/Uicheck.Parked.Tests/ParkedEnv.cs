@@ -10,7 +10,8 @@ internal sealed class ParkedEnv : IDisposable
 
     private static readonly string[] _names =
     [
-        "UICHECK_CONFIG_DIR", "UICHECK_STATE_DIR", "UICHECK_SITE", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "HOME",
+        "UICHECK_CONFIG_DIR", "UICHECK_STATE_DIR", "UICHECK_SITE", "UICHECK_TRACE_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
+        "HOME",
     ];
 
     private readonly Dictionary<string, string?> _saved = new(StringComparer.Ordinal);

@@ -64,9 +64,8 @@ public static class RunAnswer
     // The tail of the stale refusal.
     private const string NothingRan = "; nothing ran (--allow-stale runs anyway)";
 
-    // The suffix of the method of a parked test and the extension of its trace.
+    // The suffix of the method of a parked test.
     private const string MethodSuffix = "Async";
-    private const string TraceExtension = ".zip";
 
     /// <summary>
     /// The line of a screen the layer does not know: the item is quoted.
@@ -289,12 +288,13 @@ public static class RunAnswer
     // when it is a file and no link. A test without a class name has none.
     private static string? TracePath(TrxResult result, string? traceDirectory)
     {
-        if (traceDirectory is null || !result.HasClassName)
+        string? fileName = RunDirectory.TraceFileName(result.Name, result.Name + MethodSuffix);
+        if (traceDirectory is null || !result.HasClassName || fileName is null)
         {
             return null;
         }
 
-        string path = Path.Combine(traceDirectory, result.Name + "." + result.Name + MethodSuffix + TraceExtension);
+        string path = Path.Combine(traceDirectory, fileName);
         try
         {
             return File.Exists(path) && !ParkFile.IsLink(path) ? path : null;

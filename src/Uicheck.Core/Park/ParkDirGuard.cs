@@ -396,8 +396,9 @@ public static class ParkDirGuard
         IsInside(full, state) || IsInside(state, full) ? StateDirectory : null;
 
     // Tells whether the path is the directory or lies inside it. Both are whole paths; on
-    // Windows the names compare without regard to case.
-    private static bool IsInside(string path, string directory)
+    // Windows the names compare without regard to case. The trace directory of a run is
+    // compared with the state directory the same way.
+    internal static bool IsInside(string path, string directory)
     {
         StringComparison comparison = OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase

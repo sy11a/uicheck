@@ -33,7 +33,8 @@ internal sealed class ParkedWorld : IAsyncDisposable
         return new ParkedEnv()
             .Set("UICHECK_CONFIG_DIR", ConfigDirectory)
             .Set("UICHECK_STATE_DIR", Lab.StatePath)
-            .Set("UICHECK_SITE", value: null);
+            .Set("UICHECK_SITE", value: null)
+            .Set("UICHECK_TRACE_DIR", value: null);
     }
 
     // The file of the sites of the lab: the same profile the host of the lab has.

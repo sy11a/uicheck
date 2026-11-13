@@ -32,10 +32,7 @@
     <Compile Include="..\Uicheck.Browser.Tests\HangingClose.cs" Link="Lab\HangingClose.cs" />
   </ItemGroup>
 
-  <!-- The sandbox of the parked tests: used only by Uicheck.Parked.Site.Tests and Uicheck.Parked.Baseline.Tests, which
-       link it from here; not compiled here. -->
-  <ItemGroup>
-    <Compile Remove="ParkedSandbox.cs" />
-  </ItemGroup>
+  <!-- ParkedSandbox.cs (the sandbox of the parked tests) is compiled here for the trace tests, and linked from here by
+       Uicheck.Parked.Site.Tests and Uicheck.Parked.Baseline.Tests. -->
 
 </Project>

@@ -408,4 +408,120 @@ public sealed class RunDirectoryTests
     {
         public override DateTimeOffset GetUtcNow() => now.ToUniversalTime();
     }
+
+    // ---- the name of a trace and the place of the trace directory (M3, the trace switch) ----
+
+    [Theory]
+    [InlineData("A", "AAsync", "A.AAsync.zip")]
+    [InlineData("SO301000", "SO301000Async", "SO301000.SO301000Async.zip")]
+    [InlineData("Order_1", "Order_1Async", "Order_1.Order_1Async.zip")]
+    [InlineData("z9", "z9Async", "z9.z9Async.zip")]
+    public void TraceFileName_AClassOfTheRuleAndItsMethod_IsClassDotMethodZip(string className, string method, string expected) =>
+        Assert.Equal(expected, RunDirectory.TraceFileName(className, method));
+
+    [Fact]
+    public void TraceFileName_TheLongestClassName_IsTaken()
+    {
+        // The longest class name the rule takes: a letter and 63 more.
+        string longest = "A" + new string('b', 63);
+
+        Assert.Equal(longest + "." + longest + "Async.zip", RunDirectory.TraceFileName(longest, longest + "Async"));
+        Assert.Null(RunDirectory.TraceFileName(longest + "c", longest + "cAsync"));
+    }
+
+    // A class outside the rule has no trace, whatever the method: no path piece, no dot, no leading digit or
+    // underscore, no letter outside ASCII, nothing empty.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("1A")]
+    [InlineData("_A")]
+    [InlineData("A-B")]
+    [InlineData("A.B")]
+    [InlineData("A B")]
+    [InlineData("../A")]
+    [InlineData("a/b")]
+    [InlineData("A\\B")]
+    [InlineData("..")]
+    [InlineData("Ärger")]
+    public void TraceFileName_AClassOutsideTheRule_IsNull(string? className) =>
+        Assert.Null(RunDirectory.TraceFileName(className, className + "Async"));
+
+    // The method must be exactly <Class>Async: any other method of the class has no trace.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("A")]
+    [InlineData("Async")]
+    [InlineData("aAsync")]
+    [InlineData("AASYNC")]
+    [InlineData("Aasync")]
+    [InlineData("AAsync ")]
+    [InlineData(" AAsync")]
+    [InlineData("AAsync2")]
+    [InlineData("BAsync")]
+    [InlineData("AAsync.zip")]
+    [InlineData("A.AAsync")]
+    [InlineData("AAsync/../x")]
+    public void TraceFileName_AMethodThatIsNotClassAsync_IsNull(string? method) =>
+        Assert.Null(RunDirectory.TraceFileName("A", method));
+
+    // The trace directory lies strictly below the state directory: a parent, the state directory itself, a sibling
+    // whose name starts with the name of the state directory and a path that climbs out with .. are not below.
+    [Theory]
+    [InlineData("/s/a/t", "/s/a", true)]
+    [InlineData("/s/a/runs/r/traces", "/s/a", true)]
+    [InlineData("/s/a/t/", "/s/a", true)]
+    [InlineData("/s/a/t", "/s/a/", true)]
+    [InlineData("/s/a/t/../u", "/s/a", true)]
+    [InlineData("/s/a/./t", "/s/a", true)]
+    [InlineData("/s/a", "/s/a", false)]
+    [InlineData("/s/a/", "/s/a", false)]
+    [InlineData("/s/a", "/s/a/", false)]
+    [InlineData("/s/a/.", "/s/a", false)]
+    [InlineData("/s/a/t/..", "/s/a", false)]
+    [InlineData("/s", "/s/a", false)]
+    [InlineData("/", "/s/a", false)]
+    [InlineData("/x/y", "/s/a", false)]
+    [InlineData("/s/b/t", "/s/a", false)]
+    [InlineData("/s/a/../b", "/s/a", false)]
+    [InlineData("/s/a/../a2/t", "/s/a", false)]
+    [InlineData("/s/a/t/../../b", "/s/a", false)]
+    [InlineData("/s/ab", "/s/a", false)]
+    [InlineData("/s/ab/t", "/s/a", false)]
+    [InlineData("/s/a.t", "/s/a", false)]
+    [InlineData("/s/a-t/x", "/s/a", false)]
+    public void IsBelowState_TellsAWholePathBelowTheStateDirectory(string directory, string state, bool below) =>
+        Assert.Equal(below, RunDirectory.IsBelowState(directory, state));
+
+    // Linux compares the names with their case: a directory in another case is another directory, not below. Where
+    // the names compare without case (Windows) it is below.
+    [Theory]
+    [InlineData("/s/A/t", "/s/a")]
+    [InlineData("/S/a/t", "/s/a")]
+    [InlineData("/s/a/t", "/s/A")]
+    public void IsBelowState_AnotherCase_IsBelowOnlyWhereNamesIgnoreCase(string directory, string state) =>
+        Assert.Equal(OperatingSystem.IsWindows(), RunDirectory.IsBelowState(directory, state));
+
+    // A directory below the state directory of the disk, as a real path (the look is textual: nothing need exist).
+    [Fact]
+    public void IsBelowState_RealTempPaths_AreComparedWhole()
+    {
+        using TempDirectory temp = new();
+        string state = State(temp);
+
+        Assert.True(RunDirectory.IsBelowState(RunDirectory.TracesDirectory(Path.Combine(RunDirectory.RunsDirectory(state), "r")), state));
+        Assert.False(RunDirectory.IsBelowState(state, state));
+        Assert.False(RunDirectory.IsBelowState(temp.Path, state));
+        Assert.False(RunDirectory.IsBelowState(state + "x", state));
+        Assert.False(RunDirectory.IsBelowState(Path.Combine(state, "..", "other"), state));
+    }
+
+    [Fact]
+    public void IsBelowState_ANullPath_Throws()
+    {
+        _ = Assert.Throws<ArgumentNullException>(() => RunDirectory.IsBelowState(null!, "/s"));
+        _ = Assert.Throws<ArgumentNullException>(() => RunDirectory.IsBelowState("/s/a", null!));
+    }
 }
