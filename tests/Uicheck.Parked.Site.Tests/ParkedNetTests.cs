@@ -3,7 +3,7 @@ using Uicheck.Core.Host;
 using Uicheck.Testing;
 using Xunit;
 
-namespace Uicheck.Parked.Tests;
+namespace Uicheck.Parked.Site.Tests;
 
 // The net helper of a parked test: the requests of the page as the net command lists them, asserted by
 // the method, the status and the value token, and never named in a failure line (decision 0002 B7, B11).

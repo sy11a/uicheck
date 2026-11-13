@@ -2,7 +2,7 @@ using System.Runtime.Versioning;
 using Uicheck.Core.Sites;
 using Xunit;
 
-namespace Uicheck.Parked.Tests;
+namespace Uicheck.Parked.Site.Tests;
 
 // The site and the login state of a parked test: the options of the context are read at run time from
 // the state directory of the user, and no failure line names the state directory, the file or a cookie

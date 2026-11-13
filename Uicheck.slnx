@@ -13,6 +13,8 @@
     <Project Path="tests/Uicheck.Host.Tests/Uicheck.Host.Tests.csproj" />
     <Project Path="tests/Uicheck.Browser.Tests/Uicheck.Browser.Tests.csproj" />
     <Project Path="tests/Uicheck.Parked.Tests/Uicheck.Parked.Tests.csproj" />
+    <Project Path="tests/Uicheck.Parked.Site.Tests/Uicheck.Parked.Site.Tests.csproj" />
+    <Project Path="tests/Uicheck.Parked.Baseline.Tests/Uicheck.Parked.Baseline.Tests.csproj" />
     <Project Path="tests/Uicheck.Fixture/Uicheck.Fixture.csproj" />
     <Project Path="tests/Uicheck.Fixture.Tests/Uicheck.Fixture.Tests.csproj" />
     <Project Path="tests/Uicheck.Parked.Template/Uicheck.Parked.Template.csproj" />

@@ -2,7 +2,7 @@ using Uicheck.Core.Shots;
 using Uicheck.Testing;
 using Xunit;
 
-namespace Uicheck.Parked.Tests;
+namespace Uicheck.Parked.Baseline.Tests;
 
 // The tree and shot helpers of a parked test: the baseline beside the test, the received file the run
 // writes beside it, and the lines that name the files of the baseline and never the directory or the text
@@ -23,15 +23,22 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     private readonly string _configDirectory = fixture.World.ConfigDirectory;
     private readonly string _dir = Directory.CreateTempSubdirectory("uct-base-").FullName;
 
+    // The targets of the links, outside the baseline directory: a folder of their own, not the top of the temp
+    // directory, which the tests of another process (Uicheck.Parked.Site.Tests) list at the same time.
+    private readonly string _outside = Directory.CreateTempSubdirectory("uct-out-").FullName;
+
     private string Source => Path.Combine(_dir, "Steps.cs");
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public ValueTask DisposeAsync()
     {
-        if (Directory.Exists(_dir))
+        foreach (string directory in (string[])[_dir, _outside])
         {
-            Directory.Delete(_dir, recursive: true);
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
         }
 
         return ValueTask.CompletedTask;
@@ -461,7 +468,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     public async Task ABaselineOrReceivedFileThatIsALink_IsRefusedAndItsTargetIsLeftAloneAsync(bool tree, string linkName, bool dangling)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix links");
-        string target = Path.Combine(Path.GetDirectoryName(_dir)!, Path.GetFileName(_dir) + "-target.bin");
+        string target = Path.Combine(_outside, Path.GetFileName(_dir) + "-target.bin");
         DateTime written = default;
         if (!dangling)
         {
@@ -513,7 +520,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     public async Task ABaselineDirectoryThatIsALink_FailsWithNoBaselineDirectoryAsync()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix links");
-        string link = Path.Combine(Path.GetDirectoryName(_dir)!, Path.GetFileName(_dir) + "-dirlink");
+        string link = Path.Combine(_outside, Path.GetFileName(_dir) + "-dirlink");
         _ = Directory.CreateSymbolicLink(link, _dir);
         try
         {
@@ -539,7 +546,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     public async Task AVerifiedFileSwappedForALinkAfterTheLook_IsRefusedAtTheReadAsync()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix links");
-        string target = Path.Combine(Path.GetDirectoryName(_dir)!, Path.GetFileName(_dir) + "-swap.bin");
+        string target = Path.Combine(_outside, Path.GetFileName(_dir) + "-swap.bin");
         await File.WriteAllTextAsync(target, "SWAP TARGET", TestContext.Current.CancellationToken);
         await File.WriteAllTextAsync(InDir(TreeVerified), "- form", TestContext.Current.CancellationToken);
         try
@@ -573,7 +580,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         await using ParkedRun run = await OpenedAsync();
         _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
         File.Move(InDir(TreeReceived), InDir(TreeVerified));
-        string target = Path.Combine(Path.GetDirectoryName(_dir)!, Path.GetFileName(_dir) + "-late.bin");
+        string target = Path.Combine(_outside, Path.GetFileName(_dir) + "-late.bin");
         await File.WriteAllTextAsync(target, "LATE TARGET", TestContext.Current.CancellationToken);
 
         try

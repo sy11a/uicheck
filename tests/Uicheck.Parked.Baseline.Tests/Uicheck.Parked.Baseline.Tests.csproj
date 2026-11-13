@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Uicheck.Parked.Baseline.Tests</RootNamespace>
+    <AssemblyName>Uicheck.Parked.Baseline.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <Sy11aTestTier>medium</Sy11aTestTier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
+    <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+    <ProjectReference Include="..\..\src\Uicheck.Testing\Uicheck.Testing.csproj" />
+    <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
+  </ItemGroup>
+
+  <!-- The lab of the browser tests (fixture site, state directory, host, pipe client), shared, not copied. -->
+  <ItemGroup>
+    <Compile Include="..\Uicheck.Browser.Tests\LabHost.cs" Link="Lab\LabHost.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LabProfile.cs" Link="Lab\LabProfile.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LabSite.cs" Link="Lab\LabSite.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\CountingBrowser.cs" Link="Lab\CountingBrowser.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\HangingClose.cs" Link="Lab\HangingClose.cs" />
+  </ItemGroup>
+
+  <!-- The helpers of the parked tests (the parked test, its run, its world and the variables of the process), shared
+       with Uicheck.Parked.Tests, not copied. Their namespace is Uicheck.Parked.Tests. -->
+  <ItemGroup>
+    <Compile Include="..\Uicheck.Parked.Tests\LabParked.cs" Link="Parked\LabParked.cs" />
+    <Compile Include="..\Uicheck.Parked.Tests\NUnitLifecycle.cs" Link="Parked\NUnitLifecycle.cs" />
+    <Compile Include="..\Uicheck.Parked.Tests\ParkedAssert.cs" Link="Parked\ParkedAssert.cs" />
+    <Compile Include="..\Uicheck.Parked.Tests\ParkedCoreLab.cs" Link="Parked\ParkedCoreLab.cs" />
+    <Compile Include="..\Uicheck.Parked.Tests\ParkedEnv.cs" Link="Parked\ParkedEnv.cs" />
+    <Compile Include="..\Uicheck.Parked.Tests\ParkedRun.cs" Link="Parked\ParkedRun.cs" />
+    <Compile Include="..\Uicheck.Parked.Tests\ParkedSandbox.cs" Link="Parked\ParkedSandbox.cs" />
+    <Compile Include="..\Uicheck.Parked.Tests\ParkedSerial.cs" Link="Parked\ParkedSerial.cs" />
+    <Compile Include="..\Uicheck.Parked.Tests\ParkedWorld.cs" Link="Parked\ParkedWorld.cs" />
+    <Using Include="Uicheck.Parked.Tests" />
+  </ItemGroup>
+
+</Project>
