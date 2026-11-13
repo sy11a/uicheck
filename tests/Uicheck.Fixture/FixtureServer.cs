@@ -504,6 +504,13 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return;
         }
 
+        if (path is "/__no-content")
+        {
+            // A 204: the browser aborts the navigation (net::ERR_ABORTED) and commits no error page.
+            context.Response.StatusCode = 204;
+            return;
+        }
+
         if (await HandleParkedPagesAsync(context, path).ConfigureAwait(false))
         {
             return;

@@ -22,6 +22,9 @@ public sealed class GetCommand : ElementCommand
     /// <inheritdoc/>
     public override string Name => "get";
 
+    /// <inheritdoc/>
+    protected override bool ReadsPage => true;
+
     /// <summary>
     /// Runs the get command on a page without a session: a direct answer of the layer
     /// included (decision 0002 B11). The caller owes the probe of the login and the map of

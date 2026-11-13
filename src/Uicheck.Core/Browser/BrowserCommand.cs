@@ -17,9 +17,6 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     // The time after which the probe of the login runs again.
     private static readonly TimeSpan _probeAge = TimeSpan.FromMinutes(5);
 
-    // The time the queue waits for the old context of a session to close.
-    private static readonly TimeSpan _closeTimeout = TimeSpan.FromSeconds(5);
-
     private readonly IHostBrowser _host;
 
     /// <summary>
@@ -51,6 +48,29 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     /// the clear of the cache.
     /// </summary>
     internal static TimeSpan ReopenTimeout { get; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The time the queue waits for the old context of a session to close: after a restart,
+    /// and in the swap of the clear of the cache. The close holds the one queue of the host,
+    /// so it stays below the default busy wait of the host (5 seconds): with that default, a
+    /// close that hangs never by itself makes a command of another session that waits for its
+    /// turn answer busy.
+    /// </summary>
+    internal static TimeSpan CloseTimeout { get; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Tells whether the command reads the page as it is, without going anywhere: its next
+    /// answer after a reopen that left the page elsewhere says so in front of it.
+    /// </summary>
+    protected virtual bool ReadsPage => false;
+
+    /// <summary>
+    /// Tells whether the command, with these arguments, reads the page as it is: the
+    /// <see cref="ReadsPage"/> of the command unless the arguments decide it.
+    /// </summary>
+    /// <param name="args">The arguments of the command.</param>
+    /// <returns>True when the command reads the page.</returns>
+    protected virtual bool ReadsPageWith(IReadOnlyList<string> args) => ReadsPage;
 
     /// <inheritdoc/>
     public async Task<Answer> RunAsync(
@@ -138,18 +158,18 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
                 .ConfigureAwait(false);
             if (probe is not null)
             {
-                return Finish(session, what, reopened, probe);
+                return Finish(session, args, what, reopened, probe);
             }
 
             Answer answer = await RunInPageAsync(session, args, cancellationToken).ConfigureAwait(false);
-            return Finish(session, what, reopened, answer);
+            return Finish(session, args, what, reopened, answer);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // The page of the session and the probe of the login fail: the answer names
             // the failure, and the marks of the session are gone when it restarted.
             Answer failure = await InPageFailureAsync(exception, session, cancellationToken).ConfigureAwait(false);
-            return Finish(session, what, reopened, failure);
+            return Finish(session, args, what, reopened, failure);
         }
     }
 
@@ -287,7 +307,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             // The close holds the queue of the host: it is waited for a short time only, and
             // goes on alone after it.
             using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(_closeTimeout);
+            deadline.CancelAfter(CloseTimeout);
             await old.CloseAsync(deadline.Token).ConfigureAwait(false);
         }
         else
@@ -337,16 +357,36 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         bool opened = await browser
             .ReopenAsync(last, ReopenTimeout, cancellationToken)
             .ConfigureAwait(false);
+        if (!opened)
+        {
+            return null;
+        }
 
-        // The URL of the page is text of the page: it shows the path only, and the path
-        // is quoted when it holds a character that may not reach an answer. The origin is
-        // shown as it is only when it is the origin of the site: the page may have gone
-        // somewhere else, and that host is text of the page.
-        string origin = SiteAddress.Origin(last);
-        string shown = SiteOrigin.Same(last, profile.BaseUrl)
+        // The page is where it was: no reopen is missing any more.
+        session.NotReopened = null;
+        return Reopened(last, profile);
+    }
+
+    /// <summary>
+    /// The URL of a page that comes back, as the answer shows it. The URL of the page is
+    /// text of the page: it shows the path only, and the path is quoted when it holds a
+    /// character that may not reach an answer. The origin is shown as it is only when it is
+    /// the origin of the site: the page may have gone somewhere else, and that host is text
+    /// of the page.
+    /// </summary>
+    /// <param name="url">The URL the page comes back to.</param>
+    /// <param name="profile">The profile of the site.</param>
+    /// <returns>The shown origin and path.</returns>
+    internal static string Reopened(Uri url, SiteProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        ArgumentNullException.ThrowIfNull(profile);
+
+        string origin = SiteAddress.Origin(url);
+        string shown = SiteOrigin.Same(url, profile.BaseUrl)
             ? origin
             : PageText.Quote(origin);
-        return opened ? shown + PageText.Path(last.AbsolutePath) : null;
+        return shown + PageText.Path(url.AbsolutePath);
     }
 
     // The login of the site: the probe runs before the first command of a session,
@@ -378,9 +418,23 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
 
     // The answer of the command: the restart of the browser, or of the page of the session
     // alone, says in front of it that the page came back and that the marks are gone. Once it
-    // said so, no restart is pending for the session.
-    private static Answer Finish(HostSession session, string? restarted, string? reopened, Answer answer)
+    // said so, no restart is pending for the session. A command that reads the page after a
+    // reopen that left the page elsewhere says so in front of it, once, the same way; a page
+    // that reached the missed URL since (a navigation that went on after its wait) has
+    // nothing to say.
+    private Answer Finish(HostSession session, string[] args, string? restarted, string? reopened, Answer answer)
     {
+        if (session.NotReopened is { } reached && IsAt(session, reached))
+        {
+            session.NotReopened = null;
+        }
+
+        if (ReadsPageWith(args) && session.NotReopened is { } missed)
+        {
+            session.NotReopened = null;
+            answer = new Answer("page not reopened: " + missed + "; " + answer.Line, answer.Code);
+        }
+
         if (restarted is null)
         {
             return answer;
@@ -390,6 +444,16 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         return new Answer(
             restarted + " restarted: reopened " + reopened + ", marks lost; " + answer.Line,
             answer.Code);
+    }
+
+    // Tells whether the page of the session is, as it is now (no navigation), on the origin
+    // and the path of the missed reopen: both are compared in the form the mark shows.
+    private static bool IsAt(HostSession session, string missed)
+    {
+        return session.Browser?.Page is { IsClosed: false } page
+            && session.Context.Options.Profile is { } profile
+            && Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url)
+            && string.Equals(Reopened(url, profile), missed, StringComparison.Ordinal);
     }
 
     /// <summary>

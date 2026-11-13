@@ -83,6 +83,104 @@ public sealed class DeadDriverTests
         Assert.Equal(0, counting.DriverChecks);
     }
 
+    // A context that only takes too long while the driver answers is a timeout, never a refusal of the state of the
+    // login: the seam of CountingBrowser runs the real probe of the host and throws the timeout the host rethrows then.
+    [Fact]
+    public async Task ContextOpenTimesOut_DriverAnswers_AnswersTimeout_BrowserKept_NextOpenWorksAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        Assert.Equal(0, (await lab.AskAsync("good", Open, "/")).Code);
+        CountingBrowser counting = lab.Counting!;
+        int generation = counting.Generation;
+        int asked = counting.AskedContexts;
+        int opened = counting.OpenedContexts;
+
+        counting.TimeOutNextContexts(1);
+        HostReply slow = await lab.AskAsync("t", Open, "/");
+        int askedAfter = counting.AskedContexts;
+        int openedAfter = counting.OpenedContexts;
+        HostReply good = await lab.AskAsync("good", "get", "css:#desc");
+        HostReply next = await lab.AskAsync("t", Open, "/");
+        HostReply mark = await lab.AskAsync("t", "mark");
+
+        Assert.Equal("timeout: open", slow.Line);
+        Assert.Equal(4, slow.Code);
+        Assert.Equal(asked + 1, askedAfter);
+        Assert.Equal(opened, openedAfter);
+
+        // the browser stayed: no launch, the other session untouched, the next open of t works
+        Assert.Equal(0, counting.Restarts);
+        Assert.Equal(generation, counting.Generation);
+        Assert.True(counting.IsAlive);
+        Assert.Equal(0, good.Code);
+        Assert.DoesNotContain("restarted", good.Line, StringComparison.Ordinal);
+        Assert.Equal(0, next.Code);
+        Assert.DoesNotContain("restarted", next.Line, StringComparison.Ordinal);
+        Assert.Equal("mark 1", mark.Line);
+        Assert.Equal(opened + 1, counting.OpenedContexts);
+    }
+
+    [Fact]
+    public async Task DeadPage_ItsNewContextTimesOut_AnswersTimeout_NoLaunch_NextCommandRestartsThePageAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        Assert.Equal(0, (await lab.AskAsync("a", Open, "/__login/home")).Code);
+        CountingBrowser counting = lab.Counting!;
+        int generation = counting.Generation;
+
+        Assert.Equal("page gone", (await lab.AskAsync("a", "__page-gone")).Line);
+        counting.TimeOutNextContexts(1);
+        HostReply slow = await lab.AskAsync("a", "get", "css:#signed-in");
+        HostReply next = await lab.AskAsync("a", "get", "css:#signed-in");
+
+        Assert.Equal("timeout: get", slow.Line);
+        Assert.Equal(4, slow.Code);
+        Assert.Equal(0, next.Code);
+        Assert.StartsWith(Restarted(lab, "page", "/__login/home"), next.Line, StringComparison.Ordinal);
+        Assert.Contains("signed in", next.Line, StringComparison.Ordinal);
+        Assert.Equal(0, counting.Restarts);
+        Assert.Equal(generation, counting.Generation);
+    }
+
+    [Fact]
+    public async Task CacheClear_ItsFreshContextTimesOut_AnswersTimeoutCache_NoSecondProbe_TheOldPageStaysAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        Assert.Equal(0, (await lab.AskAsync("c", Open, "/")).Code);
+        CountingBrowser counting = lab.Counting!;
+        int generation = counting.Generation;
+        int opened = counting.OpenedContexts;
+        int checks = counting.DriverChecks;
+
+        counting.TimeOutNextContexts(1);
+        HostReply slow = await lab.AskAsync("c", "cache", "clear");
+
+        // the probe the host ran inside the context call (the fake runs it on the inner browser) is the only one: the
+        // timeout of the clear does not reach the probe of a failure in the page
+        int checksAfter = counting.DriverChecks;
+        HostReply get = await lab.AskAsync("c", "get", "css:#desc");
+        HostReply mark = await lab.AskAsync("c", "mark");
+        int openedAfter = counting.OpenedContexts;
+        HostReply clear = await lab.AskAsync("c", "cache", "clear");
+
+        Assert.Equal("timeout: cache", slow.Line);
+        Assert.Equal(4, slow.Code);
+        Assert.Equal(checks, checksAfter);
+
+        // the old page answers in its own context, the clear took no mark, and no context was made for it
+        Assert.Equal(0, get.Code);
+        Assert.DoesNotContain("restarted", get.Line, StringComparison.Ordinal);
+        Assert.DoesNotContain("not reopened", get.Line, StringComparison.Ordinal);
+        Assert.Equal("mark 1", mark.Line);
+        Assert.Equal(opened, openedAfter);
+        Assert.Equal(0, counting.Restarts);
+        Assert.Equal(generation, counting.Generation);
+        Assert.True(counting.IsAlive);
+
+        // the next clear works
+        Assert.Equal("cache cleared origin=" + lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority) + " context=new", clear.Line);
+    }
+
     [Theory]
     [InlineData("tree", "css:[[[")]
     [InlineData("set", "css:#status", "x")]

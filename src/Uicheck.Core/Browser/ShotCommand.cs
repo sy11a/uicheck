@@ -30,6 +30,9 @@ public sealed class ShotCommand : ElementCommand
     /// <inheritdoc/>
     public override string Name => "shot";
 
+    /// <inheritdoc/>
+    protected override bool ReadsPage => true;
+
     /// <summary>
     /// Takes the picture of an element on a page without a session: the address is
     /// resolved and waited for as the shot command does, and the picture is handed to the

@@ -28,6 +28,17 @@ public sealed class CacheCommand : BrowserCommand
     public override string Name => "cache";
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Without arguments the command reads the page as it is (the build of the page); the
+    /// clear goes somewhere.
+    /// </remarks>
+    protected override bool ReadsPageWith(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return args.Count is 0;
+    }
+
+    /// <inheritdoc/>
     protected override Answer? Refuse(ReadOnlySpan<string> args)
     {
         return args is [] or [CacheClear.Argument]

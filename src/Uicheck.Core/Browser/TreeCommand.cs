@@ -33,6 +33,9 @@ public sealed class TreeCommand : BrowserCommand
     public override string Name => "tree";
 
     /// <inheritdoc/>
+    protected override bool ReadsPage => true;
+
+    /// <inheritdoc/>
     protected override async Task<Answer> RunInPageAsync(
         HostSession session,
         string[] args,

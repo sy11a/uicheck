@@ -152,8 +152,15 @@ public sealed class HostBrowser : IHostBrowser
             // options of the session, its state of the login, are what the browser refused.
             if (await ProbeAsync(browser, playwright, CancellationToken.None).ConfigureAwait(false))
             {
-                // The driver answers: the browser stays for the other sessions, and the
-                // session is told that its state of the login was refused.
+                // The driver answers: the browser stays for the other sessions. A context
+                // that only took too long is a timeout, never a refusal: the command answers
+                // it as one. A context the browser failed to make is the state of the login
+                // the browser refused.
+                if (exception is TimeoutException)
+                {
+                    throw;
+                }
+
                 throw new StateRefusedException(_profile?.Name);
             }
 

@@ -12,11 +12,15 @@ internal class HangingClose : DispatchProxy
 #pragma warning restore MA0053, CA1852
 {
     private IBrowserContext? _real;
+    private Action? _closing;
 
-    public static IBrowserContext Wrap(IBrowserContext real)
+    // closing runs when the close is asked for, before the real context closes.
+    public static IBrowserContext Wrap(IBrowserContext real, Action? closing = null)
     {
         IBrowserContext proxy = Create<IBrowserContext, HangingClose>();
-        ((HangingClose)(object)proxy)._real = real;
+        HangingClose made = (HangingClose)(object)proxy;
+        made._real = real;
+        made._closing = closing;
         return proxy;
     }
 
@@ -25,6 +29,11 @@ internal class HangingClose : DispatchProxy
         if (targetMethod is null)
         {
             throw new InvalidOperationException("the proxy got no method");
+        }
+
+        if (targetMethod.Name is "CloseAsync")
+        {
+            _closing?.Invoke();
         }
 
         try

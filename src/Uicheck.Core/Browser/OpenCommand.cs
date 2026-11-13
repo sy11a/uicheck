@@ -36,6 +36,10 @@ public sealed class OpenCommand : BrowserCommand
     {
         ArgumentNullException.ThrowIfNull(session);
 
+        // Every open drops the missed reopen: the answer of the open itself tells where the
+        // page went, so an older URL is stale whatever the open answers.
+        session.NotReopened = null;
+
         SiteProfile? profile = session.Context.Options.Profile;
         if (profile is null)
         {
@@ -113,13 +117,19 @@ public sealed class OpenCommand : BrowserCommand
         IResponse? response;
         try
         {
-            response = await page.GotoAsync(
-                url.AbsoluteUri,
-                new PageGotoOptions
-                {
-                    Timeout = (float)_timeout.TotalMilliseconds,
-                    WaitUntil = WaitUntilState.Load,
-                })
+            // A failed navigation goes on once the error page of the browser committed: the
+            // error page never interrupts the next navigation of the page.
+            response = await ErrorPageCommit.SettledAsync(
+                page,
+                async () => await page.GotoAsync(
+                    url.AbsoluteUri,
+                    new PageGotoOptions
+                    {
+                        Timeout = (float)_timeout.TotalMilliseconds,
+                        WaitUntil = WaitUntilState.Load,
+                    })
+                    .ConfigureAwait(false),
+                cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (TimeoutException)

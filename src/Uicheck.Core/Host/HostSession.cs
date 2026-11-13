@@ -54,6 +54,15 @@ public sealed class HostSession
     internal int? RestartedFrom { get; set; }
 
     /// <summary>
+    /// The shown URL a reopen did not bring the page back to (the session kept its fresh
+    /// context on a blank, half-loaded or error page): the next answer of a command that
+    /// reads the page says so once, and a successful open or reopen clears it. Null when
+    /// the page is where the session left it. The commands of a session come one at a time
+    /// through the queue of the host.
+    /// </summary>
+    internal string? NotReopened { get; set; }
+
+    /// <summary>
     /// The number of the mark of this session: it counts from one, and the mark command
     /// gives the next one.
     /// </summary>

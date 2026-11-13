@@ -27,6 +27,9 @@ public sealed class ErrorsCommand : BrowserCommand
     public override string Name => "errors";
 
     /// <inheritdoc/>
+    protected override bool ReadsPage => true;
+
+    /// <inheritdoc/>
     protected override Task<Answer> RunInPageAsync(
         HostSession session,
         string[] args,

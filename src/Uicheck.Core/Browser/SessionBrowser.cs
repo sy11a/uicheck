@@ -161,13 +161,14 @@ public sealed class SessionBrowser : ISessionBrowser
             }
 
             making = context!.NewPageAsync();
-            IPage page = await making.WaitAsync(cancellationToken).ConfigureAwait(false);
-            Context = context;
-            Page = page;
-            Generation = generation;
-            Dead = false;
-            Listen(page);
+            Hold(context, await making.WaitAsync(cancellationToken).ConfigureAwait(false), generation);
             return null;
+        }
+        catch (TimeoutException) when (Host.IsAlive)
+        {
+            // A timeout of the browser that stays, never a refusal: the command answers it.
+            await CloseQuietlyAsync(context, cancellationToken).ConfigureAwait(false);
+            throw;
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
@@ -186,6 +187,16 @@ public sealed class SessionBrowser : ISessionBrowser
             _ = CloseQuietlyAsync(context, CancellationToken.None);
             throw;
         }
+    }
+
+    // The session holds the context and the page that came, and the page listens.
+    private void Hold(IBrowserContext context, IPage page, int generation)
+    {
+        Context = context;
+        Page = page;
+        Generation = generation;
+        Dead = false;
+        Listen(page);
     }
 
     // The context of the session, with the generation of the browser it belongs to. A browser

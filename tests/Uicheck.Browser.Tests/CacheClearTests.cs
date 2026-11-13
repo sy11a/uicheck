@@ -284,14 +284,17 @@ public sealed partial class CacheClearTests
     {
         // The page is on the fixture (127.0.0.1); only the base URL of the profile names an IDN host. The protocol
         // gets its punycode form (a host that the browser never saw: nothing to clear there, and no failure), and the
-        // answer shows the same form, as every answer line shows an origin (SiteOrigin.Of).
+        // answer shows the same form, as every answer line shows an origin (SiteOrigin.Of). The call of the protocol
+        // is read through the recorder of the contexts.
         Uri idn = new("http://bücher.example:8123/");
         await using LabHost lab = await LabHost.StartAsync(login: true, shape: profile => profile with { BaseUrl = idn });
+        lab.Counting!.RecordsClears = true;
         _ = await lab.AskAsync("i", Open, lab.Url("/screen/SO301000").AbsoluteUri);
 
         HostReply clear = await lab.AskAsync("i", "cache", "clear");
         HostReply mark = await lab.AskAsync("i", "mark");
 
+        Assert.Equal(["http://xn--bcher-kva.example:8123"], lab.Counting.ClearedOrigins);
         Assert.Equal(0, clear.Code);
         Assert.Equal("cache cleared origin=http://xn--bcher-kva.example:8123 context=new", clear.Line);
         Assert.DoesNotContain("bücher", clear.Line, StringComparison.Ordinal);

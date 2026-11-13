@@ -40,6 +40,9 @@ public sealed class NetCommand : BrowserCommand
     public override string Name => "net";
 
     /// <inheritdoc/>
+    protected override bool ReadsPage => true;
+
+    /// <inheritdoc/>
     protected override async Task<Answer> RunInPageAsync(
         HostSession session,
         string[] args,

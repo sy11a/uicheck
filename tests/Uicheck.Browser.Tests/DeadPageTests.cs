@@ -187,10 +187,10 @@ public sealed class DeadPageTests
     }
 
     [Fact]
-    public async Task DeadPage_TheCloseOfItsOldContextNeverEnds_TheQueueWaitsAboutFiveSecondsAndTheCommandAnswersAsync()
+    public async Task DeadPage_TheCloseOfItsOldContextNeverEnds_TheQueueWaitsAboutThreeSecondsAndTheCommandAnswersAsync()
     {
-        // The wait for a turn is longer than the deadline of the close (both are 5 s by default: a command queued
-        // behind the hanging close would answer busy).
+        // The open of b queues behind the whole restart of a (the close, a new context, the reopen and the probe),
+        // which under load takes longer than the default wait of 5 s: its wait for a turn is long.
         await using LabHost lab = await LabHost.StartAsync(login: true, busyWait: TimeSpan.FromSeconds(30));
         CountingBrowser counting = lab.Counting!;
 
@@ -210,11 +210,57 @@ public sealed class DeadPageTests
         Assert.Equal(0, a.Code);
         Assert.StartsWith(Restarted(lab, "page", Home), a.Line, StringComparison.Ordinal);
         Assert.Contains("signed in", a.Line, StringComparison.Ordinal);
-        // the close held the command about 5 s, not forever, and the queue went on behind it
-        Assert.InRange(took, TimeSpan.FromSeconds(4.5), TimeSpan.FromSeconds(30));
+        // the close held the command its deadline of 3 s, not forever, and the queue went on behind it
+        Assert.InRange(took, TimeSpan.FromSeconds(2.9), TimeSpan.FromSeconds(30));
         Assert.Equal(0, bReply.Code);
         Assert.Equal(0, aNext.Code);
         Assert.DoesNotContain("restarted", aNext.Line, StringComparison.Ordinal);
+        Assert.Equal(0, counting.Restarts);
+    }
+
+    [Fact]
+    public async Task DeadPage_TheCloseOfItsOldContextNeverEnds_ACommandOfAnotherSessionWithTheDefaultBusyWaitAnswersAsync()
+    {
+        // The default wait for a turn (5 s). What the deadline of the close decides is timed alone, from the moment the
+        // close is asked for to the moment the restart of a goes on and asks for its new context: about 3 s, below the
+        // busy wait. b queues 2.5 s into the hanging close, behind it: the close still holds the queue for a moment,
+        // and the rest of the restart of a (a new context, the reopen and the probe) gets the remaining 4.5 s of the
+        // wait of b, so a slow machine is no reason for a busy answer. A close that hung without a deadline would
+        // still make b answer busy.
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        CountingBrowser counting = lab.Counting!;
+        counting.HangCloses = true;
+        Assert.Equal(0, (await lab.AskAsync("a", Open, Home)).Code);
+        counting.HangCloses = false;
+        Assert.Equal(0, (await lab.AskAsync("b", Open, "/")).Code);
+        await PageOfAGoneAsync(lab);
+
+        Task<HostReply> a = Task.Run(async () => await lab.AskAsync("a", "get", "css:#signed-in"), TestContext.Current.CancellationToken);
+        long closeAsked = await counting.CloseHeldAsync(_bound, TestContext.Current.CancellationToken);
+        TimeSpan intoTheClose = TimeSpan.FromSeconds(2.5) - TimeProvider.System.GetElapsedTime(closeAsked);
+        if (intoTheClose > TimeSpan.Zero)
+        {
+            await Task.Delay(intoTheClose, TimeProvider.System, TestContext.Current.CancellationToken);
+        }
+
+        long bAsked = TimeProvider.System.GetTimestamp();
+        HostReply b = await lab.AskAsync("b", "get", "css:#desc");
+        HostReply aReply = await a.WaitAsync(_bound, TimeProvider.System, TestContext.Current.CancellationToken);
+
+        // the new context of a is the last one asked for: b's get asks none
+        long contextAsked = counting.LastAskedAt;
+        TimeSpan closeHeld = TimeProvider.System.GetElapsedTime(closeAsked, contextAsked);
+
+        // the close held the queue its deadline, below the default busy wait, and b asked while it held it
+        Assert.InRange(closeHeld, TimeSpan.FromSeconds(2.9), TimeSpan.FromSeconds(4.9));
+        Assert.True(bAsked < contextAsked, "b asked after the close gave up");
+
+        // b answered once the close gave up, not busy
+        Assert.True(b.Code is 0, b.Line);
+        Assert.DoesNotContain("busy", b.Line, StringComparison.Ordinal);
+        Assert.DoesNotContain("restarted", b.Line, StringComparison.Ordinal);
+        Assert.Equal(0, aReply.Code);
+        Assert.StartsWith(Restarted(lab, "page", Home), aReply.Line, StringComparison.Ordinal);
         Assert.Equal(0, counting.Restarts);
     }
 
