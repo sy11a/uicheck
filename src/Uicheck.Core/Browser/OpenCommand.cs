@@ -197,12 +197,4 @@ public sealed class OpenCommand : BrowserCommand
         return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal)
             || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal);
     }
-
-    // Tells whether the browser says that the site is not there.
-    private static bool IsNavigationFailure(Exception exception)
-    {
-        string message = exception.Message;
-        return message.Contains("net::ERR_", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("NS_ERROR_", StringComparison.OrdinalIgnoreCase);
-    }
 }

@@ -73,14 +73,41 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
     }
 
-    public static async Task<FixtureServer> StartAsync(CancellationToken ct = default)
+    public static async Task<FixtureServer> StartAsync(CancellationToken ct = default) =>
+        await StartAsync(0, [], ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Starts the site again on the address of a stopped one, with its login sessions: the
+    /// site that went down and came back.
+    /// </summary>
+    /// <param name="previous">The stopped site.</param>
+    /// <param name="ct">The token that stops the start.</param>
+    /// <returns>The new site.</returns>
+    public static async Task<FixtureServer> RestartAsync(FixtureServer previous, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        string[] sessions;
+        lock (previous._lock)
+        {
+            sessions = [.. previous._sessions];
+        }
+
+        return await StartAsync(previous.BaseAddress.Port, sessions, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<FixtureServer> StartAsync(int port, string[] sessions, CancellationToken ct)
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
-        _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
+        _ = builder.WebHost.UseUrls("http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture));
         _ = builder.Logging.ClearProviders();
         WebApplication app = builder.Build();
 
         FixtureServer server = new(app);
+        foreach (string token in sessions)
+        {
+            _ = server._sessions.Add(token);
+        }
+
         app.Run(async context =>
         {
             lock (server._lock)

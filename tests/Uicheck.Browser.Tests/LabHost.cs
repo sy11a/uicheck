@@ -27,11 +27,23 @@ internal sealed class LabHost : IAsyncDisposable
 
     public string StatePath => Paths.StateDirectory;
 
-    public static async Task<LabHost> StartAsync(bool login, bool withBuild = true, bool acuui = false)
+    // The browser of the host with its count of contexts (made and still open).
+    public CountingBrowser? Counting { get; private set; }
+
+    public static async Task<LabHost> StartAsync(bool login, bool withBuild = true, bool acuui = false, TimeSpan? busyWait = null)
     {
         LabHost lab = new();
-        await lab.InitAsync(login, withBuild, acuui);
+        await lab.InitAsync(login, withBuild, acuui, busyWait);
         return lab;
+    }
+
+    // Asks the host to stop and waits until it has left.
+    public async Task StopAsync()
+    {
+        HostReply reply = await AskAsync("default", "stop");
+        Assert.Equal(0, reply.Code);
+        _ = await (_outcome ?? throw new InvalidOperationException("no host"))
+            .WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System, CancellationToken.None);
     }
 
     // Asks the host one command in a session.
@@ -53,6 +65,13 @@ internal sealed class LabHost : IAsyncDisposable
         IHostBrowser browser = _browser ?? throw new InvalidOperationException("no browser yet");
         return await browser.RestartAsync(TestContext.Current.CancellationToken);
     }
+
+    // The site goes away (its address refuses connections) ...
+    public async Task SiteDownAsync() => await Fixture.DisposeAsync();
+
+    // ... and comes back on the same address with its login sessions.
+    public async Task SiteBackAsync() =>
+        Fixture = await FixtureServer.RestartAsync(Fixture, TestContext.Current.CancellationToken);
 
     public Uri Url(string path) => new(Fixture.BaseAddress, path);
 
@@ -91,7 +110,7 @@ internal sealed class LabHost : IAsyncDisposable
         return dir;
     }
 
-    private async Task InitAsync(bool login, bool withBuild, bool acuui)
+    private async Task InitAsync(bool login, bool withBuild, bool acuui, TimeSpan? busyWait)
     {
         Fixture = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
         Paths = new HostPaths(MakeStateDirectory(), "lab");
@@ -114,11 +133,24 @@ internal sealed class LabHost : IAsyncDisposable
             SiteLayer = acuui ? new AcuuiLayer() : null,
             BrowserFactory = made =>
             {
-                (IHostBrowser Browser, IReadOnlyList<IHostCommand> Commands)? pair = BrowserFactory.Create(made);
-                _browser = pair?.Browser;
-                return pair;
+                // The same pair as BrowserFactory.Create gives, with the count of the contexts in between.
+                CountingBrowser counting = new(new HostBrowser(made));
+                Counting = counting;
+                _browser = counting;
+                return (counting, BrowserRegistration.Commands(counting));
             },
         };
+        if (busyWait is { } wait)
+        {
+            options = new HostOptions
+            {
+                Profile = options.Profile,
+                SiteLayer = options.SiteLayer,
+                BrowserFactory = options.BrowserFactory,
+                BusyWait = wait,
+            };
+        }
+
         _server = new HostServer(Paths, options, Environment.ProcessId);
         _outcome = Task.Run(async () => await _server.RunAsync(_cancel.Token), CancellationToken.None);
 

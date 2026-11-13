@@ -1,0 +1,509 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Uicheck.Core.Host;
+using Xunit;
+
+namespace Uicheck.Browser.Tests;
+
+// cache clear: the browser side of the cache of one session, then a fresh context and page on the same URL
+// (decision 0002 B7). The clear replaces the context and the page of a live session, so most of these tests
+// look at what the rest of the host sees of the swap.
+public sealed partial class CacheClearTests
+{
+    private const string Open = "open";
+    private const string Bundle = "/static/app.";
+
+    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=yes transfer=0 delivery=cache$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex FromCache { get; }
+
+    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=no transfer=[1-9]\d* delivery=network$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Refetched { get; }
+
+    [GeneratedRegex(@"^busy: cache since \d\d:\d\d:\d\d$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BusyOnClear { get; }
+
+    private static string Origin(LabHost lab) => lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority);
+
+    private static string Cleared(LabHost lab) => "cache cleared origin=" + Origin(lab) + " context=new";
+
+    private static int BundleRequests(LabHost lab) => lab.Fixture.RequestedPaths.Count(path => path.StartsWith(Bundle, StringComparison.Ordinal));
+
+    // The page is loaded twice: the second load takes the immutable bundle from the cache of the browser.
+    private static async Task WarmAsync(LabHost lab, string session)
+    {
+        _ = await lab.AskAsync(session, Open, "/");
+        _ = await lab.AskAsync(session, Open, "/");
+    }
+
+    // Every file under the state directory, relative, in a stable order.
+    private static string[] Files(LabHost lab)
+    {
+        IEnumerable<string> all = Directory.EnumerateFiles(lab.StatePath, "*", SearchOption.AllDirectories);
+        return [.. all.Select(path => Path.GetRelativePath(lab.StatePath, path)).Order(StringComparer.Ordinal)];
+    }
+
+    [Fact]
+    public async Task Clear_BundleFromCacheBefore_RefetchedAfterAndFixtureSawItAgainAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        await WarmAsync(lab, "c");
+        HostReply before = await lab.AskAsync("c", "cache");
+        int requestsBefore = BundleRequests(lab);
+
+        HostReply clear = await lab.AskAsync("c", "cache", "clear");
+        HostReply after = await lab.AskAsync("c", "cache");
+        HostReply where = await lab.AskAsync("c", "get", "css:#desc");
+
+        Assert.Matches(FromCache, before.Line);
+        Assert.Equal(0, clear.Code);
+        Assert.Equal(Cleared(lab), clear.Line);
+        Assert.Equal(0, after.Code);
+        Assert.Matches(Refetched, after.Line);
+        Assert.Equal(requestsBefore + 1, BundleRequests(lab));
+        Assert.Equal(0, where.Code);
+    }
+
+    [Fact]
+    public async Task Clear_ThePageStaysOnTheSameUrlAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("u", Open, "/screen/SO301000");
+        Assert.Equal(1, lab.Fixture.RequestedPaths.Count(path => path is "/screen/SO301000"));
+
+        HostReply clear = await lab.AskAsync("u", "cache", "clear");
+        HostReply mark = await lab.AskAsync("u", "mark");
+
+        Assert.Equal(0, clear.Code);
+        // the fresh page asked the server for the page of the screen again: it is on the same URL
+        Assert.Equal(2, lab.Fixture.RequestedPaths.Count(path => path is "/screen/SO301000"));
+        Assert.Equal(0, mark.Code);
+    }
+
+    [Fact]
+    public async Task Clear_LoginSurvives_NoLoginExpiredAndTheLoggedInPageAnswersAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("l", Open, "/__login/home");
+
+        HostReply clear = await lab.AskAsync("l", "cache", "clear");
+        HostReply signedIn = await lab.AskAsync("l", "get", "css:#signed-in");
+
+        Assert.Equal(0, clear.Code);
+        Assert.Equal(0, signedIn.Code);
+        Assert.DoesNotContain("login expired", signedIn.Line, StringComparison.Ordinal);
+        Assert.Contains("signed in", signedIn.Line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Clear_CookieSetAfterTheLoginStateWasWritten_SurvivesInTheFreshContextAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("k", Open, "/");
+
+        // The cookie of the file is dead now; the page signs in again and holds a newer cookie.
+        lab.Fixture.InvalidateLoginSessions();
+        _ = await lab.AskAsync("k", Open, "/__login/auto");
+        HostReply before = await lab.AskAsync("k", "get", "css:#signed-in");
+
+        HostReply clear = await lab.AskAsync("k", "cache", "clear");
+        HostReply after = await lab.AskAsync("k", "get", "css:#signed-in");
+
+        Assert.Equal(0, before.Code);
+        Assert.Equal(0, clear.Code);
+        // the fresh page shows /__login/home: it is signed in only when the newer cookie came along
+        Assert.Equal(0, after.Code);
+        Assert.Contains("signed in", after.Line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Clear_StateFileUntouchedAndNoNewFileButJournalAndOutAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        await WarmAsync(lab, "f");
+        _ = await lab.AskAsync("f", "cache");
+        byte[] stateBefore = await File.ReadAllBytesAsync(lab.Paths.StorageStatePath, TestContext.Current.CancellationToken);
+        string[] filesBefore = Files(lab);
+        UnixFileMode modeBefore = OperatingSystem.IsWindows() ? default : File.GetUnixFileMode(lab.Paths.StorageStatePath);
+
+        HostReply clear = await lab.AskAsync("f", "cache", "clear");
+        HostReply after = await lab.AskAsync("f", "cache");
+
+        byte[] stateAfter = await File.ReadAllBytesAsync(lab.Paths.StorageStatePath, TestContext.Current.CancellationToken);
+        Assert.Equal(0, clear.Code);
+        Assert.Equal(0, after.Code);
+        Assert.Equal(stateBefore, stateAfter);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(modeBefore, File.GetUnixFileMode(lab.Paths.StorageStatePath));
+        }
+
+        string[] added = [.. Files(lab).Except(filesBefore, StringComparer.Ordinal)];
+        Assert.All(added, path => Assert.True(
+            path.StartsWith("journal" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || path.StartsWith("out" + Path.DirectorySeparatorChar, StringComparison.Ordinal),
+            path));
+        Assert.Empty(filesBefore.Except(Files(lab), StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Clear_NetErrorsMarksAndRefsRestartAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("r", Open, "/");
+        HostReply find = await lab.AskAsync("r", "find", "Description");
+        Assert.EndsWith("e1", find.Line, StringComparison.Ordinal);
+        Assert.Equal(0, (await lab.AskAsync("r", "get", "ref:e1")).Code);
+        _ = await lab.AskAsync("r", "act", "css:#btn-save");
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        HostReply netBefore = await lab.AskAsync("r", "net", "*api/save*");
+        _ = await lab.AskAsync("r", "mark");
+        HostReply mark2 = await lab.AskAsync("r", "mark");
+
+        HostReply clear = await lab.AskAsync("r", "cache", "clear");
+        HostReply netAfter = await lab.AskAsync("r", "net", "*api/save*");
+        HostReply staleRef = await lab.AskAsync("r", "get", "ref:e1");
+        HostReply mark = await lab.AskAsync("r", "mark");
+
+        Assert.StartsWith("1 match", netBefore.Line, StringComparison.Ordinal);
+        Assert.Equal("mark 2", mark2.Line);
+        Assert.Equal(0, clear.Code);
+        Assert.StartsWith("0 matches", netAfter.Line, StringComparison.Ordinal);
+        Assert.Equal("unknown ref: e1 (run find or tree)", staleRef.Line);
+        Assert.Equal(2, staleRef.Code);
+        // the clear behaves as a mark: it took number 3, the next mark is 4, never 1 again
+        Assert.Equal("mark 4", mark.Line);
+
+        JsonElement[] journal = await JournalAsync(lab, "r");
+        JsonElement clearLine = Assert.Single(journal, line => IsClear(line));
+        Assert.Equal(3, clearLine.GetProperty("mark").GetInt32());
+        IEnumerable<int> numbers = journal
+            .Where(line => IsClear(line) || line.GetProperty("cmd").GetString() is "mark")
+            .Select(line => line.GetProperty("mark").GetInt32());
+        Assert.Equal([1, 2, 3, 4], numbers);
+    }
+
+    private static bool IsClear(JsonElement line) =>
+        line.GetProperty("cmd").GetString() is "cache" && line.GetProperty("args").GetArrayLength() is 1;
+
+    private static async Task<JsonElement[]> JournalAsync(LabHost lab, string session)
+    {
+        string[] lines = await File.ReadAllLinesAsync(Path.Combine(lab.StatePath, "journal", session + ".jsonl"), TestContext.Current.CancellationToken);
+        return [.. lines.Select(line => JsonDocument.Parse(line).RootElement.Clone())];
+    }
+
+    [Fact]
+    public async Task Clear_ErrorsOfTheOldPageAreNotCountedAfterAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("e", Open, "/__errors");
+        _ = await lab.AskAsync("e", Open, "/__errors");
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        HostReply before = await lab.AskAsync("e", "errors");
+
+        HostReply clear = await lab.AskAsync("e", "cache", "clear");
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        HostReply after = await lab.AskAsync("e", "errors");
+
+        Assert.StartsWith("2 console, 2 page errors", before.Line, StringComparison.Ordinal);
+        Assert.Equal(0, clear.Code);
+        // the fresh page loads the page of errors once: its own two errors, not four
+        Assert.StartsWith("1 console, 1 page errors", after.Line, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("clear extra")]
+    [InlineData("bogus")]
+    [InlineData("clear clear")]
+    [InlineData("CLEAR")]
+    public async Task Cache_WrongArguments_UsageCode2AndThePageStaysAsync(string arguments)
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        await WarmAsync(lab, "w");
+        string[] args = ["cache", .. arguments.Split(' ')];
+
+        HostReply reply = await lab.AskAsync("w", args);
+        HostReply after = await lab.AskAsync("w", "cache");
+
+        Assert.Equal(2, reply.Code);
+        Assert.Equal("cache takes clear or nothing", reply.Line);
+        // nothing was cleared: the page is the old one and still has its bundle from the cache
+        Assert.Matches(FromCache, after.Line);
+    }
+
+    [Fact]
+    public async Task Clear_SessionThatNeverOpenedAPage_AnswersBrowserClosedClearsNothingAndTheNextOpenWorksAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+
+        // The page of the session is blank and the session has no URL: there is nothing to come back to.
+        HostReply clear = await lab.AskAsync("fresh", "cache", "clear");
+        int contextsAfterClear = lab.Counting!.OpenedContexts;
+        HostReply open = await lab.AskAsync("fresh", Open, "/");
+        HostReply mark = await lab.AskAsync("fresh", "mark");
+
+        Assert.Equal(3, clear.Code);
+        Assert.Equal("browser closed: run the command again", clear.Line);
+        Assert.Equal(0, open.Code);
+        // nothing was cleared, no mark was taken, and the clear opened no context of its own
+        Assert.Equal("mark 1", mark.Line);
+        Assert.Equal(contextsAfterClear, lab.Counting.OpenedContexts);
+    }
+
+    [Fact]
+    public async Task Cache_BogusArgumentOnSessionWithoutBrowser_OpensNoContextAndIsJournaledWithCode2Async()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+
+        HostReply reply = await lab.AskAsync("nb", "cache", "bogus");
+
+        Assert.Equal(2, reply.Code);
+        Assert.Equal("cache takes clear or nothing", reply.Line);
+        Assert.Equal(0, lab.Counting!.OpenedContexts);
+        JsonElement line = Assert.Single(await JournalAsync(lab, "nb"));
+        Assert.Equal("cache", line.GetProperty("cmd").GetString());
+        Assert.Equal(2, line.GetProperty("code").GetInt32());
+    }
+
+    [Fact]
+    public async Task Clear_JournalHoldsCacheWithArgsClearAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("j", Open, "/");
+
+        HostReply clear = await lab.AskAsync("j", "cache", "clear");
+        _ = await lab.AskAsync("j", "cache", "bogus");
+
+        string[] lines = await File.ReadAllLinesAsync(Path.Combine(lab.StatePath, "journal", "j.jsonl"), TestContext.Current.CancellationToken);
+        Assert.Equal(3, lines.Length);
+        using JsonDocument step = JsonDocument.Parse(lines[1]);
+        Assert.Equal("cache", step.RootElement.GetProperty("cmd").GetString());
+        Assert.Equal(["clear"], step.RootElement.GetProperty("args").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.Equal(0, step.RootElement.GetProperty("code").GetInt32());
+        Assert.Equal(clear.Line, step.RootElement.GetProperty("answer").GetString());
+        using JsonDocument bogus = JsonDocument.Parse(lines[2]);
+        Assert.Equal(2, bogus.RootElement.GetProperty("code").GetInt32());
+    }
+
+    [Fact]
+    public async Task Clear_OffSitePage_AnswerNamesTheProfileOriginAndThePageComesBackAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+
+        // localhost is another origin than 127.0.0.1 for the browser; the fixture listens on 127.0.0.1 only.
+        string offSite = "http://localhost:" + lab.Fixture.BaseAddress.Port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/";
+        HostReply open = await lab.AskAsync("o", Open, offSite);
+        HostReply clear = await lab.AskAsync("o", "cache", "clear");
+        HostReply next = await lab.AskAsync("o", "mark");
+
+        Assert.Equal(0, open.Code);
+        Assert.Equal(Cleared(lab), clear.Line);
+        Assert.DoesNotContain("localhost", clear.Line, StringComparison.Ordinal);
+        // the clear took the mark 1
+        Assert.Equal("mark 2", next.Line);
+    }
+
+    [Fact]
+    public async Task Clear_SecondSessionOfTheHost_PageNetLoginAndCacheUntouchedAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        await WarmAsync(lab, "a");
+        await WarmAsync(lab, "b");
+        _ = await lab.AskAsync("b", "act", "css:#btn-save");
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        HostReply netBefore = await lab.AskAsync("b", "net", "*api/save*");
+        HostReply bBefore = await lab.AskAsync("b", "cache");
+        int requestsBefore = BundleRequests(lab);
+
+        HostReply clear = await lab.AskAsync("a", "cache", "clear");
+
+        HostReply netAfter = await lab.AskAsync("b", "net", "*api/save*");
+        HostReply bAfter = await lab.AskAsync("b", "cache");
+        _ = await lab.AskAsync("b", Open, "/");
+        HostReply bReloaded = await lab.AskAsync("b", "cache");
+        _ = await lab.AskAsync("b", Open, "/__login/home");
+        HostReply login = await lab.AskAsync("b", "get", "css:#signed-in");
+
+        Assert.Equal(0, clear.Code);
+        Assert.Equal(netBefore.Line, netAfter.Line);
+        Assert.Equal(bBefore.Line, bAfter.Line);
+        // b loads its page again after the clear of a: its bundle still comes from its cache, the fixture did not
+        // see the bundle again from b (the one request is the refetch of a)
+        Assert.Matches(FromCache, bReloaded.Line);
+        Assert.Equal(requestsBefore + 1, BundleRequests(lab));
+        Assert.Equal(0, login.Code);
+        Assert.Contains("signed in", login.Line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Clear_CommandsQueuedBehindIt_RunOnTheNewPageAndAnswerNormallyAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        await WarmAsync(lab, "q");
+
+        Task<HostReply> clear = Task.Run(async () => await lab.AskAsync("q", "cache", "clear"), TestContext.Current.CancellationToken);
+        await Task.Delay(30, TestContext.Current.CancellationToken);
+        HostReply[] queued = await Task.WhenAll(
+            lab.AskAsync("q", "get", "css:#desc"),
+            lab.AskAsync("q", "get", "css:#desc"),
+            lab.AskAsync("q", "cache"),
+            lab.AskAsync("q", "mark"));
+        HostReply cleared = await clear;
+        HostReply last = await lab.AskAsync("q", "cache");
+
+        Assert.Equal(0, cleared.Code);
+        Assert.Equal(Cleared(lab), cleared.Line);
+        Assert.All(queued, reply => Assert.DoesNotContain("browser closed", reply.Line, StringComparison.Ordinal));
+        Assert.All(queued, reply => Assert.True(reply.Code is 0, reply.Line));
+        // whichever of the queued commands ran after the clear ran on the new page; the last one certainly did
+        Assert.Matches(Refetched, last.Line);
+        Assert.Equal(2, lab.Counting!.OpenedContexts);
+    }
+
+    [Fact]
+    public async Task Clear_WithNoWait_ACommandBehindItAnswersBusyCode4Async()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, busyWait: TimeSpan.Zero);
+        await WarmAsync(lab, "n");
+
+        Task<HostReply> clear = Task.Run(async () => await lab.AskAsync("n", "cache", "clear"), TestContext.Current.CancellationToken);
+        List<HostReply> busy = [];
+        while (!clear.IsCompleted)
+        {
+            HostReply reply = await lab.AskAsync("n", "ping");
+            if (reply.Code is 4)
+            {
+                busy.Add(reply);
+            }
+        }
+
+        HostReply cleared = await clear;
+        HostReply after = await lab.AskAsync("n", "cache");
+
+        Assert.Equal(0, cleared.Code);
+        Assert.NotEmpty(busy);
+        Assert.All(busy, reply => Assert.Matches(BusyOnClear, reply.Line));
+        Assert.Matches(Refetched, after.Line);
+    }
+
+    [Fact]
+    public async Task Clear_TwoInARow_BothSucceedAndEachOpensOneContextAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("t", Open, "/");
+        Assert.Equal(1, lab.Counting!.OpenedContexts);
+
+        HostReply first = await lab.AskAsync("t", "cache", "clear");
+        HostReply second = await lab.AskAsync("t", "cache", "clear");
+        HostReply after = await lab.AskAsync("t", "cache");
+
+        Assert.Equal(Cleared(lab), first.Line);
+        Assert.Equal(Cleared(lab), second.Line);
+        Assert.Matches(Refetched, after.Line);
+        Assert.Equal(3, lab.Counting.OpenedContexts);
+    }
+
+    [Fact]
+    public async Task Clear_ThenStop_HostLeavesCleanlyAfterTheSwapAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("s", Open, "/");
+        _ = await lab.AskAsync("s", "cache", "clear");
+
+        // The host stops and its browser goes with the contexts; a context left behind would hold the stop
+        // (the wait of StopAsync is 30 s). The count of live contexts cannot be asked in this tier.
+        await lab.StopAsync();
+
+        Assert.Equal(2, lab.Counting!.OpenedContexts);
+    }
+
+    [Theory]
+    [InlineData("group-readable")]
+    [InlineData("unreadable")]
+    [InlineData("missing")]
+    public async Task Clear_LoginStateRefused_TheOldPageStillAnswersAndNoContextIsLeakedAsync(string damage)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // modes of files are a Unix matter
+            return;
+        }
+
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        await WarmAsync(lab, "d");
+        string path = lab.Paths.StorageStatePath;
+        byte[] original = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+        if (damage is "group-readable")
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+        }
+        else if (damage is "unreadable")
+        {
+            File.SetUnixFileMode(path, UnixFileMode.None);
+        }
+        else
+        {
+            File.Delete(path);
+        }
+
+        int requestsBefore = BundleRequests(lab);
+        HostReply clear = await lab.AskAsync("d", "cache", "clear");
+        HostReply old = await lab.AskAsync("d", "cache");
+        HostReply get = await lab.AskAsync("d", "get", "css:#desc");
+
+        // the refusal clears nothing: the bundle of the old page still comes from the cache, no request
+        Assert.Equal(requestsBefore, BundleRequests(lab));
+
+        // the refusal is the refusal the open of a page gives for such a file; the old page answers
+        Assert.NotEqual(0, clear.Code);
+        Assert.DoesNotContain("cache cleared", clear.Line, StringComparison.Ordinal);
+        Assert.Matches(FromCache, old.Line);
+        Assert.Equal(0, get.Code);
+        Assert.Equal(1, lab.Counting!.OpenedContexts);
+        if (damage is "missing")
+        {
+            return;
+        }
+
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Assert.Equal(original, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Clear_PageDoesNotComeBack_SessionKeepsTheFreshContextAndARetryGoesToTheUrlAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        _ = await lab.AskAsync("h", Open, "/__login/home");
+        _ = await lab.AskAsync("other", Open, "/");
+
+        // The site goes away: the clear itself works, the fresh page cannot load the old URL.
+        await lab.SiteDownAsync();
+        HostReply clear = await lab.AskAsync("h", "cache", "clear");
+        HostReply next = await lab.AskAsync("h", "mark");
+        HostReply other = await lab.AskAsync("other", "mark");
+        int contextsWhileDown = lab.Counting!.OpenedContexts;
+
+        // The site comes back on its address: a retried clear goes to the URL of the page.
+        await lab.SiteBackAsync();
+        HostReply retry = await lab.AskAsync("h", "cache", "clear");
+        HostReply signedIn = await lab.AskAsync("h", "get", "css:#signed-in");
+
+        // the answer of a failed open for an unreachable site, or the timeout of the clear; never "browser closed"
+        Assert.True(
+            (clear.Code is 3 && clear.Line.StartsWith("site unavailable: ", StringComparison.Ordinal))
+            || (clear.Code is 4 && clear.Line is "timeout: cache"),
+            clear.Code.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + clear.Line);
+        // the next command runs in the same context: no restart line, the mark after the clear is 2
+        Assert.Equal(0, next.Code);
+        Assert.Equal("mark 2", next.Line);
+        Assert.Equal("mark 1", other.Line);
+        // h, other, and the fresh context of h, which the session kept: no fourth context from the next command
+        Assert.Equal(3, contextsWhileDown);
+        Assert.Equal(0, retry.Code);
+        Assert.Equal(Cleared(lab), retry.Line);
+        Assert.Equal(4, lab.Counting.OpenedContexts);
+        // the fresh page is on the URL of the old one, and the login came along twice
+        Assert.Equal(1, lab.Fixture.RequestedPaths.Count(path => path is "/__login/home"));
+        Assert.Equal(0, signedIn.Code);
+        Assert.Contains("signed in", signedIn.Line, StringComparison.Ordinal);
+    }
+}

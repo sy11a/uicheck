@@ -14,18 +14,26 @@ namespace Uicheck.Core.Browser;
 /// </summary>
 public sealed class CacheCommand : BrowserCommand
 {
+    private readonly IHostBrowser _host;
+
     /// <summary>
     /// Starts the cache command.
     /// </summary>
     /// <param name="host">The browser of the host.</param>
     [CLSCompliant(false)]
     public CacheCommand(IHostBrowser host)
-        : base(host)
-    {
-    }
+        : base(host) => _host = host;
 
     /// <inheritdoc/>
     public override string Name => "cache";
+
+    /// <inheritdoc/>
+    protected override Answer? Refuse(ReadOnlySpan<string> args)
+    {
+        return args is [] or [CacheClear.Argument]
+            ? null
+            : new Answer("cache takes clear or nothing", ExitCode.Usage);
+    }
 
     /// <inheritdoc/>
     protected override async Task<Answer> RunInPageAsync(
@@ -34,6 +42,16 @@ public sealed class CacheCommand : BrowserCommand
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (args.Length is not 0)
+        {
+            // The clear of the browser comes before the layer: the layer never acts on
+            // the server (decision 0002 B7). The base refused a site without a profile
+            // and every argument but the clear.
+            SiteProfile profile = session.Context.Options.Profile!;
+            return await CacheClear.RunAsync(session, _host, profile, cancellationToken).ConfigureAwait(false);
+        }
 
         return await RunOnPageAsync(
             session.Browser?.Page,

@@ -215,7 +215,7 @@ internal static partial class Program
             ("tree", "Shows the tree of a region of the page.", true, true),
             ("net", "Shows the requests of the page since the mark.", true, false),
             ("errors", "Shows the errors of the page since the mark.", false, false),
-            ("cache", "Tells whether the build of the page is stale.", false, false),
+            ("cache", "Tells whether the build of the page is stale; clear clears the cache of the browser.", true, false),
             ("shot", "Takes the picture of an element of the page.", true, false),
             ("map", "Maps the views and fields of a screen of the site.", true, false),
         ];

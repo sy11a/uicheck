@@ -56,6 +56,12 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
                 ExitCode.Usage);
         }
 
+        if (Refuse(args) is { } usage)
+        {
+            // The arguments are wrong: no browser comes up, and no page is touched.
+            return usage;
+        }
+
         try
         {
             return await RunCoreAsync(session, profile, args, cancellationToken).ConfigureAwait(false);
@@ -131,6 +137,14 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         ReadOnlySpan<string> args,
         CancellationToken cancellationToken) =>
         RunAsync(session, args.ToArray(), cancellationToken);
+
+    /// <summary>
+    /// Refuses the arguments of the command before the browser comes up: the usage line
+    /// of a command whose arguments are wrong whatever the page shows.
+    /// </summary>
+    /// <param name="args">The arguments of the command.</param>
+    /// <returns>Null when the command runs; the answer of the caller otherwise.</returns>
+    protected virtual Answer? Refuse(ReadOnlySpan<string> args) => null;
 
     /// <summary>
     /// Runs the command in the page of the session.
@@ -302,8 +316,12 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         return new Answer("command failed: " + Name, ExitCode.Unavailable);
     }
 
-    // Tells whether the browser says that it is closed.
-    private static bool IsClosed(Exception exception)
+    /// <summary>
+    /// Tells whether the browser says that it is closed.
+    /// </summary>
+    /// <param name="exception">The failure of the browser.</param>
+    /// <returns>True when the page or the context is closed or crashed.</returns>
+    internal static bool IsClosed(Exception exception)
     {
         string message = exception.Message;
         return message.Contains("closed", StringComparison.OrdinalIgnoreCase)
@@ -311,8 +329,12 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             || message.Contains("Target closed", StringComparison.OrdinalIgnoreCase);
     }
 
-    // Tells whether the browser says that the site is not there.
-    private static bool IsNavigationFailure(Exception exception)
+    /// <summary>
+    /// Tells whether the browser says that the site is not there.
+    /// </summary>
+    /// <param name="exception">The failure of the browser.</param>
+    /// <returns>True when the navigation failed.</returns>
+    internal static bool IsNavigationFailure(Exception exception)
     {
         string message = exception.Message;
         return message.Contains("net::ERR_", StringComparison.OrdinalIgnoreCase)

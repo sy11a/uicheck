@@ -15,6 +15,10 @@ public sealed class SessionBrowser : ISessionBrowser
     private readonly NetRecorder _net = new();
     private readonly List<ErrorEntry> _errors = [];
 
+    // Not zero once the browser left its session: the events of its page and of its
+    // context that still come do nothing.
+    private int _detached;
+
     /// <summary>
     /// Starts the browser of a session. The context and the page come later.
     /// </summary>
@@ -92,22 +96,34 @@ public sealed class SessionBrowser : ISessionBrowser
     public async Task<Answer?> OpenAsync(
         SiteProfile profile,
         HostPaths paths,
+        CancellationToken cancellationToken) =>
+        await OpenAsync(profile, paths, carried: null, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Makes the context and the page of the session, as <see cref="OpenAsync(SiteProfile, HostPaths, CancellationToken)"/>
+    /// does: the file of the state of the login goes through the same checks, and a state
+    /// that is carried over from the context this one replaces takes its place when the
+    /// checks pass. Nothing is written. The token stops the wait; a context that comes
+    /// after it is closed, and a context whose page does not come is closed.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="paths">The paths of the state of the site.</param>
+    /// <param name="carried">The context this one replaces, whose state of the login is carried over; null to use the file.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>Null when the page is there; the answer of the caller otherwise.</returns>
+    internal async Task<Answer?> OpenAsync(
+        SiteProfile profile,
+        HostPaths paths,
+        IBrowserContext? carried,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(paths);
 
         StorageStateUse use = StorageState.TryOpenForUse(paths);
-        if (use.Status is StorageStateStatus.Refused)
+        if (Refusal(use, profile) is { } refusal)
         {
-            // The file of the state of the login belongs to another user: it is not used.
-            return new Answer(use.Message ?? "storage state is not owner-only", ExitCode.Unavailable);
-        }
-
-        if (use.Status is not StorageStateStatus.Ready || use.Json is null)
-        {
-            // There is no login to use: the operator must sign in to the site.
-            return LoginProbe.Expired(profile);
+            return refusal;
         }
 
         if (!await Host.EnsureAsync(cancellationToken).ConfigureAwait(false))
@@ -115,12 +131,18 @@ public sealed class SessionBrowser : ISessionBrowser
             return new Answer("browser not started", ExitCode.Unavailable);
         }
 
+        // The state of the context this one replaces is read as the last step before the
+        // open: nothing but the open comes after it. A cookie the old page rotates after
+        // the read is lost.
+        string state = carried is null
+            ? use.Json!
+            : await carried.StorageStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        IBrowserContext? context = null;
         try
         {
-            IBrowserContext context = await Host
-                .NewContextAsync(new BrowserNewContextOptions { StorageState = use.Json })
-                .ConfigureAwait(false);
-            IPage page = await context.NewPageAsync().ConfigureAwait(false);
+            context = await NewContextAsync(state, cancellationToken).ConfigureAwait(false);
+            IPage page = await context.NewPageAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             Context = context;
             Page = page;
             Dead = false;
@@ -129,9 +151,138 @@ public sealed class SessionBrowser : ISessionBrowser
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
+            await CloseQuietlyAsync(context).ConfigureAwait(false);
             return new Answer("browser not started", ExitCode.Unavailable);
         }
+        catch (OperationCanceledException)
+        {
+            // The context never reaches the session: it goes away with its page.
+            _ = CloseQuietlyAsync(context);
+            throw;
+        }
     }
+
+    /// <summary>
+    /// The answer of a file of the state of the login that may not be used: a file of
+    /// another user, or no login at all.
+    /// </summary>
+    /// <param name="use">The answer of the reader of the file.</param>
+    /// <param name="profile">The profile of the site.</param>
+    /// <returns>Null when the file is ready; the answer of the caller otherwise.</returns>
+    internal static Answer? Refusal(StorageStateUse use, SiteProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(use);
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (use.Status is StorageStateStatus.Refused)
+        {
+            // The file of the state of the login belongs to another user: it is not used.
+            return new Answer(use.Message ?? "storage state is not owner-only", ExitCode.Unavailable);
+        }
+
+        // There is no login to use: the operator must sign in to the site.
+        return use.Status is not StorageStateStatus.Ready || use.Json is null
+            ? LoginProbe.Expired(profile)
+            : null;
+    }
+
+    /// <summary>
+    /// Takes the browser out of its session and closes its context: the events of the old
+    /// page do nothing from now on, the waiters of the net table wake up, and the close is
+    /// awaited until the token stops the wait (the close goes on then).
+    /// </summary>
+    /// <param name="cancellationToken">The token that stops the wait.</param>
+    /// <returns>The task of the close.</returns>
+    internal async Task CloseAsync(CancellationToken cancellationToken)
+    {
+        IBrowserContext? context = Detach();
+        Reset();
+        if (context is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await context.CloseAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException or OperationCanceledException)
+        {
+            // The context is gone already, or the close goes on without a waiter.
+        }
+    }
+
+    // The context of a session that the token may stop waiting for: a context that comes
+    // after the token stopped the wait is closed when it comes.
+    private async Task<IBrowserContext> NewContextAsync(string state, CancellationToken cancellationToken)
+    {
+        // Either this method takes the context, or the making sees that nobody waits any
+        // more and closes it itself.
+        HandOver handOver = new();
+        Task<IBrowserContext> made = MakeAsync();
+        try
+        {
+            return await made.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            if (handOver.Abandon())
+            {
+                // The context came as the wait stopped: it is closed here.
+                await CloseQuietlyAsync(await made.ConfigureAwait(false)).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+
+        // Makes the context: a context that comes after nobody waits any more closes.
+        async Task<IBrowserContext> MakeAsync()
+        {
+            IBrowserContext context = await Host
+                .NewContextAsync(new BrowserNewContextOptions { StorageState = state })
+                .ConfigureAwait(false);
+            if (!handOver.Claim())
+            {
+                await CloseQuietlyAsync(context).ConfigureAwait(false);
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            return context;
+        }
+    }
+
+    // Closes a context that never reached the session.
+    private static async Task CloseQuietlyAsync(IBrowserContext? context)
+    {
+        if (context is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await context.CloseAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            // The context is gone already.
+        }
+    }
+
+    // Takes the browser out of its session: the handlers of its page do nothing from now
+    // on, and the context is handed to the caller to close.
+    private IBrowserContext? Detach()
+    {
+        _ = Interlocked.Exchange(ref _detached, 1);
+        IBrowserContext? context = Context;
+        Context = null;
+        Page = null;
+        Dead = true;
+        return context;
+    }
+
+    // Tells whether the browser left its session.
+    private bool IsDetached => Volatile.Read(ref _detached) is not 0;
 
     /// <inheritdoc/>
     public async Task<bool> ReopenAsync(
@@ -170,10 +321,7 @@ public sealed class SessionBrowser : ISessionBrowser
     /// <inheritdoc/>
     public void Dispose()
     {
-        IBrowserContext? context = Context;
-        Context = null;
-        Page = null;
-        Dead = true;
+        IBrowserContext? context = Detach();
 
         if (context is null)
         {
@@ -191,15 +339,28 @@ public sealed class SessionBrowser : ISessionBrowser
     }
 
     // The page listens to the site: the errors of the console, the errors of the page,
-    // the requests with their responses and the navigations of the main frame.
+    // the requests with their responses and the navigations of the main frame. Once the
+    // browser left its session, the events do nothing: the net table of a detached
+    // browser is read by nobody, and its other handlers check the detach.
     private void Listen(IPage page)
     {
         page.Console += (_, message) => AddConsole(message);
         page.PageError += (_, error) => AddError(new ErrorEntry("page", error));
         _net.Listen(page);
         page.FrameNavigated += (_, frame) => Navigate(frame, page);
-        page.Close += (_, _) => MarkDead();
-        page.Crash += (_, _) => MarkDead();
+        page.Close += (_, _) => PageGone();
+        page.Crash += (_, _) => PageGone();
+    }
+
+    // The page of the session is gone: a page that left its session says nothing.
+    private void PageGone()
+    {
+        if (IsDetached)
+        {
+            return;
+        }
+
+        MarkDead();
     }
 
     // Notes the error of the console: only the errors are kept.
@@ -213,10 +374,16 @@ public sealed class SessionBrowser : ISessionBrowser
         AddError(new ErrorEntry("console", message.Text));
     }
 
-    // Notes the URL of the main frame: the page is where it says it is.
+    // Notes the URL of the main frame: the page is where it says it is. Only the browser
+    // the session holds now writes it: an event of an old page never overwrites the URL
+    // of the page that replaced it. An error page of the browser is no URL of the site.
     private void Navigate(IFrame frame, IPage page)
     {
-        if (frame != page.MainFrame || !Uri.TryCreate(frame.Url, UriKind.Absolute, out Uri? url))
+        if (IsDetached
+            || !ReferenceEquals(Session.Browser, this)
+            || frame != page.MainFrame
+            || !Uri.TryCreate(frame.Url, UriKind.Absolute, out Uri? url)
+            || url.Scheme.StartsWith("chrome-error", StringComparison.Ordinal))
         {
             return;
         }
@@ -227,6 +394,11 @@ public sealed class SessionBrowser : ISessionBrowser
     // Notes an error of the console or of the page in the list of the session.
     private void AddError(ErrorEntry entry)
     {
+        if (IsDetached)
+        {
+            return;
+        }
+
         lock (_gate)
         {
             _errors.Add(entry);
