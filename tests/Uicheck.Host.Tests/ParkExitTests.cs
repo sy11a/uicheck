@@ -15,11 +15,11 @@ namespace Uicheck.Host.Tests;
 // Uicheck.Testing package packed by the build and pack commands of scripts/release.sh, a parkDir made from the
 // shipped template outside this repository, and a child `dotnet test` in it. The children run inside the slot
 // of the outer `dotnet test`; none takes a slot of its own. It starts processes, so it is large (R-025).
+[Collection(ParkedPackage.Collection)]
 public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper output) : IClassFixture<LoggedInAcuuiLab>
 {
-    // The version of the test build: x.y.z for the assemblies, x.y.z-dirty for the package (release.sh).
-    private const string Version = "0.0.0";
-    private const string PackageVersion = Version + "-dirty";
+    private const string Version = ParkedPackage.Version;
+    private const string PackageVersion = ParkedPackage.PackageVersion;
 
     // A recognisable cookie value planted in the state of the login: no output of a child may hold it.
     private const string PlantedCookie = "PLANTED-COOKIE-4e7a91c2d8";
@@ -28,8 +28,6 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
 
     // The text of the hostile journal: quotes, a backslash, a line end, the end of a comment and a bidi mark.
     private static readonly string _hostile = "Q\"uote \\ back\nnext */ end " + (char)0x202E + " bidi";
-
-    private static readonly TimeSpan _childLimit = TimeSpan.FromMinutes(5);
 
     private readonly LabHost _lab = fixture.Lab;
 
@@ -105,14 +103,16 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     private async Task<(Dictionary<string, string?> Environment, string[] Secrets)> PrepareAsync(string scratch, string parkDir)
     {
         string feed = Directory.CreateDirectory(Path.Combine(scratch, "feed")).FullName;
-        await PackAsync(feed);
+        await ParkedPackage.PackAsync(_repository, feed, output);
 
         // The five files the release ships (scripts/parked-template.sh), then the test's own nuget.config over the
         // shipped one.
         await ParkedTemplate.WriteAsync(_repository, PackageVersion, parkDir);
-        await File.WriteAllTextAsync(Path.Combine(parkDir, "nuget.config"), OfflineConfig(feed), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(parkDir, "nuget.config"), ParkedPackage.OfflineConfig(feed), TestContext.Current.CancellationToken);
         string config = Directory.CreateDirectory(Path.Combine(scratch, "config")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(config, "sites.json"), SitesJson(), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(config, "sites.json"), ParkedPackage.SitesJson(_lab.Fixture.BaseAddress), TestContext.Current.CancellationToken);
         string[] secrets = await PlantCookieAsync();
         return (ChildEnvironment(config, Path.Combine(scratch, "nuget-packages")), secrets);
     }
@@ -204,79 +204,6 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
         Assert.Contains(" category=SO301000 repo=none", answer.Line, StringComparison.Ordinal);
     }
 
-    // The build and the pack of scripts/release.sh (step 2 of the script) with its properties. The locked
-    // restore before them is the restore of the outer build.
-    private async Task PackAsync(string feed)
-    {
-        Dictionary<string, string?> environment = new(StringComparer.Ordinal)
-        {
-            ["MSBUILDDISABLENODEREUSE"] = "1",
-            ["DOTNET_NOLOGO"] = "1",
-            ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
-        };
-        string[] properties =
-        [
-            "-c", "Release", "-p:Version=" + Version, "-p:ContinuousIntegrationBuild=true", "-p:SatelliteResourceLanguages=en",
-        ];
-        const string Project = "src/Uicheck.Testing/Uicheck.Testing.csproj";
-
-        ChildRun.Result build = await DotnetAsync(
-            _repository, environment, ["build", Project, "--no-restore", "--no-incremental", .. properties]);
-        Assert.True(build.Code is 0, build.Output);
-
-        ChildRun.Result pack = await DotnetAsync(
-            _repository,
-            environment,
-            ["pack", Project, "--no-restore", "--no-build", .. properties, "-p:PackageVersion=" + PackageVersion, "-o", feed]);
-        Assert.True(pack.Code is 0, pack.Output);
-        Assert.True(File.Exists(Path.Combine(feed, "Uicheck.Testing." + PackageVersion + ".nupkg")), pack.Output);
-    }
-
-    // The nuget.config of this test, NOT the shipped one (on purpose): the shipped config takes every package
-    // but Uicheck.Testing from nuget.org, which needs the network. Here the sources are cleared, then two local
-    // folders: the feed of the package just packed, and the global packages folder of this machine (its layout
-    // is a folder feed) for the rest. The mapping keeps the rule of the shipped config: Uicheck.Testing from the
-    // feed alone.
-    private static string OfflineConfig(string feed)
-    {
-        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-            + "<configuration>\n"
-            + "  <packageSources>\n"
-            + "    <clear />\n"
-            + "    <add key=\"uicheck\" value=\"" + feed + "\" />\n"
-            + "    <add key=\"machine\" value=\"" + GlobalPackagesFolder() + "\" />\n"
-            + "  </packageSources>\n"
-            + "  <packageSourceMapping>\n"
-            + "    <clear />\n"
-            + "    <packageSource key=\"uicheck\">\n"
-            + "      <package pattern=\"Uicheck.Testing\" />\n"
-            + "    </packageSource>\n"
-            + "    <packageSource key=\"machine\">\n"
-            + "      <package pattern=\"*\" />\n"
-            + "    </packageSource>\n"
-            + "  </packageSourceMapping>\n"
-            + "</configuration>\n";
-    }
-
-    // The global packages folder the build of this repository restored into.
-    private static string GlobalPackagesFolder()
-    {
-        string folder = Environment.GetEnvironmentVariable("NUGET_PACKAGES") is { Length: > 0 } configured
-            ? configured
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
-        Assert.True(Directory.Exists(folder), "no global packages folder: " + folder);
-        return folder;
-    }
-
-    // The profile of the lab of LoggedInAcuuiLab: the layer, no build settings.
-    private string SitesJson()
-    {
-        string origin = _lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority);
-        return "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + origin + "\", \"layer\": \"acuui\","
-            + " \"loginUrl\": \"/__login/auto\","
-            + " \"loginProbe\": { \"url\": \"/__login/home\", \"selector\": \"#signed-in\" } } } }";
-    }
-
     // Adds a cookie with a recognisable value to the state of the login; the values of every cookie of the
     // state are the texts no output may hold.
     [SupportedOSPlatform("linux")]
@@ -303,9 +230,7 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
 
     private Dictionary<string, string?> ChildEnvironment(string config, string packages)
     {
-        string browsers = Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH") is { Length: > 0 } set
-            ? set
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "ms-playwright");
+        string browsers = ParkedPackage.BrowsersPath();
         return new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["UICHECK_CONFIG_DIR"] = config,
@@ -339,17 +264,8 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     private async Task<ChildRun.Result> DotnetAsync(
         string directory,
         Dictionary<string, string?> environment,
-        params string[] arguments)
-    {
-        string dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host && File.Exists(host)
-            ? host
-            : "dotnet";
-        ChildRun.Result result = await ChildRun.RunAsync(dotnet, arguments, directory, environment, _childLimit);
-        output.WriteLine(string.Create(
-            CultureInfo.InvariantCulture,
-            $"child dotnet {string.Join(' ', arguments)}: exit {result.Code} in {result.Elapsed.TotalSeconds:F1} s"));
-        return result;
-    }
+        params string[] arguments) =>
+        await ParkedPackage.DotnetAsync(directory, environment, output, arguments);
 
     // The 1-based number of the line of the parked test that ends with the comment of a step.
     private static string LineOf(string[] lines, string comment)

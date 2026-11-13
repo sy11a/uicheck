@@ -12,7 +12,7 @@ namespace Uicheck.Core.Tests.Run;
 // the logger is available to the small tier: the exit test of M3 produces one.
 public sealed class TrxReaderTests
 {
-    private const string Ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+    private const string Ns = TrxText.Ns;
 
     // The milliseconds a read of a file that is no regular file may take.
     private const int AtOnce = 5000;
@@ -22,64 +22,26 @@ public sealed class TrxReaderTests
     private const string Lri = "\x2066";
     private const string Rlm = "\x200F";
 
-    // A whole document around the results.
-    private static string Trx(params string[] results)
-    {
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-        + "<TestRun id=\"6f1c\" name=\"run\" runUser=\"u\" xmlns=\"" + Ns + "\">\n"
-        + "  <Times creation=\"2026-11-13T10:00:00.0000000+01:00\" />\n"
-        + "  <TestSettings name=\"default\" id=\"1\" />\n"
-        + "  <Results>\n"
-        + string.Join('\n', results) + "\n"
-        + "  </Results>\n"
-        + "  <TestDefinitions />\n"
-        + "  <ResultSummary outcome=\"Completed\"><Counters total=\"1\" /></ResultSummary>\n"
-        + "</TestRun>\n";
-    }
+    // A whole document of the tests: their results, then their definitions.
+    private static string Trx(params TrxTest[] tests) => TrxText.Document(tests);
 
-    // One result; the message goes to Output/ErrorInfo/Message, escaped for XML.
-    private static string Result(
-        string? testName,
+    // One test of the parked class (its definition Parked.<C>, <C>Async); a null class gives the result alone, with
+    // no definition. The message goes to Output/ErrorInfo/Message, escaped for XML; the inner XML goes last.
+    private static TrxTest Result(
+        string? className,
         string? outcome,
-        string? duration = "00:00:01.5000000",
+        string? duration = TrxText.Duration,
         string? message = null,
         string inner = "")
     {
-        StringBuilder result = new("    <UnitTestResult executionId=\"e\" testId=\"t\"");
-        if (testName is not null)
-        {
-            _ = result.Append(" testName=\"").Append(Escape(testName)).Append('"');
-        }
-
-        _ = result.Append(" computerName=\"host\"");
-        if (duration is not null)
-        {
-            _ = result.Append(" duration=\"").Append(duration).Append('"');
-        }
-
-        if (outcome is not null)
-        {
-            _ = result.Append(" outcome=\"").Append(outcome).Append('"');
-        }
-
-        _ = result.Append(" testListId=\"l\">");
-        if (message is not null)
-        {
-            _ = result.Append("<Output><StdOut>standard output</StdOut><ErrorInfo><Message>")
-                .Append(Escape(message))
-                .Append("</Message><StackTrace>   at Parked.Secret.Frame() in /home/x/parked/A.cs:line 3</StackTrace></ErrorInfo></Output>");
-        }
-
-        return result.Append(inner).Append("</UnitTestResult>").ToString();
+        string id = TrxText.NewId();
+        return new TrxTest(
+            TrxText.Result(id, outcome, duration, message, inner),
+            className is null ? string.Empty : TrxText.Definition(id, "Parked." + className, className + "Async"));
     }
 
-    private static string Escape(string text)
-    {
-        return text.Replace("&", "&amp;", StringComparison.Ordinal)
-            .Replace("<", "&lt;", StringComparison.Ordinal)
-            .Replace(">", "&gt;", StringComparison.Ordinal)
-            .Replace("\"", "&quot;", StringComparison.Ordinal);
-    }
+    // A TestDefinitions block of the definitions.
+    private static string Definitions(params string[] definitions) => "<TestDefinitions>" + string.Concat(definitions) + "</TestDefinitions>";
 
     private static TrxReport Read(string document)
     {
@@ -106,10 +68,10 @@ public sealed class TrxReaderTests
     public void Read_FourOutcomes_AreReadInTheirOrder()
     {
         TrxReport report = Read(Trx(
-            Result("Parked.A.AAsync", "Passed", "00:00:12.4000000"),
-            Result("Parked.B.BAsync", "Failed", "00:00:03.2500000", "Expected p\"Saved\" but was p\"Error\""),
-            Result("Parked.C.CAsync", "Skipped", "00:00:00"),
-            Result("Parked.D.DAsync", "NotExecuted", "00:00:00")));
+            Result("A", "Passed", "00:00:12.4000000"),
+            Result("B", "Failed", "00:00:03.2500000", "Expected p\"Saved\" but was p\"Error\""),
+            Result("C", "Skipped", "00:00:00"),
+            Result("D", "NotExecuted", "00:00:00")));
 
         Assert.True(report.HasResults);
         TrxResult[] expected =
@@ -137,7 +99,7 @@ public sealed class TrxReaderTests
     [InlineData("", TrxOutcome.Skipped)]
     [InlineData(null, TrxOutcome.Skipped)]
     public void Read_Outcome_IsMapped(string? outcome, TrxOutcome expected) =>
-        Assert.Equal(expected, One(Trx(Result("A.AAsync", outcome))).Outcome);
+        Assert.Equal(expected, One(Trx(Result("A", outcome))).Outcome);
 
     // A test that errored, timed out or was aborted did not pass: it is a failure of the run, exit 1.
     [Theory]
@@ -147,7 +109,7 @@ public sealed class TrxReaderTests
     public void Read_AnOutcomeThatDidNotPass_FailsTheRun(string outcome)
     {
         using TempDirectory temp = new();
-        TrxReport report = Read(Trx(Result("Parked.A.AAsync", "Passed", "00:00:01"), Result("Parked.B.BAsync", outcome, "00:00:02", "boom")));
+        TrxReport report = Read(Trx(Result("A", "Passed", "00:00:01"), Result("B", outcome, "00:00:02", "boom")));
 
         Answer answer = RunAnswer.Result(new AnswerWriter(temp.Path), [new RunCategory("SO1", report.Results)], RunFreshness.Yes, TimeSpan.FromSeconds(3), traceDirectory: null);
 
@@ -164,39 +126,134 @@ public sealed class TrxReaderTests
     public void Read_AnOutcomeThatDidNotRun_IsSkippedInTheRun(string outcome)
     {
         using TempDirectory temp = new();
-        TrxReport report = Read(Trx(Result("Parked.A.AAsync", "Passed", "00:00:01"), Result("Parked.B.BAsync", outcome, "00:00:00")));
+        TrxReport report = Read(Trx(Result("A", "Passed", "00:00:01"), Result("B", outcome, "00:00:00")));
 
         Answer answer = RunAnswer.Result(new AnswerWriter(temp.Path), [new RunCategory("SO1", report.Results)], RunFreshness.Yes, TimeSpan.FromSeconds(3), traceDirectory: null);
 
         Assert.Equal("2 tests: 1 passed 0 failed 1 skipped screens=1 fresh=yes 3s: PASS SO1 A 1.0s; SKIP SO1 B 0.0s", answer.Line);
     }
 
+    // The class of a result comes from its definition alone: className="Parked.<C>" and name="<C>Async".
     [Theory]
-    [InlineData("SalesOrderSaveAsync", "SalesOrderSave", true)]
-    [InlineData("SalesOrderSave.SalesOrderSaveAsync", "SalesOrderSave", true)]
-    [InlineData("Parked.SalesOrderSave.SalesOrderSaveAsync", "SalesOrderSave", true)]
-    [InlineData("A_1.A_1Async", "A_1", true)]
-    [InlineData("Other.SalesOrderSave.SalesOrderSaveAsync", "test1", false)]
-    [InlineData("SalesOrderSave.OtherAsync", "test1", false)]
-    [InlineData("SalesOrderSave.SalesOrderSave", "test1", false)]
-    [InlineData("SalesOrderSave", "test1", false)]
-    [InlineData("Async", "test1", false)]
-    [InlineData("Parked.A.B.BAsync", "test1", false)]
-    [InlineData("SalesOrderSaveAsync(1)", "test1", false)]
-    [InlineData("1A.1AAsync", "test1", false)]
-    [InlineData("_A._AAsync", "test1", false)]
-    [InlineData("x\"y.x\"yAsync", "test1", false)]
-    [InlineData("A b.A bAsync", "test1", false)]
-    [InlineData("É.ÉAsync", "test1", false)]
-    [InlineData("A..AAsync", "test1", false)]
-    [InlineData("", "test1", false)]
-    [InlineData(null, "test1", false)]
-    public void Read_TestName_GivesTheClassOrTheStandIn(string? testName, string name, bool hasClassName)
+    [InlineData("Parked.SalesOrderSave", "SalesOrderSaveAsync", "SalesOrderSave", true)]
+    [InlineData("Parked.A_1", "A_1Async", "A_1", true)]
+    [InlineData("SalesOrderSave", "SalesOrderSaveAsync", "test1", false)]
+    [InlineData("Other.SalesOrderSave", "SalesOrderSaveAsync", "test1", false)]
+    [InlineData("parked.SalesOrderSave", "SalesOrderSaveAsync", "test1", false)]
+    [InlineData("Parked.Inner.SalesOrderSave", "SalesOrderSaveAsync", "test1", false)]
+    [InlineData("Other.Parked.SalesOrderSave", "SalesOrderSaveAsync", "test1", false)]
+    [InlineData("Parked.SalesOrderSave+Nested", "NestedAsync", "test1", false)]
+    [InlineData("Parked.SalesOrderSave+Nested", "SalesOrderSave+NestedAsync", "test1", false)]
+    [InlineData("Parked.SalesOrderSave", "OtherAsync", "test1", false)]
+    [InlineData("Parked.SalesOrderSave", "SalesOrderSave", "test1", false)]
+    [InlineData("Parked.SalesOrderSave", "SalesOrderSaveAsync(1)", "test1", false)]
+    [InlineData("Parked.SalesOrderSave", "Parked.SalesOrderSave.SalesOrderSaveAsync", "test1", false)]
+    [InlineData("Parked.SalesOrderSave", "salesOrderSaveAsync", "test1", false)]
+    [InlineData("Parked.SalesOrderSave ", "SalesOrderSaveAsync", "test1", false)]
+    [InlineData("Parked.1A", "1AAsync", "test1", false)]
+    [InlineData("Parked._A", "_AAsync", "test1", false)]
+    [InlineData("Parked.x\"y", "x\"yAsync", "test1", false)]
+    [InlineData("Parked.A b", "A bAsync", "test1", false)]
+    [InlineData("Parked.É", "ÉAsync", "test1", false)]
+    [InlineData("Parked.", "Async", "test1", false)]
+    [InlineData("Parked", "ParkedAsync", "test1", false)]
+    [InlineData("", "", "test1", false)]
+    [InlineData(null, "SalesOrderSaveAsync", "test1", false)]
+    [InlineData("Parked.SalesOrderSave", null, "test1", false)]
+    public void Read_Definition_GivesTheClassOrTheStandIn(string? className, string? method, string name, bool hasClassName)
     {
-        TrxResult result = One(Trx(Result(testName, "Passed")));
+        TrxResult result = One(Trx(TrxText.Defined(className, method, "Passed")));
 
         Assert.Equal(name, result.Name);
         Assert.Equal(hasClassName, result.HasClassName);
+    }
+
+    // The test name of the result says nothing: with no definition of its id, a result has no class.
+    [Theory]
+    [InlineData("Parked.A.AAsync")]
+    [InlineData("A.AAsync")]
+    [InlineData("AAsync")]
+    public void Read_ATestNameWithNoDefinition_IsTheStandIn(string testName)
+    {
+        TrxResult result = One(Trx(new TrxTest(TrxText.Result(TrxText.NewId(), "Passed", testName: testName), Definition: string.Empty)));
+
+        Assert.Equal(("test1", false), (result.Name, result.HasClassName));
+    }
+
+    // A result with no id, or an id another definition holds, is no class; a definition of another id names nothing.
+    [Fact]
+    public void Read_AResultWithNoIdOrAnotherId_IsTheStandIn()
+    {
+        string other = TrxText.NewId();
+        TrxReport report = Read(TrxText.Document(
+            [TrxText.Result(id: null, "Passed"), TrxText.Result(TrxText.NewId(), "Passed")],
+            [TrxText.Definition(other, "Parked.A", "AAsync")]));
+
+        Assert.Equal("test1,test2", Names(report));
+        Assert.All(report.Results, result => Assert.False(result.HasClassName));
+    }
+
+    // An id defined twice names no class, whether the two agree or not.
+    [Theory]
+    [InlineData("A", "A")]
+    [InlineData("A", "B")]
+    public void Read_TwoDefinitionsOfOneId_NameNoClass(string first, string second)
+    {
+        string id = TrxText.NewId();
+        TrxReport report = Read(TrxText.Document(
+            [TrxText.Result(id, "Passed")],
+            [TrxText.Definition(id, "Parked." + first, first + "Async"), TrxText.Definition(id, "Parked." + second, second + "Async")]));
+
+        Assert.Equal(("test1", false), (Assert.Single(report.Results).Name, report.Results[0].HasClassName));
+    }
+
+    // A UnitTest with two TestMethod elements names no class; a TestMethod deeper than the UnitTest, of another
+    // namespace or outside TestDefinitions is not its method.
+    [Theory]
+    [InlineData("<UnitTest id=\"{id}\"><TestMethod className=\"Parked.A\" name=\"AAsync\" /><TestMethod className=\"Parked.A\" name=\"AAsync\" /></UnitTest>")]
+    [InlineData("<UnitTest id=\"{id}\"><Execution><TestMethod className=\"Parked.A\" name=\"AAsync\" /></Execution></UnitTest>")]
+    [InlineData("<UnitTest id=\"{id}\"><TestMethod xmlns=\"urn:other\" className=\"Parked.A\" name=\"AAsync\" /></UnitTest>")]
+    [InlineData("<UnitTest xmlns=\"urn:other\" id=\"{id}\"><TestMethod className=\"Parked.A\" name=\"AAsync\" /></UnitTest>")]
+    [InlineData("<Other id=\"{id}\"><TestMethod className=\"Parked.A\" name=\"AAsync\" /></Other>")]
+    [InlineData("<UnitTest><TestMethod className=\"Parked.A\" name=\"AAsync\" /></UnitTest>")]
+    public void Read_ADefinitionOfAnotherShape_NamesNoClass(string definition)
+    {
+        string id = TrxText.NewId();
+
+        TrxReport report = Read(TrxText.Document([TrxText.Result(id, "Passed")], [definition.Replace("{id}", id, StringComparison.Ordinal)]));
+
+        Assert.Equal(("test1", false), (Assert.Single(report.Results).Name, report.Results[0].HasClassName));
+    }
+
+    // A definition outside TestDefinitions is none.
+    [Fact]
+    public void Read_ADefinitionOutsideTestDefinitions_NamesNoClass()
+    {
+        string id = TrxText.NewId();
+        string document = "<TestRun xmlns=\"" + Ns + "\"><Results>" + TrxText.Result(id, "Passed") + "</Results>"
+            + "<Other>" + TrxText.Definition(id, "Parked.A", "AAsync") + "</Other>"
+            + "<Results><TestDefinitions>" + TrxText.Definition(id, "Parked.A", "AAsync") + "</TestDefinitions></Results></TestRun>";
+
+        Assert.Equal(("test1", false), (One(document).Name, One(document).HasClassName));
+    }
+
+    // The definitions may come before the results: the class is joined all the same.
+    [Fact]
+    public void Read_DefinitionsBeforeTheResults_AreJoined()
+    {
+        TrxTest a = Result("A", "Passed");
+        string document = "<TestRun xmlns=\"" + Ns + "\">" + Definitions(a.Definition) + "<Results>" + a.Result + "</Results></TestRun>";
+
+        Assert.Equal(("A", true), (One(document).Name, One(document).HasClassName));
+    }
+
+    // Two results of one defined id are both of its class.
+    [Fact]
+    public void Read_TwoResultsOfOneId_AreBothOfItsClass()
+    {
+        TrxTest a = Result("A", "Passed");
+
+        Assert.Equal("A,A", Names(Read(TrxText.Document([a.Result, a.Result], [a.Definition]))));
     }
 
     [Fact]
@@ -205,7 +262,7 @@ public sealed class TrxReaderTests
         string c64 = "A" + new string('b', 63);
         string c65 = "A" + new string('b', 64);
 
-        TrxReport report = Read(Trx(Result(c64 + "." + c64 + "Async", "Passed"), Result(c65 + "." + c65 + "Async", "Passed")));
+        TrxReport report = Read(Trx(Result(c64, "Passed"), Result(c65, "Passed")));
 
         Assert.Equal(c64 + ",test2", Names(report));
     }
@@ -214,10 +271,10 @@ public sealed class TrxReaderTests
     public void Read_StandInNames_CountTheResultsOfTheFile()
     {
         TrxReport report = Read(Trx(
-            Result("bad name", "Passed"),
-            Result("A.AAsync", "Passed"),
-            Result("other", "Failed"),
-            Result("B.BAsync", "Passed")));
+            Result(className: null, "Passed"),
+            Result("A", "Passed"),
+            TrxText.Defined("Parked.Other", "OtherTestAsync", "Failed"),
+            Result("B", "Passed")));
 
         Assert.Equal("test1,A,test3,B", Names(report));
     }
@@ -233,7 +290,7 @@ public sealed class TrxReaderTests
     [InlineData("-00:00:01", 0)]
     [InlineData(null, 0)]
     public void Read_Duration_IsTheConstantFormatOrZero(string? duration, long milliseconds) =>
-        Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), One(Trx(Result("A.AAsync", "Passed", duration))).Duration);
+        Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), One(Trx(Result("A", "Passed", duration))).Duration);
 
     [Theory]
     [InlineData("first\nsecond", "first")]
@@ -243,20 +300,20 @@ public sealed class TrxReaderTests
     [InlineData("say \"hi\" & 'bye' <b>", "say \"hi\" & 'bye' <b>")]
     [InlineData("a" + Rlo + "b" + Lri + "c" + Rlm + "d", "a" + Rlo + "b" + Lri + "c" + Rlm + "d")]
     public void Read_Message_IsItsFirstLineThatHoldsText(string message, string expected) =>
-        Assert.Equal(expected, One(Trx(Result("A.AAsync", "Failed", message: message))).Message);
+        Assert.Equal(expected, One(Trx(Result("A", "Failed", message: message))).Message);
 
     [Theory]
     [InlineData("")]
     [InlineData("   \n \t ")]
     public void Read_BlankMessage_IsNull(string message) =>
-        Assert.Null(One(Trx(Result("A.AAsync", "Failed", message: message))).Message);
+        Assert.Null(One(Trx(Result("A", "Failed", message: message))).Message);
 
     [Fact]
     public void Read_MessageOf10KB_IsCutTo1024()
     {
         string message = new('m', 10 * 1024);
 
-        TrxResult result = One(Trx(Result("A.AAsync", "Failed", message: message + "\nrest")));
+        TrxResult result = One(Trx(Result("A", "Failed", message: message + "\nrest")));
 
         Assert.Equal(new string('m', 1024), result.Message);
     }
@@ -264,7 +321,7 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_StackTraceAndOutput_NeverReachTheResult()
     {
-        TrxResult result = One(Trx(Result("A.AAsync", "Failed", message: "boom")));
+        TrxResult result = One(Trx(Result("A", "Failed", message: "boom")));
 
         Assert.Equal("boom", result.Message);
         Assert.DoesNotContain("Secret", result.ToString(), StringComparison.Ordinal);
@@ -278,17 +335,18 @@ public sealed class TrxReaderTests
     [InlineData("<Output><ErrorInfo><X><Message>too deep</Message></X></ErrorInfo></Output>")]
     [InlineData("<Output xmlns=\"urn:other\"><ErrorInfo><Message>other namespace</Message></ErrorInfo></Output>")]
     public void Read_AMessageInAnotherPlace_IsNotTheMessage(string inner) =>
-        Assert.Null(One(Trx(Result("A.AAsync", "Failed", inner: inner))).Message);
+        Assert.Null(One(Trx(Result("A", "Failed", inner: inner))).Message);
 
     [Fact]
     public void Read_NestedInnerResults_AreIgnored()
     {
-        string inner = "<InnerResults>"
-            + Result("Parked.Inner.InnerAsync", "Failed", message: "inner failure")
-            + Result("Parked.Other.OtherAsync", "Passed")
-            + "</InnerResults>";
+        // The inner results are defined too: they are ignored for where they stand, not for a missing definition.
+        TrxTest innerFailed = Result("Inner", "Failed", message: "inner failure");
+        TrxTest innerPassed = Result("Other", "Passed");
+        string inner = "<InnerResults>" + innerFailed.Result + innerPassed.Result + "</InnerResults>";
+        TrxTest a = Result("A", "Passed", inner: inner);
 
-        TrxReport report = Read(Trx(Result("Parked.A.AAsync", "Passed", inner: inner), Result("Parked.B.BAsync", "Passed")));
+        TrxReport report = Read(Trx(a with { Definition = a.Definition + innerFailed.Definition + innerPassed.Definition }, Result("B", "Passed")));
 
         Assert.Equal("A,B", Names(report));
         Assert.All(report.Results, result => Assert.Null(result.Message));
@@ -297,13 +355,20 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_ResultsOutsideResults_AreIgnored()
     {
+        TrxTest x = Result("X", "Failed");
+        TrxTest y = Result("Y", "Failed");
+        TrxTest a = Result("A", "Passed");
+        TrxTest z = Result("Z", "Failed");
+        TrxTest w = Result("W", "Failed");
         string document = "<TestRun xmlns=\"" + Ns + "\">"
-            + "<Other>" + Result("Parked.X.XAsync", "Failed") + "</Other>"
-            + Result("Parked.Y.YAsync", "Failed")
-            + "<Results>" + Result("Parked.A.AAsync", "Passed")
-            + "<Group>" + Result("Parked.Z.ZAsync", "Failed") + "</Group>"
-            + "<UnitTestResult xmlns=\"urn:other\" testName=\"W.WAsync\" outcome=\"Failed\" />"
-            + "</Results></TestRun>";
+            + "<Other>" + x.Result + "</Other>"
+            + y.Result
+            + "<Results>" + a.Result
+            + "<Group>" + z.Result + "</Group>"
+            + w.Result.Replace("<UnitTestResult ", "<UnitTestResult xmlns=\"urn:other\" ", StringComparison.Ordinal)
+            + "</Results>"
+            + Definitions(x.Definition, y.Definition, a.Definition, z.Definition, w.Definition)
+            + "</TestRun>";
 
         TrxResult result = One(document);
 
@@ -313,10 +378,25 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_TwoResultsBlocks_AreBothRead()
     {
+        TrxTest a = Result("A", "Passed");
+        TrxTest b = Result("B", "Passed");
         string document = "<TestRun xmlns=\"" + Ns + "\">"
-            + "<Results>" + Result("Parked.A.AAsync", "Passed") + "</Results>"
-            + "<TestDefinitions />"
-            + "<Results>" + Result("Parked.B.BAsync", "Passed") + "</Results></TestRun>";
+            + "<Results>" + a.Result + "</Results>"
+            + Definitions(a.Definition, b.Definition)
+            + "<Results>" + b.Result + "</Results></TestRun>";
+
+        Assert.Equal("A,B", Names(Read(document)));
+    }
+
+    // Two TestDefinitions blocks are both read.
+    [Fact]
+    public void Read_TwoDefinitionsBlocks_AreBothRead()
+    {
+        TrxTest a = Result("A", "Passed");
+        TrxTest b = Result("B", "Passed");
+        string document = "<TestRun xmlns=\"" + Ns + "\">"
+            + "<Results>" + a.Result + b.Result + "</Results>"
+            + Definitions(a.Definition) + "<TestSettings />" + Definitions(b.Definition) + "</TestRun>";
 
         Assert.Equal("A,B", Names(Read(document)));
     }
@@ -325,9 +405,12 @@ public sealed class TrxReaderTests
     public void Read_EmptyElementResults_AreRead()
     {
         const string document = "<TestRun xmlns=\"" + Ns + "\"><Results>"
-            + "<UnitTestResult testName=\"A.AAsync\" outcome=\"Passed\" duration=\"00:00:01\" />"
-            + "<UnitTestResult testName=\"B.BAsync\" outcome=\"Failed\" duration=\"00:00:02\" />"
-            + "</Results></TestRun>";
+            + "<UnitTestResult testId=\"ida\" outcome=\"Passed\" duration=\"00:00:01\" />"
+            + "<UnitTestResult testId=\"idb\" outcome=\"Failed\" duration=\"00:00:02\" />"
+            + "</Results><TestDefinitions>"
+            + "<UnitTest id=\"ida\"><TestMethod className=\"Parked.A\" name=\"AAsync\" /></UnitTest>"
+            + "<UnitTest id=\"idb\"><TestMethod className=\"Parked.B\" name=\"BAsync\" /></UnitTest>"
+            + "</TestDefinitions></TestRun>";
 
         TrxReport report = Read(document);
 
@@ -347,7 +430,7 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_AByteOrderMark_IsRead()
     {
-        byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(Trx(Result("A.AAsync", "Passed")))];
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(Trx(Result("A", "Passed")))];
         using MemoryStream stream = new(bytes);
 
         Assert.Equal("A", Assert.Single(TrxReader.Read(stream).Results).Name);
@@ -367,7 +450,7 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_ADtd_IsNoResults()
     {
-        string document = Trx(Result("A.AAsync", "Passed")).Replace("?>\n", "?>\n<!DOCTYPE TestRun>\n", StringComparison.Ordinal);
+        string document = Trx(Result("A", "Passed")).Replace("?>\n", "?>\n<!DOCTYPE TestRun>\n", StringComparison.Ordinal);
 
         NoResults(Read(document));
     }
@@ -416,7 +499,7 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_2000Results_AreRead()
     {
-        string[] results = [.. Enumerable.Range(1, TrxReader.MaxResults).Select(_ => Result("A.AAsync", "Passed"))];
+        TrxTest[] results = [.. Enumerable.Range(1, TrxReader.MaxResults).Select(_ => Result("A", "Passed"))];
 
         Assert.Equal(2000, Read(Trx(results)).Results.Count);
     }
@@ -424,15 +507,41 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_2001Results_AreNoResults()
     {
-        string[] results = [.. Enumerable.Range(1, TrxReader.MaxResults + 1).Select(_ => Result("A.AAsync", "Passed"))];
+        // The results alone, with no definition: the cap of the results counts them.
+        TrxTest[] results = [.. Enumerable.Range(1, TrxReader.MaxResults + 1).Select(_ => Result(className: null, "Passed"))];
 
         NoResults(Read(Trx(results)));
+    }
+
+    // The definitions count against the cap too: 2000 of them are read, 2001 are no results.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Read_DefinitionsOverTheCap_AreNoResults(int extra, bool read)
+    {
+        TrxTest a = Result("A", "Passed");
+        string[] definitions =
+        [
+            a.Definition,
+            .. Enumerable.Range(1, TrxReader.MaxResults - 1 + extra).Select(_ => TrxText.Definition(TrxText.NewId(), "Parked.B", "BAsync")),
+        ];
+
+        TrxReport report = Read(TrxText.Document([a.Result], definitions));
+
+        if (read)
+        {
+            Assert.Equal("A", Assert.Single(report.Results).Name);
+        }
+        else
+        {
+            NoResults(report);
+        }
     }
 
     [Fact]
     public void Read_AStreamOfExactly16MB_IsRead()
     {
-        using PaddedStream stream = new(Trx(Result("A.AAsync", "Passed")), TrxReader.MaxBytes);
+        using PaddedStream stream = new(Trx(Result("A", "Passed")), TrxReader.MaxBytes);
 
         Assert.Equal("A", Assert.Single(TrxReader.Read(stream).Results).Name);
     }
@@ -440,7 +549,7 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_AStreamOverTheCap_IsNoResults()
     {
-        using PaddedStream stream = new(Trx(Result("A.AAsync", "Passed")), TrxReader.MaxBytes + 1);
+        using PaddedStream stream = new(Trx(Result("A", "Passed")), TrxReader.MaxBytes + 1);
 
         NoResults(TrxReader.Read(stream));
         Assert.True(stream.Position <= TrxReader.MaxBytes + (128 * 1024), "the reader read past the cap");
@@ -452,7 +561,7 @@ public sealed class TrxReaderTests
         using TempDirectory temp = new();
         _ = Directory.CreateDirectory(temp.Path);
         string path = Path.Combine(temp.Path, "big.trx");
-        byte[] head = Encoding.UTF8.GetBytes(Trx(Result("A.AAsync", "Passed")));
+        byte[] head = Encoding.UTF8.GetBytes(Trx(Result("A", "Passed")));
         using (FileStream file = new(path, FileMode.CreateNew))
         {
             file.Write(head);
@@ -468,7 +577,7 @@ public sealed class TrxReaderTests
         using TempDirectory temp = new();
         _ = Directory.CreateDirectory(temp.Path);
         string path = Path.Combine(temp.Path, "r.trx");
-        File.WriteAllText(path, Trx(Result("Parked.A.AAsync", "Failed", "00:00:02.5", "x")));
+        File.WriteAllText(path, Trx(Result("A", "Failed", "00:00:02.5", "x")));
 
         TrxResult result = Assert.Single(TrxReader.Read(path).Results);
 
@@ -481,7 +590,7 @@ public sealed class TrxReaderTests
         using TempDirectory temp = new();
         _ = Directory.CreateDirectory(temp.Path);
         string real = Path.Combine(temp.Path, "r.trx");
-        File.WriteAllText(real, Trx(Result("A.AAsync", "Passed")));
+        File.WriteAllText(real, Trx(Result("A", "Passed")));
         string link = Path.Combine(temp.Path, "link.trx");
         _ = File.CreateSymbolicLink(link, real);
 
@@ -523,7 +632,7 @@ public sealed class TrxReaderTests
         _ = Directory.CreateDirectory(temp.Path);
         string target = Path.Combine(temp.Path, "target");
         _ = Directory.CreateDirectory(target);
-        await File.WriteAllTextAsync(Path.Combine(target, "r.trx"), Trx(Result("A.AAsync", "Passed")), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(target, "r.trx"), Trx(Result("A", "Passed")), TestContext.Current.CancellationToken);
         string link = Path.Combine(temp.Path, "link.trx");
         _ = Directory.CreateSymbolicLink(link, target);
 
@@ -546,7 +655,7 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_TheStream_StaysOpen()
     {
-        using MemoryStream stream = new(Encoding.UTF8.GetBytes(Trx(Result("A.AAsync", "Passed"))));
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes(Trx(Result("A", "Passed"))));
 
         _ = TrxReader.Read(stream);
 
@@ -558,7 +667,7 @@ public sealed class TrxReaderTests
     {
         Lcg random = new(20261113);
         const string marks = "<>&\"'/=x \n\x0001";
-        string valid = Trx(Result("Parked.A.AAsync", "Failed", message: "m"), Result("B.BAsync", "Passed"));
+        string valid = Trx(Result("A", "Failed", message: "m"), Result("B", "Passed"));
         for (int round = 0; round < 300; round++)
         {
             char[] text = valid.ToCharArray();

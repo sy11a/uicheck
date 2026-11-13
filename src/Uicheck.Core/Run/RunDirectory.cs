@@ -29,6 +29,9 @@ public static class RunDirectory
     // The suffix of the method of a parked test and the extension of its trace.
     private const string MethodSuffix = "Async";
     private const string TraceExtension = ".zip";
+    // The live trace of a run: Playwright writes it while a test runs (the network with its
+    // cookies), so it never outlives the run.
+    private const string LiveName = "live";
 
     // The time part of the name of a run directory, and the most runs that start in one second.
     private const string TimeFormat = "yyyyMMdd'T'HHmmss'Z'";
@@ -99,6 +102,36 @@ public static class RunDirectory
     }
 
     /// <summary>
+    /// The directory of the live trace of a run.
+    /// </summary>
+    /// <param name="runDirectory">The run directory.</param>
+    /// <returns>The path of <c>live/</c> in it.</returns>
+    public static string LiveDirectory(string runDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(runDirectory);
+        return Path.Combine(runDirectory, LiveName);
+    }
+
+    /// <summary>
+    /// The folders of a run directory that never outlive the run: the copy, the temporary
+    /// folder, the live trace and the private home of the child. Only the test results, the
+    /// log and <c>traces/</c> stay.
+    /// </summary>
+    /// <param name="runDirectory">The run directory.</param>
+    /// <returns>The paths of <c>build/</c>, <c>tmp/</c>, <c>live/</c> and <c>home/</c> in it.</returns>
+    public static IReadOnlyList<string> TransientDirectories(string runDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(runDirectory);
+        return
+        [
+            Path.Combine(runDirectory, RunExecution.CopyName),
+            RunEnvironment.TempDirectory(runDirectory),
+            LiveDirectory(runDirectory),
+            RunEnvironment.HomeDirectory(runDirectory),
+        ];
+    }
+
+    /// <summary>
     /// Tells whether the name is the name of a run directory: <c>yyyyMMddTHHmmssZ-&lt;n&gt;</c>,
     /// n from 1 to 9999 without a leading zero.
     /// </summary>
@@ -157,10 +190,20 @@ public static class RunDirectory
     /// and no link, is ever deleted; a delete that fails is left for the next sweep.
     /// </summary>
     /// <param name="stateDirectory">The state directory of the site.</param>
-    public static void Sweep(string stateDirectory)
+    public static void Sweep(string stateDirectory) => Sweep(stateDirectory, currentRun: null);
+
+    /// <summary>
+    /// Sweeps <c>runs/</c> as <see cref="Sweep(string)"/> does, but never the current run, even
+    /// when older runs carry later times (the clock went back); of each other run it keeps,
+    /// the sweep deletes the folders a failed delete left (<see cref="TransientDirectories"/>).
+    /// </summary>
+    /// <param name="stateDirectory">The state directory of the site.</param>
+    /// <param name="currentRun">The run directory of the run that sweeps; null when none.</param>
+    public static void Sweep(string stateDirectory, string? currentRun)
     {
         ArgumentNullException.ThrowIfNull(stateDirectory);
 
+        string? current = currentRun is null ? null : Path.GetFileName(Path.TrimEndingDirectorySeparator(currentRun));
         string runs = RunsDirectory(stateDirectory);
         List<(string Key, string Path)> found = [];
         try
@@ -191,11 +234,30 @@ public static class RunDirectory
         long bytes = 0;
         for (int index = 0; index < found.Count; index++)
         {
-            bytes += SizeOf(found[index].Path);
+            string path = found[index].Path;
+            if (string.Equals(Path.GetFileName(path), current, StringComparison.Ordinal))
+            {
+                // The current run is never deleted, nor what it is still using.
+                continue;
+            }
+
+            if (currentRun is not null)
+            {
+                // What a run left behind goes first: it does not count to the size kept.
+                foreach (string transient in TransientDirectories(path))
+                {
+                    if (Directory.Exists(transient))
+                    {
+                        Delete(transient);
+                    }
+                }
+            }
+
+            bytes += SizeOf(path);
             bool keep = index is 0 || (index < Keep && bytes <= MaxBytes);
             if (!keep)
             {
-                Delete(found[index].Path);
+                Delete(path);
             }
         }
     }
@@ -270,7 +332,8 @@ public static class RunDirectory
 
     // Makes the directory when it is missing, with the mode of the user alone, the way the
     // guard of the state directory makes it; false when it is a link or not a directory.
-    private static bool MakeOwnerOnly(string directory)
+    // The run makes its temporary and package folders with it too.
+    internal static bool MakeOwnerOnly(string directory)
     {
         if (ParkFile.IsLink(directory) || File.Exists(directory))
         {

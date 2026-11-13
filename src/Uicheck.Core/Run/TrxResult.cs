@@ -4,9 +4,9 @@ namespace Uicheck.Core.Run;
 /// One test of a test results file, as it may reach an answer.
 /// </summary>
 /// <param name="Name">
-/// The name shown: the class of the parked test when the name of the result is the class and
-/// its method <c>&lt;Class&gt;Async</c>, else <c>test&lt;n&gt;</c> (n counts the results of the
-/// file from 1).
+/// The name shown: the class of the parked test when the definition of the result is the class
+/// <c>Parked.&lt;Class&gt;</c> and its method <c>&lt;Class&gt;Async</c>, else <c>test&lt;n&gt;</c>
+/// (n counts the results of the file from 1).
 /// </param>
 /// <param name="Outcome">The outcome of the test.</param>
 /// <param name="Duration">The duration of the test; zero when the file does not say it.</param>

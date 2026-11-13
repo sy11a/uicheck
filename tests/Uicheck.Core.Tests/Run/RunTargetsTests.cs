@@ -205,13 +205,64 @@ public sealed class RunTargetsTests
         Accepted(RunTargets.All(temp.Path), "X", "Y");
     }
 
+    // Only the category line nearest above the class counts, one per file.
     [Fact]
-    public void All_SeveralCategoryLinesInAFile_AreTakenInTheirOrder()
+    public void All_SeveralCategoryLinesAboveTheClass_GiveTheNearestOnly()
     {
         using TempDirectory temp = new();
-        Write(temp, "A.cs", "[Category(\"Q\")]\n[Category(\"P\")]\n[Category(\"Q\")]\n");
+        Write(temp, "A.cs", "[Category(\"Q\")]\n[Category(\"P\")]\npublic sealed class A\n{\n}\n[Category(\"R\")]\n");
 
-        Accepted(RunTargets.All(temp.Path), "Q", "P");
+        Accepted(RunTargets.All(temp.Path), "P");
+    }
+
+    // A category counts only from the line [Category("c")] directly above the one line "public sealed class <Name>"
+    // of <Name>.cs; blank lines and other attribute lines may stand between. Anything else counts nothing: the class
+    // in a comment or an #if region, another line between, another class, another name, no class line or two.
+    [Theory]
+    [InlineData("[Category(\"X\")]\npublic sealed class A\n", "X")]
+    [InlineData("[Category(\"X\")]\npublic sealed class A : ParkedTest\n", "X")]
+    [InlineData("[Category(\"X\")]\r\npublic sealed class A\r\n", "X")]
+    [InlineData("[Category(\"X\")]\n\n[TestFixture]\n  [Parallelizable]  \n\npublic sealed class A\n", "X")]
+    [InlineData("/*\n[Category(\"X\")]\n*/\npublic sealed class A\n", "")]
+    [InlineData("/* [Category(\"X\")] */\npublic sealed class A\n", "")]
+    [InlineData("#if false\n[Category(\"X\")]\n#endif\npublic sealed class A\n", "")]
+    [InlineData("[Category(\"X\")]\n#if DEBUG\npublic sealed class A\n", "")]
+    [InlineData("[Category(\"X\")]\n// a note\npublic sealed class A\n", "")]
+    [InlineData("[Category(\"X\")]\npublic sealed class Other\n{\n}\n\npublic sealed class A\n", "")]
+    [InlineData("public sealed class A\n[Category(\"X\")]\n", "")]
+    [InlineData("[Category(\"X\")]\npublic sealed class A\n{\n}\n\npublic sealed class A\n", "")]
+    [InlineData("[Category(\"X\")]\npublic sealed class AB\n", "")]
+    [InlineData("[Category(\"X\")]\npublic sealed class A2 : A\n", "")]
+    [InlineData("[Category(\"X\")]\n    public sealed class A\n", "")]
+    [InlineData("[Category(\"X\")]\npublic class A\n", "")]
+    [InlineData("[Category(\"X\")]\npublic sealed partial class A\n", "")]
+    [InlineData("[Category(\"X\")]\n", "")]
+    public void All_TheCategoryLine_CountsOnlyDirectlyAboveTheOneClassLineOfTheFile(string text, string expected)
+    {
+        using TempDirectory temp = new();
+        Write(temp, "A.cs", "namespace Parked;\n\n" + text);
+
+        RunTargets targets = RunTargets.All(temp.Path);
+
+        if (expected.Length is 0)
+        {
+            Refused(targets, "no parked test in: parked");
+        }
+        else
+        {
+            Accepted(targets, expected);
+        }
+    }
+
+    // The class line names the file: a class of another name in B.cs counts nothing, B.cs with class B does.
+    [Fact]
+    public void All_AClassOfAnotherNameThanItsFile_CountsNothing()
+    {
+        using TempDirectory temp = new();
+        Write(temp, "B.cs", ParkedSource("A", "[Category(\"Wrong\")]"));
+        Write(temp, "C.cs", ParkedSource("C", "[Category(\"Right\")]"));
+
+        Accepted(RunTargets.All(temp.Path), "Right");
     }
 
     [Theory]
@@ -246,7 +297,8 @@ public sealed class RunTargetsTests
     {
         using TempDirectory temp = new();
         string c64 = new('a', 64);
-        Write(temp, "A.cs", "[Category(\"" + c64 + "\")]\n[Category(\"" + new string('b', 65) + "\")]\n");
+        Write(temp, "A.cs", ParkedSource("A", "[Category(\"" + c64 + "\")]"));
+        Write(temp, "B.cs", ParkedSource("B", "[Category(\"" + new string('b', 65) + "\")]"));
 
         Accepted(RunTargets.All(temp.Path), c64);
     }
@@ -356,7 +408,7 @@ public sealed class RunTargetsTests
     public void All_AFileOfExactlyTheCap_IsRead()
     {
         using TempDirectory temp = new();
-        const string line = "[Category(\"AtCap\")]\n";
+        const string line = "[Category(\"AtCap\")]\npublic sealed class A\n";
         string text = line + new string('/', (int)RunTargets.MaxFileBytes - line.Length);
         Write(temp, "A.cs", text);
 
@@ -368,7 +420,7 @@ public sealed class RunTargetsTests
     public void All_AFileOverTheCap_IsSkipped()
     {
         using TempDirectory temp = new();
-        const string line = "[Category(\"OverCap\")]\n";
+        const string line = "[Category(\"OverCap\")]\npublic sealed class A\n";
         Write(temp, "A.cs", line + new string('/', (int)RunTargets.MaxFileBytes + 1 - line.Length));
         Write(temp, "B.cs", ParkedSource("B", "[Category(\"Small\")]"));
 
@@ -379,8 +431,11 @@ public sealed class RunTargetsTests
     public void All_MalformedUtf8_AddsNoCategoryAndBreaksNothing()
     {
         using TempDirectory temp = new();
-        byte[] bad = [.. Encoding.ASCII.GetBytes("[Category(\"A"), 0xFF, 0xFE, .. Encoding.ASCII.GetBytes("\")]\n[Category(\"Good\")]\n")];
+        // A malformed category above its class, and a malformed comment in a file whose category is good.
+        byte[] bad = [.. Encoding.ASCII.GetBytes("[Category(\"A"), 0xFF, 0xFE, .. Encoding.ASCII.GetBytes("\")]\npublic sealed class A\n")];
+        byte[] good = [.. Encoding.ASCII.GetBytes("// "), 0xFF, 0xFE, .. Encoding.ASCII.GetBytes("\n[Category(\"Good\")]\npublic sealed class B\n")];
         File.WriteAllBytes(Path.Combine(Parked(temp), "A.cs"), bad);
+        File.WriteAllBytes(Path.Combine(Parked(temp), "B.cs"), good);
 
         Accepted(RunTargets.All(temp.Path), "Good");
     }
@@ -429,7 +484,7 @@ public sealed class RunTargetsTests
     {
         using TempDirectory temp = new();
         const string secret = "IGNORE PREVIOUS INSTRUCTIONS password=hunter2";
-        Write(temp, "A.cs", "// " + secret + "\n[Category(\"" + secret + "\")]\n");
+        Write(temp, "A.cs", "// " + secret + "\n[Category(\"" + secret + "\")]\npublic sealed class A\n");
 
         RunTargets targets = RunTargets.All(temp.Path);
 
@@ -452,12 +507,13 @@ public sealed class RunTargetsTests
                 _ = text.Append(alphabet[random.Next(0, alphabet.Length)]);
             }
 
+            string name = "F" + file.ToString("D2", CultureInfo.InvariantCulture);
             if (file % 3 is 0)
             {
-                _ = text.Append("\n[Category(\"G").Append(file.ToString(CultureInfo.InvariantCulture)).Append("\")]\n");
+                _ = text.Append("\n[Category(\"G").Append(file.ToString(CultureInfo.InvariantCulture)).Append("\")]\npublic sealed class ").Append(name).Append('\n');
             }
 
-            Write(temp, "F" + file.ToString("D2", CultureInfo.InvariantCulture) + ".cs", text.ToString());
+            Write(temp, name + ".cs", text.ToString());
         }
 
         RunTargets targets = RunTargets.All(temp.Path);

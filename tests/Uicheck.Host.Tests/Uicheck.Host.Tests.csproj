@@ -46,6 +46,9 @@
     <!-- The literal text of the template the small tests of the guard build their parkDir from: compared here with
          the output of scripts/parked-template.sh (ParkProjectTemplateTests), so the two cannot drift apart. -->
     <Compile Include="..\Uicheck.Core.Tests\Run\ParkedTemplateText.cs" Link="Template\ParkedTemplateText.cs" />
+    <!-- The one builder of the test results files the fake children write. -->
+    <Compile Include="..\Uicheck.Core.Tests\Run\TrxText.cs" Link="Template\TrxText.cs" />
+    <Compile Include="..\Uicheck.Core.Tests\Run\TrxTest.cs" Link="Template\TrxTest.cs" />
   </ItemGroup>
 
   <ItemGroup>

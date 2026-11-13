@@ -403,6 +403,92 @@ public sealed class RunDirectoryTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sweep_TheCurrentRun_IsNeverDeletedEvenWhenOlderRunsCarryLaterTimesAndItIsOverTheCap(bool trailingSeparator)
+    {
+        using TempDirectory temp = new();
+        string state = State(temp);
+        string current = Run(state, Name(1), 600 * MB);
+        for (int day = 2; day <= 8; day++)
+        {
+            _ = Run(state, Name(day));
+        }
+
+        RunDirectory.Sweep(state, trailingSeparator ? current + Path.DirectorySeparatorChar : current);
+
+        Assert.Equal(Name(1) + "," + string.Join(',', Enumerable.Range(4, 5).Select(day => Name(day))), Left(state));
+    }
+
+    [Fact]
+    public void Sweep_WithACurrentRun_DeletesBuildTmpLiveAndHomeOfTheKeptRunsButNothingOfTheCurrent()
+    {
+        using TempDirectory temp = new();
+        string state = State(temp);
+        string[] runs = [Run(state, Name(1)), Run(state, Name(2)), Run(state, Name(3))];
+        foreach (string run in runs)
+        {
+            foreach (string transient in new[] { "build", "tmp", "live", "home" })
+            {
+                string folder = Directory.CreateDirectory(Path.Combine(run, transient, "deep")).FullName;
+                File.WriteAllText(Path.Combine(folder, "f"), transient);
+            }
+
+            File.WriteAllText(Path.Combine(run, "SO301000.trx"), "trx");
+            File.WriteAllText(Path.Combine(RunDirectory.TracesDirectory(run), "t.zip"), "zip");
+        }
+
+        RunDirectory.Sweep(state, runs[2]);
+
+        Assert.Equal(Name(1) + "," + Name(2) + "," + Name(3), Left(state));
+        foreach (string run in runs[..2])
+        {
+            Assert.Equal(["SO301000.trx", "dotnet.log", "traces"], Entries(run));
+            Assert.Equal(["t.zip"], Entries(RunDirectory.TracesDirectory(run)));
+        }
+
+        Assert.Equal(["SO301000.trx", "build", "dotnet.log", "home", "live", "tmp", "traces"], Entries(runs[2]));
+        Assert.True(File.Exists(Path.Combine(runs[2], "build", "deep", "f")));
+    }
+
+    [Fact]
+    public void Sweep_WithoutACurrentRun_LeavesTheFoldersOfTheKeptRuns()
+    {
+        using TempDirectory temp = new();
+        string state = State(temp);
+        string run = Run(state, Name(1));
+        _ = Directory.CreateDirectory(Path.Combine(run, "build"));
+
+        RunDirectory.Sweep(state);
+
+        Assert.True(Directory.Exists(Path.Combine(run, "build")));
+    }
+
+    [Fact]
+    public void Sweep_ATransientFolderOfAKeptRunThatIsALink_IsNeverFollowed()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a link of Unix");
+        using TempDirectory temp = new();
+        string state = State(temp);
+        string outside = Directory.CreateDirectory(Path.Combine(temp.Path, "outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "keep"), "keep");
+        string old = Run(state, Name(1));
+        string current = Run(state, Name(2));
+        foreach (string transient in new[] { "build", "tmp", "live", "home" })
+        {
+            _ = Directory.CreateSymbolicLink(Path.Combine(old, transient), outside);
+        }
+
+        RunDirectory.Sweep(state, current);
+
+        Assert.True(File.Exists(Path.Combine(outside, "keep")));
+        Assert.Equal(Name(1) + "," + Name(2), Left(state));
+    }
+
+    private static string[] Entries(string directory) =>
+        [.. Directory.EnumerateFileSystemEntries(directory).Select(entry => Path.GetFileName(entry)!).Order(StringComparer.Ordinal)];
+
     // A clock that always says the instant given.
     private sealed class AtTime(DateTimeOffset now) : TimeProvider
     {

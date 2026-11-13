@@ -51,6 +51,19 @@ public static class RunAnswer
     public const string NoDotnet = "no dotnet";
 
     /// <summary>
+    /// The line when the run directory, its temporary folder or the package folder could not
+    /// be made in the state directory: exit 3.
+    /// </summary>
+    public const string NoRunDirectory = "test run failed: no run directory";
+
+    /// <summary>
+    /// The line when the state directory, the directory of the park or the current directory
+    /// holds a character MSBuild reads in a value (<c>; , % $ @ ' "</c>): exit 2, before
+    /// anything is made.
+    /// </summary>
+    public const string PathRefused = "run refused: a path holds a character MSBuild reads";
+
+    /// <summary>
     /// The line when <c>--all</c> finds no category in <c>parked/</c>.
     /// </summary>
     public const string NoParkedFile = "no parked test in: parked";
@@ -159,6 +172,19 @@ public static class RunAnswer
     }
 
     /// <summary>
+    /// The answer of a category whose results cannot be all of its tests: fewer or more
+    /// results than parked tests, or a runner that failed with no failed test: exit 3, never
+    /// a pass.
+    /// </summary>
+    /// <param name="logPath">The path of the log of the run.</param>
+    /// <returns>The answer, <c>test run failed: incomplete; log &lt;runDir&gt;/dotnet.log</c>.</returns>
+    public static Answer Incomplete(string logPath)
+    {
+        ArgumentNullException.ThrowIfNull(logPath);
+        return new Answer(CutTo("test run failed: incomplete; log " + logPath, Cap), ExitCode.Unavailable);
+    }
+
+    /// <summary>
     /// The answer of a run that ran out of its time and was killed: exit 4.
     /// </summary>
     /// <param name="seconds">The budget of the run in seconds.</param>
@@ -180,6 +206,24 @@ public static class RunAnswer
     /// <returns>The answer, for example <c>busy: run since 14:02:07</c>.</returns>
     public static Answer Busy(DateTimeOffset since) =>
         new(string.Create(CultureInfo.InvariantCulture, $"busy: run since {since:HH:mm:ss}"), ExitCode.Timeout);
+
+    /// <summary>
+    /// The answer when no run holds the run lock but the tests an earlier run started, as the
+    /// lock names them, still run: exit 4. The lock is only looked at, never acted on: the
+    /// user stops them, or deletes the lock when it names something else.
+    /// </summary>
+    /// <param name="processId">The id of the process the lock names, as read from it.</param>
+    /// <returns>
+    /// The answer, for example
+    /// <c>busy: an earlier run's tests are still running (pid 4242); stop them or delete run.lock</c>.
+    /// </returns>
+    public static Answer BusyChild(int processId)
+    {
+        string line = string.Create(
+            CultureInfo.InvariantCulture,
+            $"busy: an earlier run's tests are still running (pid {processId}); stop them or delete {RunLock.FileName}");
+        return new Answer(line, ExitCode.Timeout);
+    }
 
     /// <summary>
     /// The result of the tests, as a list (decision 0002 B2): the summary, then one item per
