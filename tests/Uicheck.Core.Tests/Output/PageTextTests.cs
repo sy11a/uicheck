@@ -187,4 +187,113 @@ public sealed class PageTextTests
         Assert.Equal(80, shown.Length);
         Assert.EndsWith("…", shown, StringComparison.Ordinal);
     }
+
+    // ---- the cut between the text elements (fix #33) ----
+
+    // e and a combining acute accent: one text element of two characters.
+    private const string Acute = "e\u0301";
+
+    // A thumb with a skin-tone modifier: one text element of four characters.
+    private const string Thumb = "\U0001F44D\U0001F3FD";
+
+    // The flags of France and Germany: a pair of regional indicators each, four characters each.
+    private const string France = "\U0001F1EB\U0001F1F7";
+    private const string Germany = "\U0001F1E9\U0001F1EA";
+
+    [Theory]
+    [InlineData(3, "p\"ab…(+3)\"")]
+    [InlineData(4, "p\"ab" + Acute + "…(+1)\"")]
+    [InlineData(5, "p\"ab" + Acute + "c\"")]
+    public void Quote_ACombiningMarkAtTheCut_IsNeverSeparatedFromItsBase(int max, string expected) =>
+        Assert.Equal(expected, PageText.Quote("ab" + Acute + "c", max));
+
+    [Theory]
+    [InlineData(3, "p\"ab…(+5)\"")]
+    [InlineData(4, "p\"ab…(+5)\"")]
+    [InlineData(5, "p\"ab…(+5)\"")]
+    [InlineData(6, "p\"ab" + Thumb + "…(+1)\"")]
+    public void Quote_AnEmojiWithASkinToneAtTheCut_IsKeptOrDroppedWhole(int max, string expected) =>
+        Assert.Equal(expected, PageText.Quote("ab" + Thumb + "c", max));
+
+    [Theory]
+    [InlineData(2, "p\"…(+8)\"")]
+    [InlineData(4, "p\"" + France + "…(+4)\"")]
+    [InlineData(6, "p\"" + France + "…(+4)\"")]
+    [InlineData(7, "p\"" + France + "…(+4)\"")]
+    [InlineData(8, "p\"" + France + Germany + "\"")]
+    public void Quote_TwoFlagsAtTheCut_KeepTheirPairsOfRegionalIndicators(int max, string expected) =>
+        Assert.Equal(expected, PageText.Quote(France + Germany, max));
+
+    // The count of the rest counts the characters of the escaped text: the escape of a part of a text element too.
+    [Fact]
+    public void Quote_ATextElementWithAnEscapedPart_IsDroppedWholeAndCountedEscaped()
+    {
+        string emoji = char.ConvertFromUtf32(0x1F600);
+
+        // the emoji and its variation selector are one text element: 2 + 6 characters escaped, then x
+        Assert.Equal("p\"…(+9)\"", PageText.Quote(emoji + "\ufe0fx", max: 7));
+        Assert.Equal("p\"" + emoji + "\\ufe0f…(+1)\"", PageText.Quote(emoji + "\ufe0fx", max: 8));
+
+        // the zero-width space is a text element of its own: the accent before it is dropped with its base
+        Assert.Equal("p\"ab…(+8)\"", PageText.Quote("ab" + Acute + "\u200b", max: 3));
+    }
+
+    [Fact]
+    public void Quote_TextWithCombiningMarksAtTheLimit_IsNotCut()
+    {
+        string text = new string('a', 78) + Acute;
+
+        Assert.Equal("p\"" + text + "\"", PageText.Quote(text));
+    }
+
+    // For every limit: the kept text is a start of the text made of whole text elements, it fits in the limit, and the
+    // count is the number of the characters left out.
+    [Fact]
+    public void Quote_EveryLimit_CutsBetweenTextElementsAndCountsTheRest()
+    {
+        const string text = "ab" + Acute + Thumb + France + "c" + Germany + Acute;
+        int[] starts = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+
+        for (int max = 0; max <= text.Length + 1; max++)
+        {
+            string quoted = PageText.Quote(text, max);
+            Assert.StartsWith("p\"", quoted, StringComparison.Ordinal);
+            Assert.EndsWith("\"", quoted, StringComparison.Ordinal);
+            string inner = quoted[2..^1];
+            int cut = inner.IndexOf("…(+", StringComparison.Ordinal);
+            string kept = cut < 0 ? inner : inner[..cut];
+
+            Assert.StartsWith(kept, text, StringComparison.Ordinal);
+            Assert.True(kept.Length <= max, quoted);
+            Assert.True(kept.Length == text.Length || starts.Contains(kept.Length), quoted);
+            string expectedTail = kept.Length == text.Length
+                ? string.Empty
+                : "…(+" + (text.Length - kept.Length).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+            Assert.Equal(kept + expectedTail, inner);
+        }
+    }
+
+    // ---- the quote of a value of the agent (fix #33) ----
+
+    [Theory]
+    [InlineData("", "\"\"")]
+    [InlineData("hello", "\"hello\"")]
+    [InlineData("  two  spaces \t ", "\"  two  spaces \\t \"")]
+    [InlineData("a\nb\r\nc", "\"a\\nb\\r\\nc\"")]
+    [InlineData("say \"hi\" \\ now", "\"say \\\"hi\\\" \\\\ now\"")]
+    [InlineData("a\u0001b\u202ec\u2028d", "\"a\\u0001b\\u202ec\\u2028d\"")]
+    public void QuoteOwn_EscapesWithoutTheMarkerAndNeitherTrimsNorCollapses(string value, string expected) =>
+        Assert.Equal(expected, PageText.QuoteOwn(value));
+
+    [Fact]
+    public void QuoteOwn_AValueOverTheLimit_IsCutWithTheCountOfTheRest()
+    {
+        Assert.Equal("\"" + new string('a', 80) + "\"", PageText.QuoteOwn(new string('a', 80)));
+        Assert.Equal("\"" + new string('a', 80) + "…(+20)\"", PageText.QuoteOwn(new string('a', 100)));
+        Assert.Equal("\"ab…(+3)\"", PageText.QuoteOwn("ab" + Acute + "c", max: 3));
+    }
+
+    [Fact]
+    public void QuoteOwn_Null_Throws() =>
+        Assert.Throws<ArgumentNullException>(() => PageText.QuoteOwn(null!));
 }

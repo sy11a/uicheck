@@ -175,7 +175,7 @@ internal sealed class LabHost : IAsyncDisposable
                 CountingBrowser counting = new(new HostBrowser(made));
                 Counting = counting;
                 _browser = counting;
-                return (counting, [.. BrowserRegistration.Commands(counting), new PageGoneCommand()]);
+                return (counting, [.. BrowserRegistration.Commands(counting), new PageGoneCommand(), new ThrowCommand(counting)]);
             },
         };
         if (busyWait is { } wait)
@@ -208,6 +208,26 @@ internal sealed class LabHost : IAsyncDisposable
 
             browser.MarkDead();
             return Task.FromResult(new Answer("page gone", ExitCode.Ok));
+        }
+    }
+
+    // A command of the tests only: a command of the browser whose work in the page throws, so the failure goes through
+    // the map of the failures every command of the browser has. "closed" and "net-error" throw a failure that is not
+    // one of Playwright but whose text says closed or net::ERR_. (A failure of Playwright itself cannot be made here:
+    // the members of Playwright are banned in this tier.)
+    private sealed class ThrowCommand(IHostBrowser host) : BrowserCommand(host)
+    {
+        public override string Name => "__throw";
+
+        protected override Task<Answer> RunInPageAsync(HostSession session, string[] args, CancellationToken cancellationToken)
+        {
+            string kind = args.Length > 0 ? args[0] : string.Empty;
+            throw kind switch
+            {
+                "closed" => new InvalidOperationException("the page was closed under the command (Target closed, crashed)"),
+                "net-error" => new InvalidOperationException("net::ERR_CONNECTION_REFUSED NS_ERROR_CONNECTION_REFUSED at the page"),
+                _ => new InvalidOperationException("no such kind"),
+            };
         }
     }
 }

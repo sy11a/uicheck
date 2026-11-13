@@ -86,8 +86,9 @@ public sealed class NetCommand : BrowserCommand
     /// The requests of the table that match the glob, in the order of the table: a request
     /// that is still on its way holds the answer until it gets its answer or fails, and
     /// the answer waits until at least <paramref name="minimum"/> matches have their
-    /// answer, up to the wait of the command (decision 0002 B7). A match that is still on
-    /// its way when the wait ends is in the list as well.
+    /// answer or failed, up to the wait of the command (decision 0002 B7). A match that is
+    /// still on its way when the wait ends is in the list as well, and so is a match that
+    /// failed.
     /// </summary>
     /// <param name="table">The table of the requests, read again after each wait.</param>
     /// <param name="glob">The glob of the path of the requests.</param>
@@ -162,7 +163,7 @@ public sealed class NetCommand : BrowserCommand
         }
     }
 
-    // The number of the matches that have their answer.
+    // The number of the matches that have their answer or failed.
     private static int Answered(IReadOnlyList<NetEntry> matches)
     {
         int answered = 0;
@@ -219,6 +220,14 @@ public sealed class NetCommand : BrowserCommand
         {
             // The request is on its way: it has no answer yet.
             return method + " " + shown + " pending";
+        }
+
+        if (entry.Failed)
+        {
+            // The request failed: it has no status and no size, and the text of the failure
+            // (it may hold the URL) never reaches the answer. It has no body, so a path in
+            // its body has no token either.
+            return method + " " + shown + " failed";
         }
 
         string size = await SizeAsync(entry).ConfigureAwait(false);

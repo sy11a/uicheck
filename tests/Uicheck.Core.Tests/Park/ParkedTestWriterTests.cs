@@ -317,6 +317,23 @@ public sealed partial class ParkedTestWriterTests
         Assert.Equal("step 1 has an answer park cannot read", result.Error);
     }
 
+    // Fix #33: a request that failed stays in the net with "failed" in the place of the status: a step that lists one
+    // has no status to assert, and park refuses it as unreadable.
+    [Theory]
+    [InlineData("1 match: GET /a failed", null)]
+    [InlineData("1 match: GET /a failed n=not-json", "n")]
+    [InlineData("2 matches: GET /a 200 1 B; GET /b failed", null)]
+    [InlineData("2 matches: GET /b failed; GET /a 200 1 B n=1", "n")]
+    public void Write_Net_AnAnswerThatListsAFailedRequest_RefusesTheStep(string answer, string? path)
+    {
+        string[] args = path is null ? ["*"] : ["*", path];
+
+        ParkResult result = Write([Step(1, "net", args, answer)]);
+
+        Assert.False(result.IsWritten);
+        Assert.Equal("step 1 has an answer park cannot read", result.Error);
+    }
+
     [Fact]
     public void Write_Net_AStatusWithoutASize_IsStillAMatch()
     {

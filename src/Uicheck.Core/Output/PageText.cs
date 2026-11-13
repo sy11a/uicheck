@@ -44,8 +44,9 @@ public static class PageText
     /// The escape writes every code point that may not reach an answer as <c>\uXXXX</c>: the
     /// control, format, surrogate, private use and unassigned code points, the line and the
     /// paragraph separators, the code points that hide or reorder the text and the code points
-    /// that are invisible by default. The cut falls between the code points, so it never ends
-    /// inside an escape nor between the halves of a pair of surrogates.
+    /// that are invisible by default. The cut falls between the text elements, so it never ends
+    /// inside an escape, between the halves of a pair of surrogates nor between a character
+    /// and its combining marks.
     /// A <see langword="null"/> text gives an empty quote.
     /// </summary>
     /// <param name="text">The text as it was seen on the page.</param>
@@ -58,45 +59,76 @@ public static class PageText
             return Marker + "\"\"";
         }
 
-        string collapsed = Collapse(text);
-        int limit = Math.Max(max, 0);
+        return Marker + Escaped(Collapse(text), max);
+    }
 
-        // The pieces that fit in the limit: the piece that does not fit is dropped whole.
-        // The escaped text is built only up to the limit, the rest of the text is counted.
+    /// <summary>
+    /// Quotes a value of the agent itself: escaped and cut as <see cref="Quote"/> escapes and
+    /// cuts the text of the page, so the value can never break the line of the answer, but
+    /// neither trimmed nor collapsed, and without the marker of page content.
+    /// </summary>
+    /// <param name="text">The value of the agent.</param>
+    /// <param name="max">The number of characters the quote may hold.</param>
+    /// <returns>The quoted value, for example <c>"Save"</c>.</returns>
+    public static string QuoteOwn(string text, int max = 80)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return Escaped(text, max);
+    }
+
+    // The text escaped and cut, in its quotes. The cut keeps the text elements that fit in the
+    // limit: the text element that does not fit is dropped whole. The escaped text is built
+    // only up to the limit, the rest of the text is counted.
+    private static string Escaped(string text, int max)
+    {
+        int limit = Math.Max(max, 0);
         StringBuilder builder = new();
         int used = 0;
         int index = 0;
-        while (index < collapsed.Length)
+        while (index < text.Length)
         {
-            Piece piece = Piece.At(collapsed, index, out int next);
-            if (used + piece.Length > limit)
+            int end = index + StringInfo.GetNextTextElementLength(text, index);
+            int length = Length(text, index, end);
+            if (used + length > limit)
             {
                 break;
             }
 
-            piece.Append(builder);
-            used += piece.Length;
-            index = next;
+            while (index < end)
+            {
+                Piece piece = Piece.At(text, index, out int next);
+                piece.Append(builder);
+                index = next;
+            }
+
+            used += length;
         }
 
         string body = builder.ToString();
-        if (index == collapsed.Length)
+        if (index == text.Length)
         {
-            return Marker + "\"" + body + "\"";
+            return "\"" + body + "\"";
         }
 
         // The count of the dropped characters counts the characters of the escaped text
         // the cut did not keep: they are counted, not built.
-        int dropped = 0;
-        while (index < collapsed.Length)
+        int dropped = Length(text, index, text.Length);
+        return "\"" + body + "…(+" + dropped.ToString(CultureInfo.InvariantCulture) + ")\"";
+    }
+
+    // The number of characters of the escaped text of a part of the text.
+    private static int Length(string text, int start, int end)
+    {
+        int length = 0;
+        int index = start;
+        while (index < end)
         {
-            Piece piece = Piece.At(collapsed, index, out int next);
-            dropped += piece.Length;
+            Piece piece = Piece.At(text, index, out int next);
+            length += piece.Length;
             index = next;
         }
 
-        return Marker + "\"" + body
-            + "…(+" + dropped.ToString(CultureInfo.InvariantCulture) + ")\"";
+        return length;
     }
 
     /// <summary>

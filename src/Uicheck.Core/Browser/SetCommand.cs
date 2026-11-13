@@ -112,13 +112,11 @@ public sealed class SetCommand : ElementCommand
             await address.Locator.FillAsync(value).ConfigureAwait(false);
         }
 
-        string line = "set " + address.Logical + "=\"" + Cut(value) + "\"";
+        // The value of the agent is escaped and cut as page text is: the answer stays on one
+        // line whatever the value holds.
+        string line = "set " + address.Logical + "=" + PageText.QuoteOwn(value, MaxValue);
         return new Answer(line, ExitCode.Ok);
     }
-
-    // The value of the answer: it is cut, so that the answer stays on one line.
-    private static string Cut(string value) =>
-        value.Length <= MaxValue ? value : value[..MaxValue];
 
     // Tells whether the type of an input is a checkbox or a radio.
     private static bool IsCheck(string? type)

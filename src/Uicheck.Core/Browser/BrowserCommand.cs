@@ -1,3 +1,4 @@
+using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
@@ -174,16 +175,16 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     }
 
     // The answer of a failure in the page. A failure that tells no reason (a timeout, or a
-    // failure that is not a missing browser, a closed page or a site that is not there) asks
-    // the browser of the host, once, whether its driver still answers: a dead driver goes,
-    // and the page of the session with it.
+    // failure that is not a missing browser or a closed page) asks the browser of the host,
+    // once, whether its driver still answers: a dead driver goes, and the page of the
+    // session with it.
     private async Task<Answer> InPageFailureAsync(
         Exception exception,
         HostSession session,
         CancellationToken cancellationToken)
     {
         bool explained = exception is not TimeoutException
-            && (SiteLogin.IsBrowserMissing(exception) || IsClosed(exception) || IsNavigationFailure(exception));
+            && (SiteLogin.IsBrowserMissing(exception) || IsClosed(exception, session));
         if (explained || await _host.CheckDriverAsync(cancellationToken).ConfigureAwait(false))
         {
             return Failure(exception, session);
@@ -476,7 +477,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             return new Answer("browser not installed", ExitCode.Unavailable);
         }
 
-        if (IsClosed(exception))
+        if (IsClosed(exception, session))
         {
             // The page is gone in the middle of the command: the next command starts it
             // again.
@@ -484,35 +485,44 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
-        if (IsNavigationFailure(exception))
-        {
-            Uri url = session.LastUrl ?? session.Context.Options.Profile!.BaseUrl;
-            return SiteAddress.Unavailable(url);
-        }
-
+        // A site that is not there is answered at the navigation call itself: here the
+        // failure may come from any call, and its message never decides.
         return new Answer("command failed: " + Name, ExitCode.Unavailable);
     }
 
     /// <summary>
-    /// Tells whether the browser says that it is closed.
+    /// Tells whether the page of the session is gone under a failure of the browser: the
+    /// state of the page alone decides, the page of the session that is closed, crashed or
+    /// marked dead. The words of the message never decide: the message may carry text of the
+    /// page. (The failure type of Playwright for a closed target is not public.)
     /// </summary>
     /// <param name="exception">The failure of the browser.</param>
+    /// <param name="session">The session the command runs in.</param>
     /// <returns>True when the page or the context is closed or crashed.</returns>
-    internal static bool IsClosed(Exception exception)
+    internal static bool IsClosed(Exception exception, HostSession session)
     {
-        string message = exception.Message;
-        return message.Contains("closed", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("crashed", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("Target closed", StringComparison.OrdinalIgnoreCase);
+        if (exception is not PlaywrightException)
+        {
+            return false;
+        }
+
+        return session.Browser?.IsDead is true;
     }
 
     /// <summary>
-    /// Tells whether the browser says that the site is not there.
+    /// Tells whether the browser says that the site is not there. Only the failure of a
+    /// navigation call itself (the go-to or the reload of a page) is read so, at the place of
+    /// that call: the failure of any other call may carry text of the page in its message.
     /// </summary>
-    /// <param name="exception">The failure of the browser.</param>
+    /// <param name="exception">The failure of the navigation call.</param>
     /// <returns>True when the navigation failed.</returns>
     internal static bool IsNavigationFailure(Exception exception)
     {
+        if (exception is not PlaywrightException)
+        {
+            return false;
+        }
+
         string message = exception.Message;
         return message.Contains("net::ERR_", StringComparison.OrdinalIgnoreCase)
             || message.Contains("NS_ERROR_", StringComparison.OrdinalIgnoreCase);

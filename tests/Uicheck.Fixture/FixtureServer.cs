@@ -49,7 +49,44 @@ public sealed partial class FixtureServer : IAsyncDisposable
         "n++;var p=document.getElementById('late-text');if(n>=80){clearInterval(t);p.textContent='settled';}" +
         "else{p.textContent='tick '+n;}},25);});</script></body></html>";
 
+    // The page of the net lab: #slow fetches /__slow (answered after SlowDelay with the number of the /__slow
+    // requests so far), #drop fetches /__drop (the connection is cut, no answer), #abort fetches /__hold and aborts
+    // it in the page after 100 ms, #refused fetches a port of the loopback that refuses connections, #late-abort
+    // aborts /__hold after 1.5 s, #cut fetches /__cut (headers, then the connection is cut), #pair fetches /__pair twice
+    // at once, the first healthy and the second aborted after 100 ms (#pair-reversed: the failing one first). Every
+    // URL holds a query with a token: a query never reaches an answer.
+    private const string NetPage =
+        "<!doctype html><html><head><title>net lab</title></head><body><h1>net lab</h1>" +
+        "<button id=\"slow\" onclick=\"fetch('/__slow?token=secret').then(function(r){return r.text();},function(){})\">Slow</button>" +
+        "<button id=\"drop\" onclick=\"fetch('/__drop?token=secret').catch(function(){})\">Drop</button>" +
+        "<button id=\"abort\" onclick=\"var c=new AbortController();fetch('/__hold?token=secret',{signal:c.signal}).catch(function(){});" +
+        "setTimeout(function(){c.abort();},100)\">Abort</button>" +
+        "<button id=\"refused\" onclick=\"fetch('http://127.0.0.1:1/__refused?token=secret',{mode:'no-cors'}).catch(function(){})\">Refused</button>" +
+        "<button id=\"late-abort\" onclick=\"var c=new AbortController();fetch('/__hold?token=secret',{signal:c.signal}).catch(function(){});" +
+        "setTimeout(function(){c.abort();},1500)\">Late abort</button>" +
+        "<button id=\"cut\" onclick=\"fetch('/__cut?token=secret').then(function(r){return r.text();}).catch(function(){})\">Cut</button>" +
+        "<button id=\"pair\" onclick=\"pair(false)\">Pair</button>" +
+        "<button id=\"pair-reversed\" onclick=\"pair(true)\">Pair reversed</button>" +
+        "<script>function pair(failFirst){function healthy(){fetch('/__pair?token=secret').then(function(r){return r.text();}).catch(function(){});}" +
+        "function failing(){var c=new AbortController();fetch('/__pair?token=secret',{signal:c.signal}).catch(function(){});setTimeout(function(){c.abort();},100);}" +
+        "if(failFirst){failing();healthy();}else{healthy();failing();}}</script>" +
+        "</body></html>";
+
+    // The page of the trap: the tag of each element with data-fail is read by a getter of the page itself that throws
+    // an Error with the text of data-fail. Only a script of the page (the main world) sees the getter.
+    private const string TrapPage =
+        "<!doctype html><html><head><title>trap lab</title></head><body><h1>trap lab</h1>" +
+        "<p id=\"closed\" data-fail=\"closed\">closed</p>" +
+        "<p id=\"target\" data-fail=\"Target page, context or browser has been closed\">target</p>" +
+        "<p id=\"crashed\" data-fail=\"crashed\">crashed</p>" +
+        "<p id=\"neterr\" data-fail=\"net::ERR_CONNECTION_REFUSED at http://127.0.0.1:1/\">neterr</p>" +
+        "<p id=\"plain\">plain</p>" +
+        "<script>document.querySelectorAll('[data-fail]').forEach(function(e){Object.defineProperty(e,'tagName'," +
+        "{get:function(){throw new Error(e.getAttribute('data-fail'));}});});</script>" +
+        "</body></html>";
+
     private readonly WebApplication _app;
+    private int _slowCount;
 
     // The raw route: a Content-Length of 30 digits, which Kestrel refuses to send.
     private readonly RawLengthRoute _raw = new();
@@ -69,6 +106,26 @@ public sealed partial class FixtureServer : IAsyncDisposable
     }
 
     public Uri BaseAddress { get; private set; }
+
+    /// <summary>
+    /// The time /__slow takes before it answers.
+    /// </summary>
+    public static TimeSpan SlowDelay { get; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The time /__cut takes before it sends its headers and the start of its body.
+    /// </summary>
+    public static TimeSpan CutHeadersDelay { get; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The time /__cut waits after its headers before it cuts the connection.
+    /// </summary>
+    public static TimeSpan CutDelay { get; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The time /__pair takes before it answers.
+    /// </summary>
+    public static TimeSpan PairDelay { get; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// The paths of the requests the server has answered so far, in the order they came.
@@ -138,6 +195,11 @@ public sealed partial class FixtureServer : IAsyncDisposable
             }
 
             if (await server._raw.TryServePageAsync(context).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            if (await server.HandleNetLabAsync(context).ConfigureAwait(false))
             {
                 return;
             }
@@ -435,6 +497,137 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
 
         await NotFoundAsync(context).ConfigureAwait(false);
+    }
+
+    // The net lab: its page, /__slow that answers {"n":<number of the /__slow requests so far>} after SlowDelay,
+    // /__hold that answers after a minute unless the page aborts it first, /__drop that cuts the connection, /__pair that
+    // answers {"ok":1} after PairDelay, /__cut that cuts the connection after its headers, and the trap page.
+    private async Task<bool> HandleNetLabAsync(HttpContext context)
+    {
+        if (!HttpMethods.IsGet(context.Request.Method))
+        {
+            return false;
+        }
+
+        switch (context.Request.Path.Value)
+        {
+            case "/__netpage":
+                {
+                    await WriteTextAsync(context, 200, NetPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+                    return true;
+                }
+
+            case "/__slow":
+                {
+                    int n = Interlocked.Increment(ref _slowCount);
+                    try
+                    {
+                        await Task.Delay(SlowDelay, TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+                        string body = "{\"n\":" + n.ToString(CultureInfo.InvariantCulture) + "}";
+
+                        // A length, so the body is not chunked: the size the browser reports is the size of the body.
+                        context.Response.ContentLength = Encoding.UTF8.GetByteCount(body);
+                        await WriteTextAsync(context, 200, body, "application/json", "no-store").ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // The page went away before the answer.
+                    }
+
+                    return true;
+                }
+
+            case "/__hold":
+                {
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromMinutes(1), TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+                        await WriteTextAsync(context, 200, "{}", "application/json", "no-store").ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // The page aborted the request: nobody reads an answer.
+                    }
+
+                    return true;
+                }
+
+            case "/__drop":
+                {
+                    context.Abort();
+                    return true;
+                }
+
+            default:
+                {
+                    return await HandleCutLabAsync(context).ConfigureAwait(false);
+                }
+        }
+    }
+
+    // The rest of the net lab: /__trap, /__pair and /__cut.
+    private static async Task<bool> HandleCutLabAsync(HttpContext context)
+    {
+        switch (context.Request.Path.Value)
+        {
+            case "/__trap":
+                {
+                    await WriteTextAsync(context, 200, TrapPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+                    return true;
+                }
+
+            case "/__pair":
+                {
+                    try
+                    {
+                        await Task.Delay(PairDelay, TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+                        const string body = "{\"ok\":1}";
+                        context.Response.ContentLength = body.Length;
+                        await WriteTextAsync(context, 200, body, "application/json", "no-store").ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // The page aborted the request: nobody reads an answer.
+                    }
+
+                    return true;
+                }
+
+            case "/__cut":
+                {
+                    await CutAsync(context).ConfigureAwait(false);
+                    return true;
+                }
+
+            default:
+                {
+                    return false;
+                }
+        }
+    }
+
+    // /__cut: after CutHeadersDelay the headers (a length of 64) and the first bytes of the body go out, and CutDelay
+    // later the connection is cut: the request had its response, then it fails.
+    private static async Task CutAsync(HttpContext context)
+    {
+        try
+        {
+            await Task.Delay(CutHeadersDelay, TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+            HttpResponse response = context.Response;
+            response.StatusCode = 200;
+            response.ContentType = "application/json";
+            response.Headers.CacheControl = "no-store";
+            response.ContentLength = 64;
+            await response.Body.WriteAsync(Encoding.UTF8.GetBytes("{\"a\":\"part"), context.RequestAborted).ConfigureAwait(false);
+            await response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+            await Task.Delay(CutDelay, TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page went away first.
+        }
+
+        context.Abort();
     }
 
     // The switches: /__stale, /__break-save, /__reset, and the 500 of a broken save on both save routes.
