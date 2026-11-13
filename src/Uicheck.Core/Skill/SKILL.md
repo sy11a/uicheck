@@ -23,6 +23,7 @@ Exit 0 ok, 1 check false, 2 usage, 3 site or host unavailable, 4 timeout or busy
 - `tree <region> [--depth n]` -> the region only (`tree needs a region` exit 2)
 - `cache` -> `build=p"b7" page=p"b6" stale=yes from_cache=yes transfer=0 delivery=cache`; stale is exit 1
 - `shot <addr>` -> `<path> 160x22 tokens=6`
+- `diff-shot <a.png> <b.png> [--tolerance 0-255]` -> `diff=37 of 2880 1.28% size=120x24`; a difference is exit 1
 - `more <seq> [--from n]` -> `4 lines 0-49 of 214: ...`; `stop` -> `stopped`
 - `park <session> --name SalesOrderSave [--steps a-b] [--assert-shot n]` -> `parked <path> steps=7 ...` (only
   when the operator asks)
