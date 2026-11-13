@@ -23,6 +23,7 @@ public sealed class AnswerWriter
     private readonly string _outDirectory;
     private readonly int _cap;
     private readonly int _topItems;
+    private readonly string _sessionHint;
     private readonly Lock _gate = new();
     private int _nextSequence;
 
@@ -32,13 +33,18 @@ public sealed class AnswerWriter
     /// <param name="outDirectory">The directory the spills go to: the out directory of the session.</param>
     /// <param name="cap">The number of characters an answer may hold.</param>
     /// <param name="topItems">The number of items an answer shows before it spills.</param>
-    public AnswerWriter(string outDirectory, int cap = 8000, int topItems = 10)
+    /// <param name="session">
+    /// The session the hint of a spill names (<c>uicheck more &lt;seq&gt; --session &lt;s&gt;</c>);
+    /// null when the hint names none. The caller passes a fixed name of its own, never input.
+    /// </param>
+    public AnswerWriter(string outDirectory, int cap = 8000, int topItems = 10, string? session = null)
     {
         ArgumentNullException.ThrowIfNull(outDirectory);
 
         _outDirectory = outDirectory;
         _cap = cap;
         _topItems = topItems;
+        _sessionHint = session is null ? string.Empty : " --session " + session;
         _nextSequence = NextFreeSequence(outDirectory) - 1;
     }
 
@@ -64,7 +70,7 @@ public sealed class AnswerWriter
             (int sequence, string path) = Spill(content, command);
             string tail = string.Create(
                 CultureInfo.InvariantCulture,
-                $" … (spilled {path}; uicheck more {sequence})");
+                $" … (spilled {path}; uicheck more {sequence}{_sessionHint})");
             return new Answer(Fit(Cut(line, _cap - SpillReserve), tail), code);
         }
     }
@@ -83,10 +89,28 @@ public sealed class AnswerWriter
     {
         ArgumentNullException.ThrowIfNull(items);
 
+        return Items(command, string.Create(CultureInfo.InvariantCulture, $"{items.Count} {noun}"), items, code);
+    }
+
+    /// <summary>
+    /// Writes a list under a head the caller gives: the head first, then the top items, then
+    /// the path of the spill and the command that reads the rest, as <see cref="List"/> does
+    /// when the head is the count of the items.
+    /// </summary>
+    /// <param name="command">The name of the command: it names the spill file.</param>
+    /// <param name="head">The head of the list: it keeps its place, the items are cut.</param>
+    /// <param name="items">The items of the list.</param>
+    /// <param name="code">The exit code of the command.</param>
+    /// <returns>The answer, never longer than the cap.</returns>
+    public Answer Items(string command, string head, IReadOnlyList<string> items, ExitCode code = ExitCode.Ok)
+    {
+        ArgumentNullException.ThrowIfNull(head);
+        ArgumentNullException.ThrowIfNull(items);
+
         lock (_gate)
         {
             int count = items.Count;
-            string prefix = string.Create(CultureInfo.InvariantCulture, $"{count} {noun}");
+            string prefix = CutHead(head, _cap);
             if (count is 0)
             {
                 return new Answer(prefix, code);
@@ -100,7 +124,7 @@ public sealed class AnswerWriter
                 (int sequence, string path) = Spill(JoinLines(items), command);
                 more = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"; +{rest} more: {path}, uicheck more {sequence} --from {_topItems}");
+                    $"; +{rest} more: {path}, uicheck more {sequence}{_sessionHint} --from {_topItems}");
             }
 
             // The items take what is left of the cap; the count and the hint keep their place.
@@ -167,6 +191,18 @@ public sealed class AnswerWriter
         }
 
         return text.Length <= limit ? text : text[..limit];
+    }
+
+    // Cuts a head longer than the cap between two code points, with the mark that says it was
+    // cut; a head within the cap stays as it is. The hint and the items give way to such a head.
+    private static string CutHead(string head, int cap)
+    {
+        if (head.Length <= cap)
+        {
+            return head;
+        }
+
+        return cap <= 0 ? string.Empty : PageText.CutBetweenCodePoints(head, cap - 1) + "…";
     }
 
     // Shows the items within the budget: the items are cut, the count and the hint are not.

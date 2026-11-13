@@ -99,6 +99,29 @@ public static class PageText
             + "…(+" + dropped.ToString(CultureInfo.InvariantCulture) + ")\"";
     }
 
+    /// <summary>
+    /// Cuts the text to at most <paramref name="length"/> characters between two code points:
+    /// the cut never splits the halves of a pair of surrogates, so it may keep one character less.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="length">The number of characters the text may keep.</param>
+    /// <returns>The start of the text.</returns>
+    internal static string CutBetweenCodePoints(string text, int length)
+    {
+        if (length <= 0)
+        {
+            return string.Empty;
+        }
+
+        if (text.Length <= length)
+        {
+            return text;
+        }
+
+        bool splitsAPair = char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length]);
+        return text[..(splitsAPair ? length - 1 : length)];
+    }
+
     // Tells whether the path holds only the characters that may reach an answer.
     private static bool IsSafe(string path)
     {

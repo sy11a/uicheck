@@ -2,7 +2,7 @@
 version: 1
 layers:
   Uicheck-Core:
-    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser", "Uicheck.Core.Skill", "Uicheck.Core.Park", "Uicheck.Core.Shots"]
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser", "Uicheck.Core.Skill", "Uicheck.Core.Park", "Uicheck.Core.Shots", "Uicheck.Core.Run"]
   Uicheck-Acuui:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:
@@ -133,6 +133,16 @@ rules:
   - from: "Uicheck-Core"
     to: ["N:System.Net.Sockets"]
     principle: "the-host-talks-over-a-socket"
+  # A run of the parked tests reads the test results file of the test runner, which is XML,
+  # with the reader of the runtime: no DTD, no resolver (M3).
+  - from: "Uicheck-Core"
+    to: ["N:System.Xml"]
+    principle: "the-run-reads-the-test-results"
+  # A run runs the tests the park wrote: it reads their categories and names the way the
+  # park checks them (M3).
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Park"]
+    principle: "the-run-runs-the-parked-tests"
   # A parked test is an NUnit test of Playwright: its base is the page test of
   # Microsoft.Playwright.NUnit.
   - from: "Uicheck-Testing"
