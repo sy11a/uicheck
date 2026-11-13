@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // One logged-in lab with the layer, with its sites.json and the variables of the process, shared by
 // the tests of a class.

@@ -3,7 +3,7 @@ using Uicheck.Core.Host;
 using Uicheck.Testing;
 using Xunit;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // The net helper of a parked test: the requests of the page as the net command lists them, asserted by
 // the method, the status and the value token, and never named in a failure line (decision 0002 B7, B11).
@@ -227,5 +227,178 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         Assert.DoesNotContain("token", message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("127.0.0.1", message, StringComparison.Ordinal);
         Assert.DoesNotContain("__build", message, StringComparison.Ordinal);
+    }
+
+    // ---- mark (fix #45 item 2) ----
+
+    [Fact]
+    public async Task Mark_ASaveBeforeTheMarkIsNotCounted_AndOneAfterItIsAsync()
+    {
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenStepAsync("/");
+        await run.Test.ActStepAsync(Save);
+        // The save has its answer before the mark.
+        await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
+
+        await run.Test.MarkStepAsync();
+
+        await run.Test.ExpectNetStepAsync("*save*", NoPath, 0);
+        string counted = await ParkedAssert.FailureAsync(
+            async () => await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200)));
+        Assert.Contains("net: the number of the matches", counted, StringComparison.Ordinal);
+
+        await run.Test.ActStepAsync(Save);
+        await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
+    }
+
+    [Fact]
+    public async Task Mark_BeforeTheFirstOpen_DoesNothingAndDoesNotFailAsync()
+    {
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+
+        await run.Test.MarkStepAsync();
+        await run.Test.OpenStepAsync("/");
+        await run.Test.ActStepAsync(Save);
+
+        await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
+    }
+
+    // ---- the cap of a body (fix #45 item 3) ----
+
+    // The fixture serves the bodies as the names say: a Content-Length, or chunked without one.
+    [Theory]
+    [InlineData("length", 8388609)]
+    [InlineData("chunked", 8388609)]
+    [InlineData("length", 8388607)]
+    [InlineData("chunked", 8388607)]
+    public async Task TheBigBodiesOfTheFixture_HaveTheirSizeAndTheirFramingAsync(string kind, int bytes)
+    {
+        using HttpClient client = new();
+        // The headers as they came: a buffered read would fill in the length.
+        using HttpResponseMessage response = await client.GetAsync(
+            _world.Lab.Url("/__big/" + kind + "/" + bytes.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            HttpCompletionOption.ResponseHeadersRead,
+            TestContext.Current.CancellationToken);
+        bool chunked = response.Headers.TransferEncodingChunked is true;
+        long? length = response.Content.Headers.ContentLength;
+        byte[] body = await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(bytes, body.Length);
+        Assert.Equal(kind is "chunked", chunked);
+        Assert.Equal(kind is "chunked" ? null : bytes, length);
+    }
+
+    // Over 8 MB, by the Content-Length before the read or by the size after it: the value token is not-json, in the
+    // answer of the host and in the helper alike.
+    [Theory]
+    [InlineData("over-length")]
+    [InlineData("over-chunked")]
+    public async Task ExpectNet_ABodyOverTheCap_IsNotJsonInTheHostAndInTheHelperAsync(string button)
+    {
+        string host = await HostBigTokenAsync("net-cap-" + button, button);
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenStepAsync("/__bigpage");
+        await run.Test.ActStepAsync("css:#" + button);
+
+        await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "not-json"));
+        string read = await ParkedAssert.FailureAsync(
+            async () => await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\"")));
+
+        Assert.Equal("not-json", host);
+        Assert.Contains("net match 1: status", read, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("under-length")]
+    [InlineData("under-chunked")]
+    public async Task ExpectNet_ABodyJustUnderTheCap_IsReadInTheHostAndInTheHelperAsync(string button)
+    {
+        string host = await HostBigTokenAsync("net-cap-" + button, button);
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenStepAsync("/__bigpage");
+        await run.Test.ActStepAsync("css:#" + button);
+
+        await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\""));
+
+        Assert.Equal("p\"Big\"", host);
+    }
+
+    // A Content-Length of 30 digits (from the raw route of the fixture: Kestrel does not send one): too long for a
+    // number, so it is over the cap, and the value token is not-json in the host and in the helper. Fails on 7165f5c
+    // (the length was no number, the body was read: p"Huge").
+    [Fact]
+    public async Task ExpectNet_AContentLengthOfThirtyDigits_IsNotJsonInTheHostAndInTheHelperAsync()
+    {
+        string host = await HostBigTokenAsync("net-cap-huge", "huge-length", "/__hugepage", "*__huge/*");
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenStepAsync("/__hugepage");
+        await run.Test.ActStepAsync("css:#huge-length");
+
+        await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "not-json"));
+        string read = await ParkedAssert.FailureAsync(
+            async () => await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\"")));
+
+        Assert.Equal("not-json", host);
+        Assert.Contains("net match 1: status", read, StringComparison.Ordinal);
+        AssertNoRequestDetail(read);
+    }
+
+    // The control: the same raw route with a true length is read, so the not-json above is the length, not a body
+    // the browser could not give.
+    [Fact]
+    public async Task ExpectNet_TheRawRouteWithATrueLength_IsReadInTheHostAndInTheHelperAsync()
+    {
+        string host = await HostBigTokenAsync("net-cap-small", "small-length", "/__hugepage", "*__huge/*");
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenStepAsync("/__hugepage");
+        await run.Test.ActStepAsync("css:#small-length");
+
+        await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\""));
+
+        Assert.Equal("p\"Huge\"", host);
+    }
+
+    // The raw route of the fixture sends the header as it is: 30 digits, and the small body until the close.
+    [Fact]
+    public async Task TheRawRouteOfTheFixture_SendsAContentLengthOfThirtyDigitsAsync()
+    {
+        using HttpClient http = new();
+        string page = await http.GetStringAsync(_world.Lab.Url("/__hugepage"), TestContext.Current.CancellationToken);
+        Match raw = RawUrl.Match(page);
+        Assert.True(raw.Success, "the page names no raw url");
+        using System.Net.Sockets.TcpClient client = new();
+        await client.ConnectAsync("127.0.0.1", int.Parse(raw.Groups["port"].Value, System.Globalization.CultureInfo.InvariantCulture), TestContext.Current.CancellationToken);
+        System.Net.Sockets.NetworkStream stream = client.GetStream();
+        await stream.WriteAsync("GET /__huge/length HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"u8.ToArray(), TestContext.Current.CancellationToken);
+        using StreamReader reader = new(stream, System.Text.Encoding.ASCII);
+
+        string answer = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains("\r\nContent-Length: 123456789012345678901234567890\r\n", answer, StringComparison.Ordinal);
+        Assert.EndsWith("\r\n\r\n{\"status\":\"Huge\"}", answer, StringComparison.Ordinal);
+    }
+
+    [GeneratedRegex(@"fetch\('http://127\.0\.0\.1:(?<port>[0-9]{1,5})/__huge/length'\)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex RawUrl { get; }
+
+    // What the host prints for the value of the status of the big body the button fetches.
+    private async Task<string> HostBigTokenAsync(string session, string button, string page = "/__bigpage", string glob = "*__big/*")
+    {
+        _ = await _world.Lab.AskAsync(session, "open", page);
+        _ = await _world.Lab.AskAsync(session, "act", "css:#" + button);
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            HostReply net = await _world.Lab.AskAsync(session, "net", glob, "status");
+            Assert.Equal(0, net.Code);
+            Match match = StatusToken.Match(net.Line);
+            if (match.Success)
+            {
+                return match.Groups["token"].Value;
+            }
+        }
+
+        Assert.Fail("the host never answered the big body with a status");
+        return string.Empty;
     }
 }

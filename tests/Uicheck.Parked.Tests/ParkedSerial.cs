@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // The tests of the parked-test helpers share the environment variables of the process
 // (UICHECK_CONFIG_DIR, UICHECK_STATE_DIR, UICHECK_SITE): one group of tests, never in parallel.

@@ -29,7 +29,8 @@ public sealed partial class ParkedTestWriterTests
         + "|ExpectFreshAsync\\(\\)"
         + "|ExpectTreeAsync\\(" + L + ", " + L + "\\)"
         + "|ExpectShotAsync\\(" + L + ", " + L + "\\)"
-        + "); // step [0-9]+ (?:open|set|act|get|net|cache|tree|shot)\\z";
+        + "|MarkAsync\\(\\)"
+        + "); // step [0-9]+ (?:open|set|act|get|net|cache|tree|shot|mark)\\z";
 
     // The fixed second line of the header (fix item 10): no journal text in it.
     internal const string SecretLine = "// Values typed with set are replayed as recorded: check that none is a secret.";
@@ -431,6 +432,196 @@ public sealed partial class ParkedTestWriterTests
         Assert.Equal(0, result.Asserts);
         string[] expected = ["await OpenAsync(\"A\"); // step 1 open"];
         Assert.Equal(expected, Trimmed(result.Source!));
+    }
+
+    // Fix #45 item 2: a mark that a net step of the steps follows is the reset of the net of the test; a mark that
+    // none follows is skipped. The arguments of the mark never reach the call.
+    [Fact]
+    public void Write_AMarkThatANetStepFollows_IsMarkAsync_AndOtherMarksAreSkipped()
+    {
+        ParkStep[] steps =
+        [
+            Step(1, "mark", ["early"]),
+            Step(2, "open", ["/"]),
+            Step(3, "mark", ["m\"); X(\""]),
+            Step(4, "act", ["save"]),
+            Step(5, "mark", []),
+            Step(6, "net", ["*save*"], "1 match: POST /api/save 200 10 B"),
+            Step(7, "mark", []),
+            Step(8, "get", ["D"], "p\"x\""),
+        ];
+
+        ParkResult result = Write(steps);
+
+        Assert.True(result.IsWritten, result.Error);
+        string[] expected =
+        [
+            "await MarkAsync(); // step 1 mark",
+            "await OpenAsync(\"/\"); // step 2 open",
+            "await MarkAsync(); // step 3 mark",
+            "await ActAsync(\"save\"); // step 4 act",
+            "await MarkAsync(); // step 5 mark",
+            "await ExpectNetAsync(\"*save*\", null, 1, new NetExpect(\"POST\", 200)); // step 6 net",
+            "await ExpectGetAsync(\"p\\u0022x\\u0022\", \"D\"); // step 8 get",
+        ];
+        Assert.Equal(expected, Trimmed(result.Source!));
+        Assert.Equal(7, result.Replayed);
+        Assert.Equal(2, result.Asserts);
+        Assert.Equal(1, result.Skipped);
+        Assert.All(BodyOf(result.Source!, "SalesOrderSave"), line => Assert.Matches(AllowedLine, line));
+    }
+
+    [Fact]
+    public void Write_AMarkWithNoNetAfterIt_IsSkippedEvenWithANetBeforeIt()
+    {
+        ParkResult result = Write([Step(1, "open", ["/"]), Step(2, "net", ["*"], "0 matches"), Step(3, "mark", [])]);
+
+        Assert.True(result.IsWritten, result.Error);
+        Assert.DoesNotContain("MarkAsync", result.Source, StringComparison.Ordinal);
+        Assert.Equal(1, result.Skipped);
+    }
+
+    // Fix #45 round 2: a cache step whose args are exactly ["clear"] is the reset of the net, as a mark: written as
+    // MarkAsync with the comment cache when a net follows, skipped when none does. No argument text reaches the source.
+    [Fact]
+    public void Write_ACacheClearThatANetStepFollows_IsMarkAsyncNamedCache_AndOneWithNoNetIsSkipped()
+    {
+        ParkStep[] steps =
+        [
+            Step(1, "open", ["/"]),
+            Step(2, "cache", ["clear"], "cleared"),
+            Step(3, "act", ["save"]),
+            Step(4, "net", ["*save*"], "1 match: POST /api/save 200 10 B"),
+            Step(5, "cache", ["clear"], "cleared"),
+        ];
+
+        ParkResult result = Write(steps);
+
+        Assert.True(result.IsWritten, result.Error);
+        string[] expected =
+        [
+            "await OpenAsync(\"/\"); // step 1 open",
+            "await MarkAsync(); // step 2 cache",
+            "await ActAsync(\"save\"); // step 3 act",
+            "await ExpectNetAsync(\"*save*\", null, 1, new NetExpect(\"POST\", 200)); // step 4 net",
+        ];
+        Assert.Equal(expected, Trimmed(result.Source!));
+        Assert.Equal(4, result.Replayed);
+        Assert.Equal(1, result.Asserts);
+        Assert.Equal(1, result.Skipped);
+        Assert.DoesNotContain("clear", result.Source, StringComparison.OrdinalIgnoreCase);
+        Assert.All(BodyOf(result.Source!, "SalesOrderSave"), line => Assert.Matches(AllowedLine, line));
+    }
+
+    // A cache step with other or more arguments is no reset: skipped as before, and a hostile second argument is not in
+    // the source.
+    [Theory]
+    [InlineData("clear", "\"); System.IO.File.Delete(\"x\n// y")]
+    [InlineData("clear", "clear")]
+    [InlineData("Clear", null)]
+    [InlineData("clear\n", null)]
+    [InlineData(" clear", null)]
+    public void Write_ACacheStepThatIsNotExactlyClear_IsSkippedEvenWithANetAfterIt(string first, string? second)
+    {
+        string[] args = second is null ? [first] : [first, second];
+        ParkResult result = Write(
+        [
+            Step(1, "open", ["/"]),
+            Step(2, "cache", args, "cleared"),
+            Step(3, "net", ["*save*"], "0 matches"),
+        ]);
+
+        Assert.True(result.IsWritten, result.Error);
+        Assert.Equal(1, result.Skipped);
+        Assert.DoesNotContain("MarkAsync", result.Source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Delete", result.Source, StringComparison.Ordinal);
+        Assert.DoesNotContain("// step 2", result.Source, StringComparison.Ordinal);
+    }
+
+    // Fix #45 round 2: the range rule runs in the writer. The constructor with the whole journal applies all of it;
+    // the old constructor takes the steps as the journal, so only the in-range part applies (nothing before the
+    // range: never refused for an open before it).
+    [Fact]
+    public void Write_TheRangeRule_WithTheWholeJournalRefuses_AndWithTheOldConstructorDoesNot()
+    {
+        ParkStep[] journal =
+        [
+            Step(1, "open", ["/"]),
+            Step(2, "act", ["first"]),
+            Step(3, "act", ["save"]),
+            Step(4, "net", ["*save*"], "1 match: POST /api/save 200 10 B"),
+        ];
+        ParkStep[] range = journal[2..];
+
+        ParkResult whole = ParkedTestWriter.Write(new ParkRequest("lab", "SalesOrderSave", range, [], [], "c", "1", journal));
+        ParkResult old = ParkedTestWriter.Write(new ParkRequest("lab", "SalesOrderSave", range, [], [], "c", "1"));
+        ParkResult nullJournal = ParkedTestWriter.Write(new ParkRequest("lab", "SalesOrderSave", range, [], [], "c", "1", journal: null));
+
+        Assert.False(whole.IsWritten);
+        Assert.Equal("step 4 net needs the steps since the last mark", whole.Error);
+        Assert.True(old.IsWritten, old.Error);
+        Assert.True(nullJournal.IsWritten, nullJournal.Error);
+        Assert.Equal(range, new ParkRequest("lab", "N", range, [], [], "c", "1").Journal);
+        Assert.Equal(journal, new ParkRequest("lab", "N", range, [], [], "c", "1", journal).Journal);
+    }
+
+    // A reset in the journal between the open and the range, or in the range before the net, lifts the refusal;
+    // a reset after the first net or before the open does not.
+    // The journal is the commands in order, numbered from 1; R is the reset, the range is from step 3 to the end.
+    [Theory]
+    [InlineData("mark", "open R act net", true)]
+    [InlineData("cache", "open R act net", true)]
+    [InlineData("mark", "open act R net", true)]
+    [InlineData("cache", "open act R net", true)]
+    [InlineData("mark", "R open act net", false)]
+    [InlineData("cache", "R open act net", false)]
+    [InlineData("mark", "open act act net R net", false)]
+    [InlineData("cache", "open act act net R net", false)]
+    public void Write_TheRangeRule_AResetLiftsItOnlyBetweenTheOpenAndTheFirstNet(string reset, string shape, bool written)
+    {
+        string[] commands = shape.Split(' ');
+        ParkStep[] journal =
+        [
+            .. commands.Select((command, index) => command switch
+            {
+                "R" => Step(index + 1, reset, reset is "cache" ? ["clear"] : [], "ok"),
+                "net" => Step(index + 1, "net", ["*save*"], "0 matches"),
+                _ => Step(index + 1, command, ["/"]),
+            }),
+        ];
+        ParkStep[] range = journal[2..];
+
+        ParkResult result = ParkedTestWriter.Write(new ParkRequest("lab", "SalesOrderSave", range, [], [], "c", "1", journal));
+
+        Assert.Equal(written, result.IsWritten);
+        Assert.Equal(written ? null : "step 4 net needs the steps since the last mark", result.Error);
+    }
+
+    // The order of the refusals: the name and the site first, then the range rule, then a failed step and a marked
+    // step of the wrong command.
+    [Fact]
+    public void Write_TheRangeRule_ComesAfterTheNameAndTheSiteAndBeforeAFailedStep()
+    {
+        ParkStep[] journal =
+        [
+            Step(1, "open", ["/"]),
+            Step(2, "act", ["save"], code: 3),
+            Step(3, "net", ["*save*"], "1 match: POST /api/save 200 10 B"),
+        ];
+        ParkStep[] range = journal[1..];
+
+        Assert.Equal(
+            ParkName.BadName,
+            ParkedTestWriter.Write(new ParkRequest("lab", "bad", range, [], [], "c", "1", journal)).Error);
+        Assert.Equal(
+            "bad site name",
+            ParkedTestWriter.Write(new ParkRequest("a/b", "SalesOrderSave", range, [], [], "c", "1", journal)).Error);
+        Assert.Equal(
+            "step 3 net needs the steps since the last mark",
+            ParkedTestWriter.Write(new ParkRequest("lab", "SalesOrderSave", range, [2], [9], "c", "1", journal)).Error);
+        Assert.Equal(
+            "step 2 failed in the journal: exit 3",
+            ParkedTestWriter.Write(new ParkRequest("lab", "SalesOrderSave", range, [], [], "c", "1")).Error);
     }
 
     [Fact]

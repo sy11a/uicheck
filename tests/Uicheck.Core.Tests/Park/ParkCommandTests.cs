@@ -107,19 +107,275 @@ public sealed partial class ParkCommandTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(_world.Pending, "SalesOrderSave.step7.verified.png")));
     }
 
+    // A range with no net step after an open before it is allowed (2-5 of the seven steps is not: see below).
     [Fact]
     public void Run_ARangeOfSteps_ParksOnlyThoseAndKeepsTheJournalNumbers()
     {
         _world.SevenSteps();
 
+        Answer answer = Run(_world.Arguments(steps: "2-3"));
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.Contains(" steps=2 asserts=0 skipped=0 ", answer.Line, StringComparison.Ordinal);
+        string[] body = ParkedTestWriterTests.BodyOf(Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")), "SalesOrderSave");
+        Assert.Equal(2, body.Length);
+        Assert.EndsWith("// step 2 set", body[0], StringComparison.Ordinal);
+        Assert.EndsWith("// step 3 act", body[1], StringComparison.Ordinal);
+    }
+
+    // --- a net step and the open before the range (fix #45 item 2) ---
+
+    // The net of the host held the requests since the open of step 1; the test would count those since its own first
+    // open. Fails on 848a290 (Ok).
+    [Theory]
+    [InlineData("2-5")]
+    [InlineData("3-4")]
+    [InlineData("4-4")]
+    [InlineData("2-7")]
+    public void Run_ARangeWhoseFirstNetHasAnOpenBeforeTheRangeAndNoMark_IsRefusedAndNothingIsMade(string range)
+    {
+        _world.SevenSteps();
+        string[] before = _world.Snapshot();
+
+        Answer answer = Run(_world.Arguments(steps: range));
+
+        Assert.Equal(ExitCode.Usage, answer.Code);
+        Assert.Equal("step 4 net needs the steps since the last mark", answer.Line);
+        Assert.Equal(before, _world.Snapshot());
+    }
+
+    [Fact]
+    public void Run_TheWholeJournalWithANet_IsNotRefused()
+    {
+        _world.SevenSteps();
+
+        Assert.Equal(ExitCode.Ok, Run(_world.Arguments(steps: "1-7")).Code);
+    }
+
+    // open, act, mark, act, net: the whole journal, every step written, the mark as the reset of the net of the test.
+    [Fact]
+    public void Run_OpenActMarkActNet_WritesTheMarkAsMarkAsyncBeforeTheNet()
+    {
+        OpenActMarkActNet();
+
+        Answer answer = Run(_world.Arguments());
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.Contains(" steps=5 asserts=1 skipped=0 ", answer.Line, StringComparison.Ordinal);
+        Assert.Equal(
+            ParkedTestWriterTests.Expected(
+                "SalesOrderSave",
+                "\"lab\"",
+                "\"lab\"",
+                "1.2.3",
+                "await OpenAsync(\"/\"); // step 1 open",
+                "await ActAsync(\"first\"); // step 2 act",
+                "await MarkAsync(); // step 3 mark",
+                "await ActAsync(\"save\"); // step 4 act",
+                "await ExpectNetAsync(\"*save*\", null, 1, new NetExpect(\"POST\", 200)); // step 5 net"),
+            Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")));
+    }
+
+    // A mark inside the range before the first net lifts the refusal: the replayed reset empties both nets.
+    [Fact]
+    public void Run_AMarkInsideTheRangeBeforeTheNet_LiftsTheRefusal()
+    {
+        OpenActMarkActNet();
+
         Answer answer = Run(_world.Arguments(steps: "2-5"));
 
         Assert.Equal(ExitCode.Ok, answer.Code);
-        Assert.Contains(" steps=4 asserts=2 skipped=0 ", answer.Line, StringComparison.Ordinal);
+        Assert.Contains(" steps=4 asserts=1 skipped=0 ", answer.Line, StringComparison.Ordinal);
         string[] body = ParkedTestWriterTests.BodyOf(Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")), "SalesOrderSave");
-        Assert.Equal(4, body.Length);
-        Assert.EndsWith("// step 2 set", body[0], StringComparison.Ordinal);
-        Assert.EndsWith("// step 5 get", body[3], StringComparison.Ordinal);
+        Assert.Equal("        await MarkAsync(); // step 3 mark", body[1]);
+    }
+
+    // A mark between the open and the range start: the net of the host held the steps since that mark only.
+    [Fact]
+    public void Run_AMarkBeforeTheRangeAfterTheOpen_IsNotRefusedAndIsNotWritten()
+    {
+        OpenActMarkActNet();
+
+        Answer answer = Run(_world.Arguments(steps: "4-5"));
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.DoesNotContain("MarkAsync", Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")), StringComparison.Ordinal);
+    }
+
+    // A mark after the first net does not lift it; a mark before the open does not either.
+    [Fact]
+    public void Run_AMarkAfterTheFirstNetOrBeforeTheOpen_DoesNotLiftTheRefusal()
+    {
+        _world.Step("mark", [], "marked");
+        _world.Step("open", ["/"], "/", "ok");
+        _world.Step("act", ["save"], "save", "ok");
+        _world.Step("net", ["*save*"], address: null, "1 match: POST /api/save 200 10 B");
+        _world.Step("mark", [], "marked");
+        _world.Step("net", ["*save*"], address: null, "0 matches");
+
+        Assert.Equal("step 4 net needs the steps since the last mark", Run(_world.Arguments(steps: "3-6")).Line);
+        Assert.Equal("step 4 net needs the steps since the last mark", Run(_world.Arguments(steps: "4-6")).Line);
+    }
+
+    // --- a cache clear in the range (fix #45 round 2, item 1): the reset of the net, as a mark ---
+
+    // open, act, cache clear, act, net: the cache clear is replayed as the reset of the net; its comment names cache
+    // and no argument of the step reaches the source. Fails on 7165f5c (skipped, no MarkAsync).
+    [Fact]
+    public void Run_OpenActCacheClearActNet_WritesTheCacheClearAsMarkAsyncBeforeTheNet()
+    {
+        OpenActCacheClearActNet(["clear"]);
+
+        Answer answer = Run(_world.Arguments());
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.Contains(" steps=5 asserts=1 skipped=0 ", answer.Line, StringComparison.Ordinal);
+        Assert.Equal(
+            ParkedTestWriterTests.Expected(
+                "SalesOrderSave",
+                "\"lab\"",
+                "\"lab\"",
+                "1.2.3",
+                "await OpenAsync(\"/\"); // step 1 open",
+                "await ActAsync(\"first\"); // step 2 act",
+                "await MarkAsync(); // step 3 cache",
+                "await ActAsync(\"save\"); // step 4 act",
+                "await ExpectNetAsync(\"*save*\", null, 1, new NetExpect(\"POST\", 200)); // step 5 net"),
+            Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")));
+    }
+
+    // A cache clear inside the range before the first net lifts the refusal, as a mark does. Fails on 7165f5c
+    // (refused).
+    [Fact]
+    public void Run_ACacheClearInsideTheRangeBeforeTheNet_LiftsTheRefusal()
+    {
+        OpenActCacheClearActNet(["clear"]);
+
+        Answer answer = Run(_world.Arguments(steps: "2-5"));
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.Contains(" steps=4 asserts=1 skipped=0 ", answer.Line, StringComparison.Ordinal);
+        string[] body = ParkedTestWriterTests.BodyOf(Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")), "SalesOrderSave");
+        Assert.Equal("        await MarkAsync(); // step 3 cache", body[1]);
+    }
+
+    // A cache clear between the open and the range stops the look back for the open, as a mark does; it is not
+    // written. Fails on 7165f5c (refused).
+    [Fact]
+    public void Run_ACacheClearBeforeTheRangeAfterTheOpen_IsNotRefusedAndIsNotWritten()
+    {
+        OpenActCacheClearActNet(["clear"]);
+
+        Answer answer = Run(_world.Arguments(steps: "4-5"));
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.DoesNotContain("MarkAsync", Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")), StringComparison.Ordinal);
+    }
+
+    // A cache step with other or more arguments is no reset: skipped as before, and the range stays refused; no
+    // argument of it reaches the source or the line.
+    [Theory]
+    [InlineData("clear", "\"); System.IO.File.Delete(\"x")]
+    [InlineData("clear", "clear")]
+    [InlineData("Clear", null)]
+    [InlineData("CLEAR", null)]
+    [InlineData("clear ", null)]
+    [InlineData("wipe", null)]
+    [InlineData(null, null)]
+    public void Run_ACacheStepThatIsNotExactlyClear_IsNoResetAndIsSkipped(string? first, string? second)
+    {
+        string[] args = (first, second) switch
+        {
+            (null, _) => [],
+            (_, null) => [first],
+            _ => [first, second],
+        };
+        OpenActCacheClearActNet(args, answer: "cleared");
+
+        Answer whole = Run(_world.Arguments());
+        Answer range = Run(_world.Arguments(name: "Ranged", steps: "2-5"));
+        Answer after = Run(_world.Arguments(name: "After", steps: "4-5"));
+
+        Assert.Equal(ExitCode.Ok, whole.Code);
+        Assert.Contains(" steps=4 asserts=1 skipped=1 ", whole.Line, StringComparison.Ordinal);
+        string source = Text(Path.Combine(_world.Pending, "SalesOrderSave.cs"));
+        Assert.DoesNotContain("MarkAsync", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("// step 3", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Delete", source, StringComparison.Ordinal);
+        Assert.Equal("step 5 net needs the steps since the last mark", range.Line);
+        Assert.Equal("step 5 net needs the steps since the last mark", after.Line);
+    }
+
+    // A cache clear that no net step of the range follows is skipped, even when a net of the journal follows it
+    // after the range.
+    [Fact]
+    public void Run_ACacheClearWithNoNetAfterItInTheRange_IsSkipped()
+    {
+        OpenActCacheClearActNet(["clear"]);
+
+        Answer answer = Run(_world.Arguments(steps: "1-4"));
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.Contains(" steps=3 asserts=0 skipped=1 ", answer.Line, StringComparison.Ordinal);
+        Assert.DoesNotContain("MarkAsync", Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")), StringComparison.Ordinal);
+    }
+
+    // A cache clear after the first net does not lift the refusal; one before the open does not either.
+    [Fact]
+    public void Run_ACacheClearAfterTheFirstNetOrBeforeTheOpen_DoesNotLiftTheRefusal()
+    {
+        _world.Step("cache", ["clear"], "cleared");
+        _world.Step("open", ["/"], "/", "ok");
+        _world.Step("act", ["save"], "save", "ok");
+        _world.Step("net", ["*save*"], address: null, "1 match: POST /api/save 200 10 B");
+        _world.Step("cache", ["clear"], "cleared");
+        _world.Step("net", ["*save*"], address: null, "0 matches");
+
+        Assert.Equal("step 4 net needs the steps since the last mark", Run(_world.Arguments(steps: "3-6")).Line);
+        Assert.Equal("step 4 net needs the steps since the last mark", Run(_world.Arguments(steps: "4-6")).Line);
+    }
+
+    private void OpenActCacheClearActNet(string[] cacheArgs, string answer = "cleared")
+    {
+        _world.Step("open", ["/"], "/", "ok");
+        _world.Step("act", ["first"], "first", "ok");
+        _world.Step("cache", cacheArgs, answer);
+        _world.Step("act", ["save"], "save", "ok");
+        _world.Step("net", ["*save*"], address: null, "1 match: POST /api/save 200 10 B");
+    }
+
+    // No open before the range: nothing to refuse.
+    [Fact]
+    public void Run_ANetWithNoOpenBeforeTheRange_IsNotRefused()
+    {
+        _world.Step("find", ["x"], "1 hit");
+        _world.Step("open", ["/"], "/", "ok");
+        _world.Step("net", ["*save*"], address: null, "0 matches");
+
+        Assert.Equal(ExitCode.Ok, Run(_world.Arguments(steps: "2-3")).Code);
+    }
+
+    // A mark that no net step of the range follows is skipped, even when a net of the journal follows it after the
+    // range.
+    [Fact]
+    public void Run_AMarkWhoseNetIsOutsideTheRange_IsSkipped()
+    {
+        OpenActMarkActNet();
+
+        Answer answer = Run(_world.Arguments(steps: "1-4"));
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.Contains(" steps=3 asserts=0 skipped=1 ", answer.Line, StringComparison.Ordinal);
+        Assert.DoesNotContain("MarkAsync", Text(Path.Combine(_world.Pending, "SalesOrderSave.cs")), StringComparison.Ordinal);
+    }
+
+    private void OpenActMarkActNet()
+    {
+        _world.Step("open", ["/"], "/", "ok");
+        _world.Step("act", ["first"], "first", "ok");
+        _world.Step("mark", [], "marked");
+        _world.Step("act", ["save"], "save", "ok");
+        _world.Step("net", ["*save*"], address: null, "1 match: POST /api/save 200 10 B");
     }
 
     [Fact]

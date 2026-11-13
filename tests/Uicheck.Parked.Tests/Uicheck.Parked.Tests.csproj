@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Uicheck.Parked.Tests</RootNamespace>
+    <AssemblyName>Uicheck.Parked.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <Sy11aTestTier>medium</Sy11aTestTier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
+    <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+    <ProjectReference Include="..\..\src\Uicheck.Testing\Uicheck.Testing.csproj" />
+    <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
+  </ItemGroup>
+
+  <!-- The lab of the browser tests (fixture site, state directory, host, pipe client), shared, not copied. -->
+  <ItemGroup>
+    <Compile Include="..\Uicheck.Browser.Tests\LabHost.cs" Link="Lab\LabHost.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LabProfile.cs" Link="Lab\LabProfile.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\CountingBrowser.cs" Link="Lab\CountingBrowser.cs" />
+  </ItemGroup>
+
+</Project>

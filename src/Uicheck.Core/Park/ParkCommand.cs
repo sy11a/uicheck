@@ -54,7 +54,8 @@ public static class ParkCommand
             arguments.TreeAsserts,
             arguments.ShotAsserts,
             category,
-            arguments.Version);
+            arguments.Version,
+            steps);
         ParkResult result = ParkedTestWriter.Write(request);
         if (result.Error is { } error)
         {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -21,6 +22,9 @@ public sealed class NetCommand : BrowserCommand
 
     // The number of characters of a number of a body that may reach an answer.
     private const int MaxNumber = 80;
+
+    // The number of bytes of a body that is read for a path in it.
+    private const long MaxBodyBytes = 8L * 1024 * 1024;
 
     /// <summary>
     /// Starts the net command.
@@ -231,7 +235,8 @@ public sealed class NetCommand : BrowserCommand
     /// The value token of a JSON path in the body of the answer of a request, as the
     /// answer of the command shows it: a string and an object are quoted as page content,
     /// a number, a boolean and null are shown as they are, a missing path says
-    /// <c>missing</c>, and a body that is not JSON says <c>not-json</c>. The body never
+    /// <c>missing</c>, and a body that is not JSON, cannot be read or holds more than 8 MB
+    /// says <c>not-json</c>. The body never
     /// leaves here whole. The caller owes the probe of the login and the map of the
     /// exceptions that <see cref="BrowserCommand"/> gives the host.
     /// </summary>
@@ -291,7 +296,13 @@ public sealed class NetCommand : BrowserCommand
         }
     }
 
-    // The body of the answer: it is read only when a path in it is asked for.
+    // The body of the answer: it is read only when a path in it is asked for. A body over
+    // the cap is not looked into: the length the site gives is checked before the read (a
+    // length of digits too long for a number counts as over the cap), the size of the body
+    // after it, and the answer says that it is not JSON. A body without a length, compressed
+    // or chunked, can still be read whole before the cap applies: the size the browser
+    // received is no measure of the body (it holds the framing of the chunks, and it is the
+    // compressed size), so it is not looked at.
     private static async Task<string> BodyAsync(NetEntry entry)
     {
         IResponse? response = entry.Response;
@@ -302,13 +313,33 @@ public sealed class NetCommand : BrowserCommand
 
         try
         {
-            return await response.TextAsync().ConfigureAwait(false);
+            string? length = await response.HeaderValueAsync("content-length").ConfigureAwait(false);
+            if (length is not null && IsOverCap(length))
+            {
+                return string.Empty;
+            }
+
+            byte[] body = await response.BodyAsync().ConfigureAwait(false);
+            return body.LongLength > MaxBodyBytes ? string.Empty : Encoding.UTF8.GetString(body);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
             // The body is not there: the answer says that it is not JSON.
             return string.Empty;
         }
+    }
+
+    // Tells whether the length the site gives is over the cap: a length of digits only that
+    // does not fit a number is over it; any other text is no length.
+    private static bool IsOverCap(string length)
+    {
+        if (length.Length is 0 || !length.All(character => char.IsAsciiDigit(character)))
+        {
+            return false;
+        }
+
+        return !long.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out long given)
+            || given > MaxBodyBytes;
     }
 
     // The value of the path in the body: a string is quoted as page content, a number, a

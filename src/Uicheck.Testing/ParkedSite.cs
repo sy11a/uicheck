@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using NUnit.Framework;
 using Uicheck.Acuui;
 using Uicheck.Core;
@@ -12,6 +13,9 @@ namespace Uicheck.Testing;
 // No line of it holds the path of the state directory or of the state of the login.
 internal sealed class ParkedSite
 {
+    // The line of a load of a second site from one overridden state directory.
+    private const string OtherSite = "state directory holds another site: set UICHECK_STATE_DIR per site";
+
     // The layers compiled into the library; the profile of the site picks one. A layer keeps
     // the origin of the first profile it sees, so each site gets a layer of its own.
     private static readonly Func<ISiteLayer>[] _layers = [() => new AcuuiLayer()];
@@ -19,6 +23,10 @@ internal sealed class ParkedSite
     // The layer of each site, by the name, the base URL and the layer of its profile: the
     // caches of a layer live across the tests of the site.
     private static readonly ConcurrentDictionary<(string Site, string BaseUrl, string Layer), ISiteLayer> _siteLayers = new();
+
+    // The site each state directory of the process belongs to, by the whole path. The case of
+    // the path is ignored: on a file system that ignores it, Foo and foo are one directory.
+    private static readonly ConcurrentDictionary<string, string> _claimed = new(StringComparer.OrdinalIgnoreCase);
 
     private ParkedSite(SiteProfile profile, ISiteLayer? layer, HostPaths paths)
     {
@@ -52,6 +60,9 @@ internal sealed class ParkedSite
         }
 
         SiteProfile profile = Find(name) ?? throw Failed("no site: " + name);
+        HostPaths paths = new(state, name);
+        Claim(paths);
+
         ISiteLayer? layer = null;
         if (profile.Layer is { } layerName)
         {
@@ -63,7 +74,86 @@ internal sealed class ParkedSite
             }
         }
 
-        return new ParkedSite(profile, layer, new HostPaths(state, name));
+        return new ParkedSite(profile, layer, paths);
+    }
+
+    // Claims the state directory for the site, overridden or not: the variable names one
+    // directory whatever the site, and two names that differ in case only may name one
+    // directory, so the login of one site would go into the context of another. The first
+    // site loaded from a directory keeps it for the process.
+    private static void Claim(HostPaths paths)
+    {
+        if (string.Equals(_claimed.GetOrAdd(paths.StateDirectory, paths.Site), paths.Site, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        // The line holds neither the directory nor a name of a site.
+        throw Failed(OtherSite);
+    }
+
+    // Tells whether the state of the login belongs to another site: it holds a cookie, and no
+    // cookie whose domain matches the host of the base URL. Only cookies[].domain is read; a
+    // state that does not parse is left to the path it takes today.
+    internal bool IsForAnotherSite(string json)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind is not JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("cookies", out JsonElement cookies)
+                || cookies.ValueKind is not JsonValueKind.Array
+                || cookies.GetArrayLength() is 0)
+            {
+                return false;
+            }
+
+            foreach (JsonElement cookie in cookies.EnumerateArray())
+            {
+                if (cookie.ValueKind is JsonValueKind.Object
+                    && cookie.TryGetProperty("domain", out JsonElement domain)
+                    && domain.ValueKind is JsonValueKind.String
+                    && MatchesHost(domain.GetString()!))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    // Tells whether the domain of a cookie matches the host of the base URL: the host itself,
+    // or a dot-suffix of it. An IP host and localhost match exactly; a leading dot of the
+    // domain is ignored.
+    private bool MatchesHost(string domain)
+    {
+        Uri baseUrl = Profile.BaseUrl;
+        string host = baseUrl.IdnHost.Trim('[', ']');
+        string cookieDomain = domain.StartsWith('.') ? domain[1..] : domain;
+        cookieDomain = cookieDomain.Trim('[', ']');
+        if (cookieDomain.Length is 0)
+        {
+            return false;
+        }
+
+        if (string.Equals(host, cookieDomain, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        bool exact = baseUrl.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
+            || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase);
+        return !exact && host.EndsWith("." + cookieDomain, StringComparison.OrdinalIgnoreCase);
     }
 
     // A new layer of that name; null when no compiled layer has the name.

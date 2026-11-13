@@ -1,4 +1,4 @@
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // One run of a parked test: the variables of the process point at the lab, the NUnit set-up is done
 // (browser, context with the login state, page); the dispose is the tear-down and puts the variables back.

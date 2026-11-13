@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using Uicheck.Testing;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // The environment variables of the process that the helpers read: set for a test, put back after it.
 internal sealed class ParkedEnv : IDisposable

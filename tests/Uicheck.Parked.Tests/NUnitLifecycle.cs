@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // The set-up and the tear-down of the NUnit bases of a page test, called in the order NUnit calls them:
 // the set-up methods from the base to the type, the tear-down methods from the type to the base. The

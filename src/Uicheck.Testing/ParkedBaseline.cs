@@ -107,9 +107,11 @@ internal sealed class ParkedBaseline
     internal void WriteReceived(byte[] bytes) => Io(ReceivedName, () => WriteReplacing(_received, bytes));
 
     // Writes the received text, in place of an older one of the name: a text larger than a
-    // baseline may be is not written.
+    // baseline may be is not written, and the older file is gone before the size is looked
+    // at, so that it never passes for the received text of this run.
     internal void WriteReceived(string text)
     {
+        DeleteReceived();
         byte[] bytes = _utf8.GetBytes(text);
         if (bytes.LongLength > MaxTextBytes)
         {

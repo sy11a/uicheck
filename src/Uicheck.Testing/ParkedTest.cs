@@ -77,6 +77,12 @@ public abstract class ParkedTest : PageTest
             throw ParkedSite.Failed(LoginProbe.Expired(site.Profile).Line);
         }
 
+        if (site.IsForAnotherSite(use.Json))
+        {
+            // The line holds the name of the site only: no domain of a cookie, no path.
+            throw ParkedSite.Failed("login state is for another site: run uicheck login " + site.Profile.Name);
+        }
+
         return new BrowserNewContextOptions { StorageState = use.Json };
     }
 
@@ -184,6 +190,22 @@ public abstract class ParkedTest : PageTest
     }
 
     /// <summary>
+    /// Empties the requests of the page as the mark command empties the net of the host:
+    /// a net step after it sees the requests since the mark only. Before the first open it
+    /// does nothing: the recording starts there.
+    /// </summary>
+    /// <returns>The task of the step.</returns>
+    protected Task MarkAsync()
+    {
+        if (_recorded is not null && ReferenceEquals(_recorded, Page))
+        {
+            _net?.Reset();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// Asserts the requests of the page as the net command lists them: the number of the
     /// matches of the glob, then per listed match the method, the status and, when a value
     /// was given, the value token of the JSON path. The helper waits until at least
@@ -256,7 +278,9 @@ public abstract class ParkedTest : PageTest
     /// Takes the picture of an element as the shot command does and compares it pixel by
     /// pixel with the baseline beside the test, <c>&lt;Name&gt;.&lt;baseline&gt;.verified.png</c>.
     /// The picture is written beside it as <c>&lt;Name&gt;.&lt;baseline&gt;.received.png</c>
-    /// and stays there unless the two are the same.
+    /// and stays there unless the two are the same. <c>&lt;Name&gt;</c> is the simple name
+    /// of the type of the test, without its namespace: two fixtures of one name in one
+    /// directory share their baselines.
     /// </summary>
     /// <param name="address">The address of the element.</param>
     /// <param name="baseline">The name of the baseline: step&lt;n&gt;.</param>
@@ -315,7 +339,11 @@ public abstract class ParkedTest : PageTest
     /// baseline beside the test, <c>&lt;Name&gt;.&lt;baseline&gt;.tree.verified.yml</c>. A
     /// missing or different baseline writes the snapshot of the page beside it as
     /// <c>&lt;Name&gt;.&lt;baseline&gt;.tree.received.yml</c>; the text of the page goes into
-    /// that file only.
+    /// that file only. Without a baseline the snapshot is taken once the region has settled:
+    /// two snapshots 100 ms apart are equal, else the last one within the wait of an
+    /// element. An empty baseline fails the test. <c>&lt;Name&gt;</c> is the simple name of
+    /// the type of the test, without its namespace: two fixtures of one name in one
+    /// directory share their baselines.
     /// </summary>
     /// <param name="address">The address of the region.</param>
     /// <param name="baseline">The name of the baseline: step&lt;n&gt;.</param>
@@ -333,12 +361,18 @@ public abstract class ParkedTest : PageTest
         ILocator region = await RegionAsync(site, address).ConfigureAwait(false);
         if (!files.HasVerified())
         {
-            files.WriteReceived(await SnapshotAsync(region).ConfigureAwait(false));
+            files.WriteReceived(await SettledAsync(region).ConfigureAwait(false));
             throw ParkedSite.Failed(files.NoBaseline);
         }
 
-        string yaml = files.ReadVerifiedText();
-        if (await DifferenceAsync(region, yaml).ConfigureAwait(false) is { } received)
+        // An empty baseline asserts nothing of the region: it is no baseline.
+        string expected = TreeText(files.ReadVerifiedText());
+        if (expected.Length is 0)
+        {
+            throw ParkedSite.Failed("bad baseline: " + files.VerifiedName);
+        }
+
+        if (await DifferenceAsync(region, expected).ConfigureAwait(false) is { } received)
         {
             files.WriteReceived(received);
             throw ParkedSite.Failed("tree differs: baseline=" + files.Stem);
@@ -371,31 +405,70 @@ public abstract class ParkedTest : PageTest
         return region ?? throw ParkedSite.Failed(answer.Line);
     }
 
-    // The aria snapshot of the region when it is not equal to the text of the baseline;
-    // null when it is. The snapshot is taken again until it is equal, waiting no longer
+    // The aria snapshot of the region when it is not equal to the text of the baseline, as
+    // it is compared; null when it is. The snapshot is taken again until it is equal, waiting no longer
     // than an element may take to come. Equal is equal: a region that gained a child is
     // different, and no line of the baseline is a pattern.
-    private static async Task<string?> DifferenceAsync(ILocator region, string yaml)
+    private static async Task<string?> DifferenceAsync(ILocator region, string expected)
     {
-        string expected = TreeText(yaml);
-        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
         long started = TimeProvider.System.GetTimestamp();
-        while (true)
+        string snapshot = await SnapshotAsync(region, started).ConfigureAwait(false);
+        while (!string.Equals(TreeText(snapshot), expected, StringComparison.Ordinal))
         {
-            string snapshot = await SnapshotAsync(region).ConfigureAwait(false);
-            if (string.Equals(TreeText(snapshot), expected, StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            if (TimeProvider.System.GetElapsedTime(started) >= AddressResolver.ElementWait)
+            if (!await PollAsync(started).ConfigureAwait(false) ||
+                await NextSnapshotAsync(region, started).ConfigureAwait(false) is not { } next)
             {
                 return snapshot;
             }
 
-            await Task.Delay(_treePoll, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            snapshot = next;
         }
+
+        return null;
     }
+
+    // The aria snapshot of a region that has settled: two snapshots one poll apart are
+    // equal. When the region does not settle before an element may take to come, the last
+    // snapshot is taken.
+    private static async Task<string> SettledAsync(ILocator region)
+    {
+        long started = TimeProvider.System.GetTimestamp();
+        string snapshot = await SnapshotAsync(region, started).ConfigureAwait(false);
+        while (await PollAsync(started).ConfigureAwait(false))
+        {
+            if (await NextSnapshotAsync(region, started).ConfigureAwait(false) is not { } next)
+            {
+                break;
+            }
+
+            if (string.Equals(TreeText(next), TreeText(snapshot), StringComparison.Ordinal))
+            {
+                return next;
+            }
+
+            snapshot = next;
+        }
+
+        return snapshot;
+    }
+
+    // Waits one poll of a tree step; false when the wait of an element is over, before or
+    // after the poll.
+    private static async Task<bool> PollAsync(long started)
+    {
+        if (Remaining(started) <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        await Task.Delay(_treePoll, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        return Remaining(started) > TimeSpan.Zero;
+    }
+
+    // The part of the wait of an element that is left since the start of the poll.
+    private static TimeSpan Remaining(long started) =>
+        AddressResolver.ElementWait - TimeProvider.System.GetElapsedTime(started);
 
     // The text of a tree as it is compared: the line ends are \n, and one line end at the
     // end is no part of it.
@@ -405,15 +478,40 @@ public abstract class ParkedTest : PageTest
         return unix.EndsWith('\n') ? unix[..^1] : unix;
     }
 
-    // The aria snapshot of the region. It is text of the page: it goes into the received
-    // file only.
-    private static async Task<string> SnapshotAsync(ILocator region)
+    // The aria snapshot of the region, waiting no longer than the part of the wait of an
+    // element that the poll has left; never the wait of Playwright, and at least 1 ms, as
+    // 0 would wait for ever. It is text of the page: it goes into the received file only.
+    private static async Task<string> SnapshotAsync(ILocator region, long started)
     {
         return await StepAsync(
             "tree",
-            async () => await region.AriaSnapshotAsync().ConfigureAwait(false))
+            async () => await region.AriaSnapshotAsync(SnapshotOptions(started)).ConfigureAwait(false))
             .ConfigureAwait(false);
     }
+
+    // A later snapshot of the poll; null when the wait ran out while it was taken, so that
+    // the poll ends with the snapshot before it.
+    private static async Task<string?> NextSnapshotAsync(ILocator region, long started)
+    {
+        return await StepAsync(
+            "tree",
+            async () =>
+            {
+                try
+                {
+                    return await region.AriaSnapshotAsync(SnapshotOptions(started)).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    return null;
+                }
+            })
+            .ConfigureAwait(false);
+    }
+
+    // The options of a snapshot of the poll.
+    private static LocatorAriaSnapshotOptions SnapshotOptions(long started) =>
+        new() { Timeout = (float)Math.Max(Remaining(started).TotalMilliseconds, 1) };
 
     // Asserts one listed match: the lines hold the method, the status and the value token
     // only, never the URL, a header or a body.

@@ -2,7 +2,7 @@ using Uicheck.Core.Shots;
 using Uicheck.Testing;
 using Xunit;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // The tree and shot helpers of a parked test: the baseline beside the test, the received file the run
 // writes beside it, and the lines that name the files of the baseline and never the directory or the text
@@ -254,6 +254,74 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         AssertClean(message);
         Assert.Equal([TreeVerified], Names(_dir));
         Assert.Equal(size, new FileInfo(InDir(TreeVerified)).Length);
+    }
+
+    // ---- tree: the settled snapshot, an empty baseline, a snapshot over the cap (fix #45 items 4 and 6) ----
+
+    // The region ticks every 25 ms for two seconds after the click, then stops on "settled": the received file of a
+    // step without a baseline holds the state the region settled on, not the one of the moment of the step.
+    // Fails on 848a290 (the received file holds a tick).
+    [Fact]
+    public async Task ExpectTree_NoBaseline_TheReceivedFileHoldsTheSettledRegionAsync()
+    {
+        await using ParkedRun run = await _start();
+        await run.Test.OpenStepAsync("/__settle");
+        await run.Test.ActStepAsync("css:#go");
+
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync("css:#late", "step1", Source));
+
+        Assert.Equal("no baseline: " + TreeVerified + " (accept " + TreeReceived + ")", message);
+        string received = await File.ReadAllTextAsync(InDir(TreeReceived), TestContext.Current.CancellationToken);
+        Assert.Contains("settled", received, StringComparison.Ordinal);
+        Assert.DoesNotContain("tick", received, StringComparison.Ordinal);
+        Assert.DoesNotContain("idle", received, StringComparison.Ordinal);
+    }
+
+    // A baseline that is empty once the line ends and the byte order mark are taken off asserts nothing.
+    // Fails on 848a290 (tree differs, and a received file is written).
+    [Theory]
+    [InlineData("")]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("bom")]
+    [InlineData("bom\r\n")]
+    public async Task ExpectTree_AnEmptyBaseline_IsBadBaselineAndNoReceivedFileIsWrittenAsync(string text)
+    {
+        byte[] bytes = text.StartsWith("bom", StringComparison.Ordinal)
+            ? [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.ASCII.GetBytes(text[3..])]
+            : System.Text.Encoding.ASCII.GetBytes(text);
+        await using ParkedRun run = await OpenedAsync();
+        await File.WriteAllBytesAsync(InDir(TreeVerified), bytes, TestContext.Current.CancellationToken);
+
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+
+        Assert.Equal("bad baseline: " + TreeVerified, message);
+        AssertClean(message);
+        Assert.Equal([TreeVerified], Names(_dir));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(InDir(TreeVerified), TestContext.Current.CancellationToken));
+    }
+
+    // A snapshot over the cap of a baseline is not written, and the received file of an older run is gone: it never
+    // passes for the snapshot of this run. Fails on 848a290 (the older file stays).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExpectTree_AnOversizedSnapshot_LeavesNoOlderReceivedFileAsync(bool withBaseline)
+    {
+        await using ParkedRun run = await _start();
+        await run.Test.OpenStepAsync("/__bigtree");
+        await File.WriteAllTextAsync(InDir(TreeReceived), "OLD RUN", TestContext.Current.CancellationToken);
+        if (withBaseline)
+        {
+            await File.WriteAllTextAsync(InDir(TreeVerified), "- paragraph: other\n", TestContext.Current.CancellationToken);
+        }
+
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync("css:#bigtext", "step1", Source));
+
+        Assert.Equal("baseline io failed: " + TreeReceived, message);
+        AssertClean(message);
+        string[] left = withBaseline ? [TreeVerified] : [];
+        Assert.Equal(left, Names(_dir));
     }
 
     [Fact]

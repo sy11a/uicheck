@@ -19,7 +19,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
     <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
-    <ProjectReference Include="..\..\src\Uicheck.Testing\Uicheck.Testing.csproj" />
     <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
   </ItemGroup>
 

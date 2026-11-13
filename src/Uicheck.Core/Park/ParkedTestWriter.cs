@@ -42,9 +42,10 @@ public static class ParkedTestWriter
         int replayed = 0;
         int asserts = 0;
         int skipped = 0;
-        foreach (ParkStep step in request.Steps)
+        for (int index = 0; index < request.Steps.Count; index++)
         {
-            StepCall call = CallOf(step, request);
+            ParkStep step = request.Steps[index];
+            StepCall call = CallOf(index, request);
             if (call.Error is not null)
             {
                 return ParkResult.Failed(call.Error);
@@ -67,8 +68,9 @@ public static class ParkedTestWriter
             : ParkResult.Written(Source(request, body.ToString()), replayed, asserts, skipped);
     }
 
-    // The line that refuses the test before any step is mapped: the name, the site, a
-    // step that failed in the journal, a marked step of the wrong command.
+    // The line that refuses the test before any step is mapped: the name, the site, a net
+    // step that needs the steps before the range, a step that failed in the journal, a
+    // marked step of the wrong command.
     private static string? Refusal(ParkRequest request)
     {
         if (!ParkName.IsValid(request.Name))
@@ -79,6 +81,11 @@ public static class ParkedTestWriter
         if (!SiteName.IsValid(request.Site))
         {
             return "bad site name";
+        }
+
+        if (NetCall.RangeRefusal(request.Journal, request.Steps) is { } needsSteps)
+        {
+            return needsSteps;
         }
 
         ParkStep? failed = request.Steps.FirstOrDefault(step => step.Code is not 0);
@@ -109,10 +116,11 @@ public static class ParkedTestWriter
         return null;
     }
 
-    // The call of one step: the name of the command is matched against the fixed list and
-    // never echoed.
-    private static StepCall CallOf(ParkStep step, ParkRequest request)
+    // The call of the step at that index: the name of the command is matched against the
+    // fixed list and never echoed.
+    private static StepCall CallOf(int index, ParkRequest request)
     {
+        ParkStep step = request.Steps[index];
         return step.Command switch
         {
             "open" => ReplayCall.Of(step, "open", "OpenAsync", needed: 1),
@@ -120,7 +128,9 @@ public static class ParkedTestWriter
             "act" => ReplayCall.Of(step, "act", "ActAsync", needed: 1),
             GetCall.Command => GetCall.Of(step),
             NetCall.Command => NetCall.Of(step),
+            CacheCall.Command when MarkCall.IsReset(step) => MarkCall.Of(request.Steps, index),
             CacheCall.Command => CacheCall.Of(step),
+            MarkCall.Command => MarkCall.Of(request.Steps, index),
             BaselineCall.Tree when request.TreeAsserts.Contains(step.Number) => BaselineCall.TreeOf(step),
             BaselineCall.Shot when request.ShotAsserts.Contains(step.Number) => BaselineCall.ShotOf(step),
             _ => StepCall.Skip,

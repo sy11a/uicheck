@@ -24,6 +24,7 @@ public sealed class ParkedTestSurfaceTests
         "protected Task ExpectNetAsync(string glob, string path, int count, params NetExpect[] expected)",
         "protected Task ExpectShotAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
         "protected Task ExpectTreeAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
+        "protected Task MarkAsync()",
         "protected Task OpenAsync(params string[] args)",
         "protected Task SetAsync(params string[] args)",
         "public const string SiteVariable",
@@ -85,7 +86,7 @@ public sealed class ParkedTestSurfaceTests
                 .Where(m => IsVisible(m) && m.Name.EndsWith("Async", StringComparison.Ordinal) && !IsCompilerGenerated(m)),
         ];
 
-        Assert.Equal(8, helpers.Length);
+        Assert.Equal(9, helpers.Length);
         Assert.All(helpers, m => Assert.True(m.IsFamily && !m.IsPublic, m.Name));
         Assert.All(helpers, m => Assert.Equal(typeof(Task), m.ReturnType));
     }

@@ -3,7 +3,7 @@ using System.Reflection;
 using Uicheck.Core.Sites;
 using Xunit;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // A throw-away config directory and state directory for the tests of the site and of the login state of a
 // parked test: the names hold recognisable secrets, and so does the state file, so that a line that leaks

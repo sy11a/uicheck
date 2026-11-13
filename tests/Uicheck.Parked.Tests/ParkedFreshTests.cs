@@ -1,7 +1,7 @@
 using Uicheck.Core.Host;
 using Xunit;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // The fresh helper of a parked test: the cache command of the host without arguments judges the page, and
 // a page that is not fresh fails the test with the line of the host (decision 0002 B7, B11). The test that

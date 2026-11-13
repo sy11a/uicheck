@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Uicheck.Core.Park;
 
 // The net step: the count of the matches, then per listed match the method, the status
@@ -37,4 +39,63 @@ internal static class NetCall
 
         return StepCall.Of(step, Command, call.Build(), isAssert: true);
     }
+
+    // The line that refuses a range whose first net step would count requests the test never
+    // sees: the net of the host held the requests since the last mark, cache clear or restart
+    // of the host (an open does not empty it), the net of the test holds those since its first
+    // open. A mark or a cache clear in the range before the net step is replayed and empties
+    // both; else the steps before the range, back to the last mark or cache clear, must hold
+    // no open. Null when the net step can hold.
+    internal static string? RangeRefusal(IReadOnlyList<ParkStep> journal, IReadOnlyList<ParkStep> range)
+    {
+        if (range.Count is 0)
+        {
+            return null;
+        }
+
+        foreach (ParkStep step in range)
+        {
+            if (MarkCall.IsReset(step))
+            {
+                return null;
+            }
+
+            if (string.Equals(step.Command, Command, StringComparison.Ordinal))
+            {
+                return OpenBefore(journal, range[0].Number) ? NeedsSteps(step) : null;
+            }
+        }
+
+        return null;
+    }
+
+    // Tells whether an open comes before the step of that number with no mark or cache clear
+    // in between.
+    private static bool OpenBefore(IReadOnlyList<ParkStep> journal, int number)
+    {
+        for (int index = journal.Count - 1; index >= 0; index--)
+        {
+            ParkStep step = journal[index];
+            if (step.Number >= number)
+            {
+                continue;
+            }
+
+            if (MarkCall.IsReset(step))
+            {
+                return false;
+            }
+
+            if (string.Equals(step.Command, "open", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The refusal of a net step that needs the steps before the range.
+    private static string NeedsSteps(ParkStep step) =>
+        string.Create(CultureInfo.InvariantCulture, $"step {step.Number} net needs the steps since the last mark");
 }

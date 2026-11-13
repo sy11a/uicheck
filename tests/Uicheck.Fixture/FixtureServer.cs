@@ -30,7 +30,29 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private const string LoginPrefix = "/__login/";
     private const string LoginCookie = "lab_session";
 
+    // The buttons of /__bigpage: 8 MiB + 1 is over the cap of a body, 8 MiB - 1 just under it. The page reads the
+    // whole body, or the browser stops the download of a body nobody reads and the request never ends.
+    private const string BigPage =
+        "<!doctype html><html><head><title>big lab</title></head><body><h1>big lab</h1>" +
+        "<button id=\"over-length\" onclick=\"big('length/8388609')\">Over length</button>" +
+        "<button id=\"over-chunked\" onclick=\"big('chunked/8388609')\">Over chunked</button>" +
+        "<button id=\"under-length\" onclick=\"big('length/8388607')\">Under length</button>" +
+        "<button id=\"under-chunked\" onclick=\"big('chunked/8388607')\">Under chunked</button>" +
+        "<script>function big(p){fetch('/__big/'+p).then(function(r){return r.arrayBuffer();});}</script>" +
+        "</body></html>";
+
+    // The region of /__settle: idle until the click, then a new text every 25 ms for two seconds, then settled.
+    private const string SettlePage =
+        "<!doctype html><html><head><title>settle lab</title></head><body><h1>settle lab</h1>" +
+        "<button id=\"go\">Go</button><section id=\"late\" aria-label=\"Late\"><p id=\"late-text\">idle</p></section>" +
+        "<script>document.getElementById('go').addEventListener('click',function(){var n=0;var t=setInterval(function(){" +
+        "n++;var p=document.getElementById('late-text');if(n>=80){clearInterval(t);p.textContent='settled';}" +
+        "else{p.textContent='tick '+n;}},25);});</script></body></html>";
+
     private readonly WebApplication _app;
+
+    // The raw route: a Content-Length of 30 digits, which Kestrel refuses to send.
+    private readonly RawLengthRoute _raw = new();
     private readonly Lock _lock = new();
     private readonly HashSet<string> _sessions = new(StringComparer.Ordinal);
     private readonly List<string> _requested = [];
@@ -113,6 +135,11 @@ public sealed partial class FixtureServer : IAsyncDisposable
             lock (server._lock)
             {
                 server._requested.Add(context.Request.Path.Value ?? "/");
+            }
+
+            if (await server._raw.TryServePageAsync(context).ConfigureAwait(false))
+            {
+                return;
             }
 
             await server.HandleAsync(context).ConfigureAwait(false);
@@ -232,12 +259,76 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _raw.Dispose();
         await _app.StopAsync(CancellationToken.None).ConfigureAwait(false);
         await _app.DisposeAsync().ConfigureAwait(false);
     }
 
     [GeneratedRegex(@"^/Scripts/Screens/(?<id>[A-Z0-9]+)\.(?<hash>[0-9a-f]+)\.bundle\.js$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex BundlePath { get; }
+
+    [GeneratedRegex(@"^/__big/(?<kind>length|chunked)/(?<bytes>[0-9]{2,8})$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BigBodyPath { get; }
+
+    // The pages of the parked helpers: /__bigpage fetches a JSON body just over or just under 8 MB, with a
+    // Content-Length or chunked; /__big/<length|chunked>/<bytes> serves it; /__settle ticks a region for two
+    // seconds after a click and then stops on "settled"; /__bigtree holds a region of more than 1 MB of text.
+    private static async Task<bool> HandleParkedPagesAsync(HttpContext context, string path)
+    {
+        string? page = path switch
+        {
+            "/__bigpage" => BigPage,
+            "/__settle" => SettlePage,
+            "/__bigtree" => "<!doctype html><html><head><title>bigtree lab</title></head><body><h1>bigtree lab</h1>" +
+                "<main id=\"bigtext\"><p>" + string.Concat(Enumerable.Repeat("word ", 220_000)) + "</p></main></body></html>",
+            _ => null,
+        };
+        if (page is not null)
+        {
+            await WriteTextAsync(context, 200, page, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            return true;
+        }
+
+        Match big = BigBodyPath.Match(path);
+        if (!big.Success)
+        {
+            return false;
+        }
+
+        int bytes = int.Parse(big.Groups["bytes"].Value, NumberStyles.None, CultureInfo.InvariantCulture);
+        await WriteBigBodyAsync(context, bytes, chunked: big.Groups["kind"].Value is "chunked").ConfigureAwait(false);
+        return true;
+    }
+
+    // Exactly that many bytes of JSON whose status is "Big": with a Content-Length, or in flushed pieces without one,
+    // which Kestrel sends chunked.
+    private static async Task WriteBigBodyAsync(HttpContext context, int bytes, bool chunked)
+    {
+        byte[] head = Encoding.ASCII.GetBytes("{\"status\":\"Big\",\"pad\":\"");
+        byte[] tail = Encoding.ASCII.GetBytes("\"}");
+        byte[] body = new byte[Math.Max(bytes, head.Length + tail.Length)];
+        head.CopyTo(body, 0);
+        body.AsSpan(head.Length, body.Length - head.Length - tail.Length).Fill((byte)'x');
+        tail.CopyTo(body, body.Length - tail.Length);
+
+        HttpResponse response = context.Response;
+        response.StatusCode = 200;
+        response.ContentType = "application/json";
+        response.Headers.CacheControl = "no-store";
+        if (!chunked)
+        {
+            response.ContentLength = body.Length;
+            await response.Body.WriteAsync(body, context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
+        const int piece = 64 * 1024;
+        for (int offset = 0; offset < body.Length; offset += piece)
+        {
+            await response.Body.WriteAsync(body.AsMemory(offset, Math.Min(piece, body.Length - offset)), context.RequestAborted).ConfigureAwait(false);
+            await response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+        }
+    }
 
     private static async Task WriteTextAsync(HttpContext context, int status, string body, string contentType, string? cacheControl = null, string? etag = null)
     {
@@ -410,6 +501,11 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 "<label for=\"pick\">Pick</label><select id=\"pick\"><option value=\"a\">Alpha</option><option value=\"b\">Beta</option></select>" +
                 "<label><input id=\"agree\" type=\"checkbox\"> Agree</label></body></html>";
             await WriteTextAsync(context, 200, controlsPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            return;
+        }
+
+        if (await HandleParkedPagesAsync(context, path).ConfigureAwait(false))
+        {
             return;
         }
 

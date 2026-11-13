@@ -1,6 +1,7 @@
+using Uicheck.Browser.Tests;
 using Xunit;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 // A lab (fixture site, state directory with the login, host) with a sites.json that names it, and the
 // variables of the process that point the helpers at both.

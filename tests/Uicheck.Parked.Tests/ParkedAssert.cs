@@ -1,7 +1,8 @@
+using Uicheck.Browser.Tests;
 using Uicheck.Core.Host;
 using Xunit;
 
-namespace Uicheck.Browser.Tests;
+namespace Uicheck.Parked.Tests;
 
 internal static class ParkedAssert
 {
