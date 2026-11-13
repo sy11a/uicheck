@@ -13,7 +13,7 @@ internal sealed class WrapperCache
     /// <summary>
     /// The wrapper of a screen: the kept one, or the one the fetch brings.
     /// </summary>
-    /// <param name="origin">The origin of the site, as <see cref="Uri.GetLeftPart(UriPartial)"/> gives it for the authority.</param>
+    /// <param name="origin">The origin of the site, as <see cref="Uicheck.Core.Sites.SiteOrigin.Of(Uri)"/> gives it.</param>
     /// <param name="screen">The screen id.</param>
     /// <param name="fetch">The fetch of the wrapper; null means that there is none.</param>
     /// <param name="build">The build of the screen; empty when it is not known, and then nothing is kept.</param>

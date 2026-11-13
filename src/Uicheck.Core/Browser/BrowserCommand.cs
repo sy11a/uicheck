@@ -343,7 +343,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         // shown as it is only when it is the origin of the site: the page may have gone
         // somewhere else, and that host is text of the page.
         string origin = SiteAddress.Origin(last);
-        string shown = origin == SiteAddress.Origin(profile.BaseUrl)
+        string shown = SiteOrigin.Same(last, profile.BaseUrl)
             ? origin
             : PageText.Quote(origin);
         return opened ? shown + PageText.Path(last.AbsolutePath) : null;

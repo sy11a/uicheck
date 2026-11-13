@@ -51,6 +51,96 @@ public sealed class AcuuiLayerTests
     public void OpenUrl_AnythingElse_IsNull(string text)
         => Assert.Null(new AcuuiLayer().OpenUrl(Profile(), text));
 
+    private static SiteProfile Profile(string text) => Profile() with { BaseUrl = new Uri(text) };
+
+    [Fact]
+    public void ForSite_TheSameOriginTwice_IsTrue()
+    {
+        AcuuiLayer layer = new();
+
+        Assert.True(layer.ForSite(Profile()));
+        Assert.True(layer.ForSite(Profile()));
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:41234/other/path/")]
+    [InlineData("HTTP://127.0.0.1:41234")]
+    public void ForSite_TheSameOriginWrittenOtherwise_IsTrue(string text)
+    {
+        AcuuiLayer layer = new();
+
+        Assert.True(layer.ForSite(Profile()));
+        Assert.True(layer.ForSite(Profile(text)));
+    }
+
+    [Fact]
+    public void ForSite_AnotherHostCaseAndTheDefaultPort_IsTheSameOrigin()
+    {
+        AcuuiLayer layer = new();
+
+        Assert.True(layer.ForSite(Profile("https://Lab.Example/")));
+        Assert.True(layer.ForSite(Profile("https://lab.example:443/x/")));
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:41235/")]
+    [InlineData("https://127.0.0.1:41234/")]
+    [InlineData("http://localhost:41234/")]
+    public void ForSite_AnotherOrigin_IsFalseAndTheFirstOriginStays(string other)
+    {
+        AcuuiLayer layer = new();
+        Assert.True(layer.ForSite(Profile()));
+
+        bool second = layer.ForSite(Profile(other));
+
+        Assert.False(second);
+        Assert.False(layer.ForSite(Profile(other)));
+        Assert.True(layer.ForSite(Profile()));
+        Assert.Equal(new Uri("http://127.0.0.1:41234/screen/SO301000"), layer.OpenUrl(Profile(), "SO301000"));
+    }
+
+    [Fact]
+    public void ForSite_AnotherOriginFirst_ThatOriginIsTheSiteOfTheLayer()
+    {
+        AcuuiLayer layer = new();
+        Assert.True(layer.ForSite(Profile("http://127.0.0.1:41235/")));
+
+        Assert.False(layer.ForSite(Profile()));
+    }
+
+    [Fact]
+    public void OpenUrl_AProfileOfAnotherOrigin_FailsWithTheLayerServesAnotherSite()
+    {
+        AcuuiLayer layer = new();
+        Assert.True(layer.ForSite(Profile()));
+
+        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
+            () => layer.OpenUrl(Profile("http://127.0.0.1:41235/"), "SO301000"));
+
+        Assert.Equal("the layer serves another site", failure.Message);
+    }
+
+    [Fact]
+    public void OpenUrl_OnALayerWithoutASite_TakesTheSiteOfTheProfile()
+    {
+        AcuuiLayer layer = new();
+
+        _ = layer.OpenUrl(Profile(), "SO301000");
+
+        Assert.False(layer.ForSite(Profile("http://127.0.0.1:41235/")));
+    }
+
+    [Fact]
+    public void ForSite_TwoInstances_EachServeTheirOwnOrigin()
+    {
+        AcuuiLayer first = new();
+        AcuuiLayer second = new();
+
+        Assert.True(first.ForSite(Profile()));
+        Assert.True(second.ForSite(Profile("http://127.0.0.1:41235/")));
+        Assert.Equal(new Uri("http://127.0.0.1:41235/screen/SO301000"), second.OpenUrl(Profile("http://127.0.0.1:41235/"), "SO301000"));
+    }
+
     [Fact]
     public void CacheLine_StaleBuilds_SaysYes()
     {

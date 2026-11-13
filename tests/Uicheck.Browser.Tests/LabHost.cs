@@ -40,7 +40,16 @@ internal sealed class LabHost : IAsyncDisposable
         Func<SiteProfile, SiteProfile>? shape = null)
     {
         LabHost lab = new();
-        await lab.InitAsync(login, withBuild, acuui, busyWait, shape);
+        await lab.InitAsync(login, withBuild, acuui, busyWait, shape, new LabSite());
+        return lab;
+    }
+
+    // A lab whose profile differs from the plain one: its base URL (another host name of the
+    // loopback, another path) or the layer the host is given.
+    public static async Task<LabHost> StartAsync(bool login, bool acuui, LabSite site)
+    {
+        LabHost lab = new();
+        await lab.InitAsync(login, withBuild: false, acuui, busyWait: null, shape: null, site);
         return lab;
     }
 
@@ -117,11 +126,17 @@ internal sealed class LabHost : IAsyncDisposable
         return dir;
     }
 
-    private async Task InitAsync(bool login, bool withBuild, bool acuui, TimeSpan? busyWait, Func<SiteProfile, SiteProfile>? shape)
+    private async Task InitAsync(
+        bool login,
+        bool withBuild,
+        bool acuui,
+        TimeSpan? busyWait,
+        Func<SiteProfile, SiteProfile>? shape,
+        LabSite site)
     {
         Fixture = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
         Paths = new HostPaths(MakeStateDirectory(), "lab");
-        SiteProfile profile = LabProfile.Make(Fixture.BaseAddress, withBuild, acuui ? "acuui" : null);
+        SiteProfile profile = LabProfile.Make(site.BaseAddress(Fixture.BaseAddress), withBuild, acuui ? "acuui" : null);
 
         if (login)
         {
@@ -139,10 +154,21 @@ internal sealed class LabHost : IAsyncDisposable
             profile = shape(profile);
         }
 
+        _server = new HostServer(Paths, MakeOptions(profile, acuui, busyWait, site), Environment.ProcessId);
+        _outcome = Task.Run(async () => await _server.RunAsync(_cancel.Token), CancellationToken.None);
+
+        // The client waits for the host to come up.
+        HostReply ping = await AskAsync("default", "ping");
+        Assert.Equal(0, ping.Code);
+    }
+
+    // The options of the host: the profile, the layer and a browser that counts its contexts.
+    private HostOptions MakeOptions(SiteProfile profile, bool acuui, TimeSpan? busyWait, LabSite site)
+    {
         HostOptions options = new()
         {
             Profile = profile,
-            SiteLayer = acuui ? new AcuuiLayer() : null,
+            SiteLayer = site.Layer ?? (acuui ? new AcuuiLayer() : null),
             BrowserFactory = made =>
             {
                 // The same pair as BrowserFactory.Create gives, with the count of the contexts in between.
@@ -163,12 +189,7 @@ internal sealed class LabHost : IAsyncDisposable
             };
         }
 
-        _server = new HostServer(Paths, options, Environment.ProcessId);
-        _outcome = Task.Run(async () => await _server.RunAsync(_cancel.Token), CancellationToken.None);
-
-        // The client waits for the host to come up.
-        HostReply ping = await AskAsync("default", "ping");
-        Assert.Equal(0, ping.Code);
+        return options;
     }
 
     // A command of the tests only: the page of the session is gone, as the close or the crash of the page tells the

@@ -102,6 +102,114 @@ public sealed class SiteProfilesTests : IDisposable
         Assert.Equal("sites.json: loginProbe.url must be on the site's origin (line 2)", probe.Error);
     }
 
+    [Theory]
+    [InlineData("https://agent@lab.example/")]
+    [InlineData("https://agent:" + Secret + "@lab.example/")]
+    [InlineData("https://:" + Secret + "@lab.example/")]
+    public void Load_ABaseUrlWithAUserOrAPassword_IsRefusedWithoutEchoingIt(string text)
+    {
+        SiteProfilesResult result = Load(Site("{ \"baseUrl\": \"" + text + "\", \"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" } }"));
+
+        Assert.False(result.IsLoaded);
+        Assert.Null(result.Profiles);
+        Assert.Equal("sites.json: baseUrl must not hold a user or a password (line 1)", result.Error);
+        Assert.DoesNotContain(Secret, result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("agent", result.Error, StringComparison.Ordinal);
+    }
+
+    // A user or a password in loginUrl, loginProbe.url or build.server, absolute or in a form that only
+    // the resolution against the base makes absolute (backslashes after the scheme), is refused before the
+    // origin is looked at, and the line names the field, never the user or the password (#34). The text
+    // is JSON as written in the file: the backslashes are escaped.
+    [Theory]
+    [InlineData("loginUrl", "https://agent@lab.example.com/x")]
+    [InlineData("loginUrl", "https://agent:" + Secret + "@lab.example.com/x")]
+    [InlineData("loginUrl", "https://:" + Secret + "@lab.example.com/x")]
+    [InlineData("loginUrl", "https://agent:" + Secret + "@other.example.com/x")]
+    [InlineData("loginUrl", "https:\\\\\\\\agent:" + Secret + "@lab.example.com/x")]
+    [InlineData("loginUrl", "https:/\\\\agent:" + Secret + "@lab.example.com/x")]
+    [InlineData("loginProbe.url", "https://agent@lab.example.com/x")]
+    [InlineData("loginProbe.url", "https://agent:" + Secret + "@lab.example.com/x")]
+    [InlineData("loginProbe.url", "https://:" + Secret + "@lab.example.com/x")]
+    [InlineData("loginProbe.url", "https://agent:" + Secret + "@other.example.com/x")]
+    [InlineData("loginProbe.url", "https:\\\\\\\\agent:" + Secret + "@lab.example.com/x")]
+    [InlineData("loginProbe.url", "https:/\\\\agent:" + Secret + "@lab.example.com/x")]
+    [InlineData("build.server", "https://agent@lab.example.com/x")]
+    [InlineData("build.server", "https://agent:" + Secret + "@lab.example.com/x")]
+    [InlineData("build.server", "https://:" + Secret + "@lab.example.com/x")]
+    [InlineData("build.server", "https://agent:" + Secret + "@other.example.com/x")]
+    [InlineData("build.server", "https:\\\\\\\\agent:" + Secret + "@lab.example.com/x")]
+    [InlineData("build.server", "https:/\\\\agent:" + Secret + "@lab.example.com/x")]
+    public void Load_AUrlOfThePagesWithAUserOrAPassword_IsRefusedWithTheFieldWithoutEchoingIt(string field, string text)
+    {
+        string login = field is "loginUrl" ? text : "/login";
+        string probe = field is "loginProbe.url" ? text : "/";
+        string server = field is "build.server" ? text : "/build";
+
+        SiteProfilesResult result = Load(Site(
+            "{ \"baseUrl\": \"https://lab.example.com/\", \"loginUrl\": \"" + login + "\", \"loginProbe\": { \"url\": \"" + probe +
+            "\", \"selector\": \"#x\" }, \"build\": { \"server\": \"" + server + "\" } }"));
+
+        Assert.False(result.IsLoaded);
+        Assert.Null(result.Profiles);
+        Assert.Equal("sites.json: " + field + " must not hold a user or a password (line 1)", result.Error);
+        Assert.DoesNotContain(Secret, result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("agent", result.Error, StringComparison.Ordinal);
+    }
+
+    // The same origin written with another host case, an explicit default port, or the other form of an
+    // international host: loginUrl, loginProbe.url and build.server are on the origin of the site.
+    [Theory]
+    [InlineData("https://lab.example.com/", "https://LAB.Example.COM/x")]
+    [InlineData("https://lab.example.com/", "https://lab.example.com:443/x")]
+    [InlineData("https://lab.example.com:443/", "https://lab.example.com/x")]
+    [InlineData("http://lab.example.com/", "http://lab.example.com:80/x")]
+    [InlineData("https://bücher.example/", "https://xn--bcher-kva.example/x")]
+    [InlineData("https://xn--bcher-kva.example/", "https://bücher.example/x")]
+    [InlineData("https://xn--bcher-kva.example/", "https://BÜCHER.example:443/x")]
+    public void Load_UrlsOnTheOriginWrittenOtherwise_AreAccepted(string site, string page)
+    {
+        SiteProfilesResult result = Load(Site(
+            "{ \"baseUrl\": \"" + site + "\", \"loginUrl\": \"" + page + "\", \"loginProbe\": { \"url\": \"" + page +
+            "\", \"selector\": \"#x\" }, \"build\": { \"server\": \"" + page + "\" } }"));
+
+        Assert.True(result.IsLoaded, result.Error);
+        SiteProfile profile = Assert.IsType<SiteProfile>(result.Profiles!.Find("a"));
+        Assert.Equal(new Uri(page), profile.LoginUrl);
+        Assert.Equal(new Uri(page), profile.LoginProbe.Url);
+        Assert.Equal(new Uri(page), profile.Build!.Server);
+    }
+
+    [Theory]
+    [InlineData("https://lab.example.com:8443/x")]
+    [InlineData("http://lab.example.com/x")]
+    [InlineData("https://other.example.com/x")]
+    [InlineData("https://lab.example.com./x")]
+    [InlineData("https://xn--bcher-kva.example/x")]
+    public void Load_ABuildServerOutsideTheOrigin_IsRefusedWithTheLine(string text)
+    {
+        SiteProfilesResult result = Load(Site(
+            "{ \"baseUrl\": \"https://lab.example.com/\", \"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" },\n" +
+            " \"build\": { \"server\": \"" + text + "\" } }"));
+
+        Assert.False(result.IsLoaded);
+        Assert.Equal("sites.json: build.server must be on the site's origin (line 2)", result.Error);
+    }
+
+    [Theory]
+    [InlineData("https://lab.example.com:8443/x")]
+    [InlineData("http://lab.example.com/x")]
+    [InlineData("https://other.example.com/x")]
+    public void Load_ALoginUrlOfAnotherPortSchemeOrHost_WithAUnicodeBase_IsRefusedWithTheLine(string text)
+    {
+        SiteProfilesResult result = Load(Site(
+            "{ \"baseUrl\": \"https://bücher.example/\", \"loginUrl\": \"" + text.Replace("lab.example.com", "bücher.example", StringComparison.Ordinal) +
+            "\", \"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" } }"));
+
+        Assert.False(result.IsLoaded);
+        Assert.Equal("sites.json: loginUrl must be on the site's origin (line 1)", result.Error);
+    }
+
     [Fact]
     public void Load_UnknownPropertyWithAControlCharacterInTheKey_DoesNotEchoTheKey()
     {

@@ -18,6 +18,10 @@ public sealed class DeadPageTests
     // The longest a pair of commands may take: two reopens of 30 s at most each, and some room.
     private static readonly TimeSpan _bound = TimeSpan.FromSeconds(80);
 
+    // The wait for a turn of a lab whose commands queue behind a restart of another session: a restart under load
+    // takes longer than the default of 5 s, and the busy answer would then be right. It stays below the bound.
+    private static readonly TimeSpan _turnWait = TimeSpan.FromSeconds(60);
+
     private static string Restarted(LabHost lab, string what, string path) =>
         what + " restarted: reopened " + lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority) + path + ", marks lost; ";
 
@@ -115,7 +119,8 @@ public sealed class DeadPageTests
     [Fact]
     public async Task BrowserGone_BothSessionsAskAtOnce_OneLaunchAndBothAnswerAsync()
     {
-        await using LabHost lab = await LabHost.StartAsync(login: true);
+        // the command that comes second waits for its turn behind the launch the first one runs
+        await using LabHost lab = await LabHost.StartAsync(login: true, busyWait: _turnWait);
         _ = await TwoSessionsAsync(lab, Home);
         int generation = lab.Counting!.Generation;
 
@@ -276,7 +281,8 @@ public sealed class DeadPageTests
     [Fact]
     public async Task DeadPage_WhileTheOtherSessionsCommandIsQueued_BothAnswerAsync()
     {
-        await using LabHost lab = await LabHost.StartAsync(login: true);
+        // the commands of b wait for their turn behind the reopen of the page of a
+        await using LabHost lab = await LabHost.StartAsync(login: true, busyWait: _turnWait);
         _ = await TwoSessionsAsync(lab, Home);
         int generation = lab.Counting!.Generation;
 

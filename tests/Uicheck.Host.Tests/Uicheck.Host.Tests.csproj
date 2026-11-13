@@ -37,6 +37,7 @@
     <Compile Include="..\Uicheck.Browser.Tests\LabProfile.cs" Link="Lab\LabProfile.cs" />
     <Compile Include="..\Uicheck.Browser.Tests\CountingBrowser.cs" Link="Lab\CountingBrowser.cs" />
     <Compile Include="..\Uicheck.Browser.Tests\HangingClose.cs" Link="Lab\HangingClose.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LabSite.cs" Link="Lab\LabSite.cs" />
     <Compile Include="..\Uicheck.Browser.Tests\LoggedInAcuuiLab.cs" Link="Lab\LoggedInAcuuiLab.cs" />
   </ItemGroup>
 

@@ -55,18 +55,17 @@ internal sealed class AcuuiMapCommand : Uicheck.Core.Browser.BrowserCommand
 
         // The cookies of the login live in the context: the fetch works on a blank page.
         // The wrapper comes from the origin of the site only; a build marker only from a page on it.
-        _layer.KnowSite(profile);
-        string origin = profile.BaseUrl.GetLeftPart(UriPartial.Authority);
+        Uri site = _layer.SiteFor(profile);
         string build = string.Empty;
         if (Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url)
-            && string.Equals(url.GetLeftPart(UriPartial.Authority), origin, StringComparison.Ordinal)
+            && SiteOrigin.Same(url, site)
             && string.Equals(ScreenAddress.ScreenFromUrl(url), screen, StringComparison.Ordinal))
         {
             build = await _layer.BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty;
         }
 
         ScreenWrapper? wrapper = await _layer
-            .WrapperAsync(page.Context, origin, screen, build, cancellationToken)
+            .WrapperAsync(page.Context, site, screen, build, cancellationToken)
             .ConfigureAwait(false);
         if (wrapper is null)
         {

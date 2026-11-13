@@ -44,12 +44,27 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     // The wrappers of the screens, for the life of the host.
     private readonly WrapperCache _wrappers = new();
 
-    // The origin of the site, from the first profile the layer sees; null until then. Only a
-    // page on it is a screen of the layer: a page elsewhere gets no fetch and no build.
-    private string? _siteOrigin;
+    // The line of a layer that is asked about a page before it has a site.
+    private const string NoSite = "the layer has no site";
+
+    // The line of a layer that is given a profile on another origin than its site.
+    private const string OtherSite = "the layer serves another site";
+
+    // The base URL of the site, from the profile the layer starts with; null until then.
+    // Only a page on its origin is a screen of the layer: a page elsewhere gets no fetch and
+    // no build.
+    private Uri? _site;
 
     // The name of the layer: the site profile picks it with "layer: acuui".
     public string Name => "acuui";
+
+    /// <inheritdoc/>
+    public bool ForSite(SiteProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        Uri? kept = Interlocked.CompareExchange(ref _site, profile.BaseUrl, comparand: null);
+        return kept is null || SiteOrigin.Same(kept, profile.BaseUrl);
+    }
 
     /// <inheritdoc/>
     public string SkillSection => _skillSection;
@@ -76,7 +91,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
             return null;
         }
 
-        if (SiteScreen(page) is not (string origin, string screen, _))
+        if (SiteScreen(page) is not (Uri site, string screen, _))
         {
             return null;
         }
@@ -85,7 +100,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 
         // A new build of the screen fetches its wrapper again.
         string build = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty;
-        ScreenWrapper? wrapper = await WrapperAsync(page.Context, origin, screen, build, cancellationToken)
+        ScreenWrapper? wrapper = await WrapperAsync(page.Context, site, screen, build, cancellationToken)
             .ConfigureAwait(false);
         if (wrapper is null)
         {
@@ -110,7 +125,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     public Uri? OpenUrl(SiteProfile profile, string text)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        KnowSite(profile);
+        _ = SiteFor(profile);
         return ScreenAddress.IsScreenId(text) ? new Uri(profile.BaseUrl, "/screen/" + text) : null;
     }
 
@@ -237,14 +252,14 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     /// of a page: the login cookies apply.
     /// </summary>
     /// <param name="context">The browser context of the session.</param>
-    /// <param name="origin">The origin of the stand.</param>
+    /// <param name="site">The base URL of the stand: the cache keys on its origin.</param>
     /// <param name="screen">The screen id.</param>
     /// <param name="build">The build of the screen; empty when it is not known.</param>
     /// <param name="cancellationToken">The token that stops the fetch.</param>
     /// <returns>The wrapper, or null when there is none.</returns>
     internal async Task<ScreenWrapper?> WrapperAsync(
         IBrowserContext context,
-        string origin,
+        Uri site,
         string screen,
         string build,
         CancellationToken cancellationToken)
@@ -252,42 +267,42 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         cancellationToken.ThrowIfCancellationRequested();
         return await _wrappers
             .GetAsync(
-                origin,
+                SiteOrigin.Of(site),
                 screen,
-                async () => await FetchAsync(context, origin, origin + "/ui/wrappers/" + screen).ConfigureAwait(false),
+                async () => await FetchAsync(context, new Uri(site, "/ui/wrappers/" + screen)).ConfigureAwait(false),
                 build,
                 cancellationToken)
             .ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Learns the origin of the site from a profile; the first profile the layer sees wins.
+    /// The site of the layer for a profile: the layer starts on it, or serves it already.
     /// </summary>
     /// <param name="profile">The profile of the site.</param>
-    internal void KnowSite(SiteProfile profile)
+    /// <returns>The base URL of the site of the layer.</returns>
+    /// <exception cref="InvalidOperationException">The layer serves another origin.</exception>
+    internal Uri SiteFor(SiteProfile profile)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        _ = Interlocked.CompareExchange(ref _siteOrigin, profile.BaseUrl.GetLeftPart(UriPartial.Authority), comparand: null);
+        if (!ForSite(profile))
+        {
+            throw new InvalidOperationException(OtherSite);
+        }
+
+        return Volatile.Read(ref _site)!;
     }
 
-    // The origin and the screen of the page, or null when the page is not a screen on the
-    // origin of the site (or the origin is not known yet).
+    // The site and the screen of the page, or null when the page is not a screen on the
+    // origin of the site. A layer without a site refuses: the host starts it with the profile.
     // The url is the one that was checked: a later read of page.Url may name another place.
-    private (string Origin, string Screen, Uri Url)? SiteScreen(IPage page)
+    private (Uri Site, string Screen, Uri Url)? SiteScreen(IPage page)
     {
-        string? site = Volatile.Read(ref _siteOrigin);
-        if (site is null || !Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url))
+        Uri site = Volatile.Read(ref _site) ?? throw new InvalidOperationException(NoSite);
+        if (!Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url) || !SiteOrigin.Same(url, site))
         {
             return null;
         }
 
-        string origin = url.GetLeftPart(UriPartial.Authority);
-        if (!string.Equals(origin, site, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        return ScreenAddress.ScreenFromUrl(url) is { } screen ? (origin, screen, url) : null;
+        return ScreenAddress.ScreenFromUrl(url) is { } screen ? (site, screen, url) : null;
     }
 
     // The options of a GET of the layer: no redirect is followed, and the wait is bounded.
@@ -311,11 +326,11 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 
     // The body of a 2xx response from the origin of the site, or null: another origin, a
     // body above the limit, or an answer that is not a success.
-    private static async Task<string?> BodyAsync(IAPIResponse response, string origin, int maxBytes)
+    private static async Task<string?> BodyAsync(IAPIResponse response, Uri origin, int maxBytes)
     {
         if (!response.Ok
             || !Uri.TryCreate(response.Url, UriKind.Absolute, out Uri? url)
-            || !string.Equals(url.GetLeftPart(UriPartial.Authority), origin, StringComparison.Ordinal))
+            || !SiteOrigin.Same(url, origin))
         {
             return null;
         }
@@ -365,8 +380,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
                 .ConfigureAwait(false);
             await using (response.ConfigureAwait(false))
             {
-                string origin = url.GetLeftPart(UriPartial.Authority);
-                return Hash(screen, await BodyAsync(response, origin, MaxPageBytes).ConfigureAwait(false));
+                return Hash(screen, await BodyAsync(response, url, MaxPageBytes).ConfigureAwait(false));
             }
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
@@ -531,14 +545,16 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     }
 
     // The wrapper of a screen through the context of the page: the login cookies apply.
-    private static async Task<ScreenWrapper?> FetchAsync(IBrowserContext context, string origin, string url)
+    private static async Task<ScreenWrapper?> FetchAsync(IBrowserContext context, Uri url)
     {
         try
         {
-            IAPIResponse response = await context.APIRequest.GetAsync(url, GetOptions(noCache: false)).ConfigureAwait(false);
+            IAPIResponse response = await context.APIRequest
+                .GetAsync(url.AbsoluteUri, GetOptions(noCache: false))
+                .ConfigureAwait(false);
             await using (response.ConfigureAwait(false))
             {
-                return ScreenWrapper.Parse(await BodyAsync(response, origin, MaxWrapperBytes).ConfigureAwait(false));
+                return ScreenWrapper.Parse(await BodyAsync(response, url, MaxWrapperBytes).ConfigureAwait(false));
             }
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)

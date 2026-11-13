@@ -13,6 +13,11 @@ public sealed class HostServer : IDisposable
     // The time between two looks at the idle timeout.
     private static readonly TimeSpan _idleCheck = TimeSpan.FromMilliseconds(500);
 
+    // The names a command of a layer may take although the core may know them: the map of
+    // the site (decision 0002 B6). Any other name the core knows stays the command of the
+    // core, and a layer that takes one fails the start of the host.
+    private static readonly string[] _layerNames = ["map"];
+
     private readonly HostPaths _paths;
     private readonly HostOptions _options;
     private readonly int _processId;
@@ -55,20 +60,9 @@ public sealed class HostServer : IDisposable
     /// <returns>The exit code of the host and the line it says on the way out.</returns>
     public async Task<HostOutcome> RunAsync(CancellationToken cancellationToken)
     {
-        // A path that is too long for a Unix socket is refused before the pipe is touched:
-        // the pipe API would throw, and the tool answers one line instead.
-        if (_paths.SocketPathTooLongMessage is { } tooLong)
+        if (Refuse(out Dictionary<string, IHostCommand>? commands) is { } refused)
         {
-            return new HostOutcome((int)ExitCode.Unavailable, tooLong);
-        }
-
-        StateDirectoryCheck check = StateDirectoryGuard.Prepare(
-            _paths.StateDirectory,
-            _options.IsPrivileged,
-            _options.StateDirectoryOwner);
-        if (!check.IsReady)
-        {
-            return new HostOutcome((int)check.Code, check.Message);
+            return refused;
         }
 
         HostLock? hostLock = null;
@@ -81,7 +75,7 @@ public sealed class HostServer : IDisposable
             }
 
             using HostLog log = new(_paths.LogPath, _time);
-            using HostChannel channel = new(_paths, Dispatcher(log), log);
+            using HostChannel channel = new(_paths, Dispatcher(log, commands!), log);
 
             // The socket file of a dead host goes away; the lock keeps that safe.
             DeleteSocket();
@@ -123,6 +117,34 @@ public sealed class HostServer : IDisposable
         _queue.Dispose();
     }
 
+    // The checks before the lock: null, with the table of the commands, when the host may
+    // start; the outcome of the host otherwise.
+    private HostOutcome? Refuse(out Dictionary<string, IHostCommand>? commands)
+    {
+        commands = null;
+
+        // A path that is too long for a Unix socket is refused before the pipe is touched:
+        // the pipe API would throw, and the tool answers one line instead.
+        if (_paths.SocketPathTooLongMessage is { } tooLong)
+        {
+            return new HostOutcome((int)ExitCode.Unavailable, tooLong);
+        }
+
+        // The layer gets the profile of the site before the first command, and its commands
+        // join the table: a layer that is refused fails the start of the host.
+        (commands, string? refusal) = StartCommands();
+        if (commands is null)
+        {
+            return new HostOutcome((int)ExitCode.Usage, refusal!);
+        }
+
+        StateDirectoryCheck check = StateDirectoryGuard.Prepare(
+            _paths.StateDirectory,
+            _options.IsPrivileged,
+            _options.StateDirectoryOwner);
+        return check.IsReady ? null : new HostOutcome((int)check.Code, check.Message);
+    }
+
     // The line a second host says when it finds the lock taken.
     private string AlreadyRunning()
     {
@@ -133,20 +155,36 @@ public sealed class HostServer : IDisposable
     }
 
     // The dispatcher of the host: it reads the requests and runs the commands.
-    private HostDispatcher Dispatcher(HostLog log)
+    private HostDispatcher Dispatcher(HostLog log, Dictionary<string, IHostCommand> commands)
     {
         return new(
             _context,
             _queue,
-            Commands(),
+            commands,
             log,
             new HostJournal(_paths.StateDirectory, _time),
             _time,
             _shutdown);
     }
 
+    // Gives the layer of the site the profile of the site, then makes the table of the
+    // commands: null, with the line of the start, when the layer serves another site or a
+    // command of it takes a name of the core or a name taken twice. A layer without a profile gets no command of
+    // the browser: the commands refuse a site without a profile.
+    private (Dictionary<string, IHostCommand>? Commands, string? Refusal) StartCommands()
+    {
+        if (_options.SiteLayer is { } layer && _options.Profile is { } profile && !layer.ForSite(profile))
+        {
+            return (null, "the layer serves another site");
+        }
+
+        return Commands();
+    }
+
     // The commands the host knows; the table grows with the commands of the site layers.
-    private Dictionary<string, IHostCommand> Commands()
+    // Null, with the line of the start, when a command of the layer takes a name of the
+    // core that is not one a layer may take, or a name another command of the layer took.
+    private (Dictionary<string, IHostCommand>? Commands, string? Refusal) Commands()
     {
         PingCommand ping = new();
         StopCommand stop = new();
@@ -164,16 +202,27 @@ public sealed class HostServer : IDisposable
         }
 
         // The commands of the layer come after the commands of the browser: a command of
-        // the layer replaces a command of the core that has the same name.
+        // the layer replaces a command of the core only under a name of the list.
         if (_options.SiteLayer is IHostLayer { } layer && _browser.Browser is { } browser)
         {
+            HashSet<string> named = new(StringComparer.Ordinal);
             foreach (IHostCommand command in layer.Commands(browser))
             {
+                if (!named.Add(command.Name))
+                {
+                    return (null, "layer command named twice: " + command.Name);
+                }
+
+                if (commands.ContainsKey(command.Name) && !_layerNames.Contains(command.Name, StringComparer.Ordinal))
+                {
+                    return (null, "layer command takes a core name: " + command.Name);
+                }
+
                 commands[command.Name] = command;
             }
         }
 
-        return commands;
+        return (commands, null);
     }
 
     // The channel and the idle watch run together; both end when the host stops.

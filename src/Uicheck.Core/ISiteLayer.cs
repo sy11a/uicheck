@@ -19,6 +19,15 @@ public interface ISiteLayer
     string Name { get; }
 
     /// <summary>
+    /// Gives the layer the profile of its site: the host calls it when it starts, before the
+    /// first command, and so does every other owner of a layer. One instance of a layer serves
+    /// one origin: a profile on another origin is refused, and the first origin stays.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <returns>True when the layer serves the origin of the profile; false when it serves another one.</returns>
+    bool ForSite(SiteProfile profile);
+
+    /// <summary>
     /// Resolves an address of the layer: it is asked before the prefixes of the core, and
     /// a null answer means that the text is not an address of the layer. It must not fetch
     /// anything for a text it does not own.

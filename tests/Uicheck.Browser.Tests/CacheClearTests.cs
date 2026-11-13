@@ -280,10 +280,11 @@ public sealed partial class CacheClearTests
     }
 
     [Fact]
-    public async Task Clear_IdnBaseUrl_AnswerKeepsTheUnicodeOriginAndThePageComesBackAsync()
+    public async Task Clear_IdnBaseUrl_AnswerShowsThePunycodeOriginAndThePageComesBackAsync()
     {
         // The page is on the fixture (127.0.0.1); only the base URL of the profile names an IDN host. The protocol
-        // gets its punycode form (a host that the browser never saw: nothing to clear there, and no failure).
+        // gets its punycode form (a host that the browser never saw: nothing to clear there, and no failure), and the
+        // answer shows the same form, as every answer line shows an origin (SiteOrigin.Of).
         Uri idn = new("http://bücher.example:8123/");
         await using LabHost lab = await LabHost.StartAsync(login: true, shape: profile => profile with { BaseUrl = idn });
         _ = await lab.AskAsync("i", Open, lab.Url("/screen/SO301000").AbsoluteUri);
@@ -292,8 +293,8 @@ public sealed partial class CacheClearTests
         HostReply mark = await lab.AskAsync("i", "mark");
 
         Assert.Equal(0, clear.Code);
-        Assert.Equal("cache cleared origin=http://bücher.example:8123 context=new", clear.Line);
-        Assert.DoesNotContain("xn--", clear.Line, StringComparison.Ordinal);
+        Assert.Equal("cache cleared origin=http://xn--bcher-kva.example:8123 context=new", clear.Line);
+        Assert.DoesNotContain("bücher", clear.Line, StringComparison.Ordinal);
         Assert.Equal(2, lab.Fixture.RequestedPaths.Count(path => path is "/screen/SO301000"));
         Assert.Equal("mark 2", mark.Line);
     }
@@ -386,7 +387,9 @@ public sealed partial class CacheClearTests
     [Fact]
     public async Task Clear_CommandsQueuedBehindIt_RunOnTheNewPageAndAnswerNormallyAsync()
     {
-        await using LabHost lab = await LabHost.StartAsync(login: true);
+        // the queued commands wait for their turn behind the swap of the clear, which under load takes longer than
+        // the default wait of 5 s (the busy answer would then be right)
+        await using LabHost lab = await LabHost.StartAsync(login: true, busyWait: TimeSpan.FromSeconds(60));
         await WarmAsync(lab, "q");
 
         Task<HostReply> clear = Task.Run(async () => await lab.AskAsync("q", "cache", "clear"), TestContext.Current.CancellationToken);

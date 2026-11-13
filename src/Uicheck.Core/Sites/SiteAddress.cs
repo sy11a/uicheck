@@ -17,17 +17,8 @@ internal static class SiteAddress
     {
         ArgumentNullException.ThrowIfNull(uri);
 
-        // The left part of the authority holds the brackets of an IPv6 host and the
-        // port when it is not the default of the scheme.
-        string authority = uri.GetLeftPart(UriPartial.Authority);
-        int credentials = authority.LastIndexOf('@');
-        if (credentials >= 0)
-        {
-            // The credentials of a URL are tokens: they never leave the process.
-            authority = authority[(credentials + 1)..];
-        }
-
-        return authority;
+        // The credentials of a URL are tokens: the origin never holds them.
+        return SiteOrigin.Of(uri);
     }
 
     /// <summary>

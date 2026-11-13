@@ -16,8 +16,8 @@ internal sealed class ParkedSite
     // The line of a load of a second site from one overridden state directory.
     private const string OtherSite = "state directory holds another site: set UICHECK_STATE_DIR per site";
 
-    // The layers compiled into the library; the profile of the site picks one. A layer keeps
-    // the origin of the first profile it sees, so each site gets a layer of its own.
+    // The layers compiled into the library; the profile of the site picks one. A layer serves
+    // the origin of the profile it starts with, so each site gets a layer of its own.
     private static readonly Func<ISiteLayer>[] _layers = [() => new AcuuiLayer()];
 
     // The layer of each site, by the name, the base URL and the layer of its profile: the
@@ -70,6 +70,13 @@ internal sealed class ParkedSite
             if (!_siteLayers.TryGetValue(key, out layer))
             {
                 layer = NewLayer(layerName) ?? throw Failed("unknown layer: " + layerName);
+
+                // The layer gets the profile of its site before the first step.
+                if (!layer.ForSite(profile))
+                {
+                    throw Failed("the layer serves another site");
+                }
+
                 layer = _siteLayers.GetOrAdd(key, layer);
             }
         }

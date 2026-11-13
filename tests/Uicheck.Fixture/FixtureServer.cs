@@ -531,7 +531,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return;
         }
 
-        if (await HandleEdgeScreensAsync(context, path).ConfigureAwait(false))
+        if (await HandleEdgeScreensAsync(context, path).ConfigureAwait(false)
+            || await HandleWordScreensAsync(context, path).ConfigureAwait(false))
         {
             return;
         }
@@ -601,6 +602,30 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
         string padding = new('x', 5 * 1024 * 1024);
         await WriteTextAsync(context, 200, "{\"containers\":[],\"pad\":\"" + padding + "\"}", "application/json", "no-store").ConfigureAwait(false);
+        return true;
+    }
+
+    // The word screen: the wrapper of SO301000 (its grid view Details), on a page with three rows of that
+    // grid where the word Details shows once as text (WORDS001), so a find by the core would match it.
+    private static async Task<bool> HandleWordScreensAsync(HttpContext context, string path)
+    {
+        const string Id = "WORDS001";
+        if (path == "/ui/wrappers/" + Id)
+        {
+            string wrapper = LabData.FindScreen("SO301000")!.WrapperJson();
+            await WriteTextAsync(context, 200, wrapper, "application/json", "no-store").ConfigureAwait(false);
+            return true;
+        }
+
+        if (path != "/screen/" + Id)
+        {
+            return false;
+        }
+
+        const string Page = "<!doctype html><html><head><title>words lab</title></head><body><h2>Details</h2>" +
+            "<table id=\"grid-Details\"><tbody><tr><td>r1</td></tr><tr><td>r2</td></tr><tr><td>r3</td></tr></tbody></table>" +
+            "</body></html>";
+        await WriteTextAsync(context, 200, Page, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
         return true;
     }
 }

@@ -45,6 +45,12 @@ public abstract class ElementCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(page, args[0], session, Name, cancellationToken)
             .ConfigureAwait(false);
+        if (resolution.Direct is not null && args.Length > 1)
+        {
+            // The direct answer of the layer answers the address alone: more arguments are
+            // a usage failure, and the address is not read another way.
+            return OneArgument(Name);
+        }
 
         if (resolution.Direct is not null)
         {
@@ -101,8 +107,20 @@ public abstract class ElementCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(page, args[0], layer, command, cancellationToken)
             .ConfigureAwait(false);
+        if (resolution.Direct is not null && args.Count > 1)
+        {
+            // The direct answer of the layer answers the address alone: more arguments are
+            // a usage failure, and the address is not read another way.
+            return OneArgument(command);
+        }
+
         return await RunResolvedAsync(resolution, args[0], work).ConfigureAwait(false);
     }
+
+    // The usage failure of a command with more arguments than the direct answer of the
+    // layer takes: the line names the command, never the address.
+    private static Answer OneArgument(string command) =>
+        new(command + " takes one argument for this address", ExitCode.Usage);
 
     // The work on a resolved address: the direct answer of the layer, the failure of the
     // address, or the work on the first element once it is there.

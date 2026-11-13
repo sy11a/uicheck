@@ -570,6 +570,13 @@ internal ref struct SiteProfileReader
             return null;
         }
 
+        if (baseUrl.UserInfo.Length > 0)
+        {
+            // The credentials of a URL are tokens: a profile never holds them.
+            Fail("baseUrl must not hold a user or a password");
+            return null;
+        }
+
         if (values.Layer is { } layer && !SiteName.IsPlain(layer))
         {
             Fail("layer must be the name of a layer");
@@ -704,6 +711,13 @@ internal ref struct SiteProfileReader
                 return null;
             }
 
+            if (absolute.UserInfo.Length > 0)
+            {
+                // The credentials of a URL are tokens: a profile never holds them.
+                Fail(property + " must not hold a user or a password");
+                return null;
+            }
+
             if (!IsOnOrigin(absolute, baseUrl))
             {
                 Fail(property + " must be on the site's origin");
@@ -715,6 +729,12 @@ internal ref struct SiteProfileReader
 
         if (Uri.TryCreate(baseUrl, text, out Uri? relative) && IsHttp(relative))
         {
+            if (relative.UserInfo.Length > 0)
+            {
+                Fail(property + " must not hold a user or a password");
+                return null;
+            }
+
             if (!IsOnOrigin(relative, baseUrl))
             {
                 Fail(property + " must be on the site's origin");
@@ -746,12 +766,7 @@ internal ref struct SiteProfileReader
 
     // Tells whether the URL is on the origin of the site: the same scheme, the same
     // host and the same port.
-    private static bool IsOnOrigin(Uri uri, Uri baseUrl)
-    {
-        return string.Equals(uri.Scheme, baseUrl.Scheme, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(uri.Host, baseUrl.Host, StringComparison.OrdinalIgnoreCase)
-            && uri.Port == baseUrl.Port;
-    }
+    private static bool IsOnOrigin(Uri uri, Uri baseUrl) => SiteOrigin.Same(uri, baseUrl);
 
     // Tells whether the URL is an http or https URL.
     private static bool IsHttp(Uri uri)
