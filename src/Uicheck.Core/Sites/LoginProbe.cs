@@ -66,7 +66,7 @@ public static class LoginProbe
     /// </summary>
     /// <param name="profile">The profile of the site.</param>
     /// <returns>The answer of the caller.</returns>
-    internal static Answer Expired(SiteProfile profile)
+    public static Answer Expired(SiteProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
         return new Answer("login expired: run uicheck login " + profile.Name, ExitCode.Unavailable);

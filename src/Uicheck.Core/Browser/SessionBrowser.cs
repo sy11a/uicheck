@@ -12,8 +12,7 @@ namespace Uicheck.Core.Browser;
 public sealed class SessionBrowser : ISessionBrowser
 {
     private readonly Lock _gate = new();
-    private readonly List<NetEntry> _net = [];
-    private readonly List<Flight> _flights = [];
+    private readonly NetRecorder _net = new();
     private readonly List<ErrorEntry> _errors = [];
 
     /// <summary>
@@ -55,16 +54,7 @@ public sealed class SessionBrowser : ISessionBrowser
     /// is still on its way is in the table as well.
     /// </summary>
     [CLSCompliant(false)]
-    public IReadOnlyList<NetEntry> Net
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _net.ToArray();
-            }
-        }
-    }
+    public IReadOnlyList<NetEntry> Net => _net.Entries;
 
     /// <summary>
     /// The errors of the console and the errors of the page since the last mark.
@@ -89,20 +79,13 @@ public sealed class SessionBrowser : ISessionBrowser
     /// <inheritdoc/>
     public void Reset()
     {
-        List<Flight> flights;
         lock (_gate)
         {
-            _net.Clear();
             _errors.Clear();
-            flights = [.. _flights];
-            _flights.Clear();
         }
 
         // The requests that were on their way are gone: the waiters wake up.
-        foreach (Flight flight in flights)
-        {
-            _ = flight.Done.TrySetResult();
-        }
+        _net.Reset();
     }
 
     /// <inheritdoc/>
@@ -213,9 +196,7 @@ public sealed class SessionBrowser : ISessionBrowser
     {
         page.Console += (_, message) => AddConsole(message);
         page.PageError += (_, error) => AddError(new ErrorEntry("page", error));
-        page.Request += (_, request) => AddRequest(request);
-        page.RequestFailed += (_, request) => DropRequest(request);
-        page.Response += (_, answer) => AddResponse(answer);
+        _net.Listen(page);
         page.FrameNavigated += (_, frame) => Navigate(frame, page);
         page.Close += (_, _) => MarkDead();
         page.Crash += (_, _) => MarkDead();
@@ -230,124 +211,6 @@ public sealed class SessionBrowser : ISessionBrowser
         }
 
         AddError(new ErrorEntry("console", message.Text));
-    }
-
-    // Notes a request that starts: it is in the table of the session until it gets its
-    // answer or fails.
-    private void AddRequest(IRequest request)
-    {
-        if (!Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? url))
-        {
-            return;
-        }
-
-        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        NetEntry entry = new(request.Method, url, 0, request.ResourceType, Response: null, done.Task);
-        lock (_gate)
-        {
-            _net.Add(entry);
-            _flights.Add(new Flight(entry, done));
-        }
-    }
-
-    // Notes a request and its response in the table of the session: the request that is
-    // on its way gets its answer.
-    private void AddResponse(IResponse answer)
-    {
-        if (!Uri.TryCreate(answer.Request.Url, UriKind.Absolute, out Uri? url))
-        {
-            return;
-        }
-
-        NetEntry entry = new(
-            answer.Request.Method,
-            url,
-            answer.Status,
-            answer.Request.ResourceType,
-            answer,
-            Task.CompletedTask);
-
-        Flight? flight;
-        lock (_gate)
-        {
-            flight = Take(answer.Request.Method, url);
-            if (flight is null)
-            {
-                _net.Add(entry);
-            }
-            else
-            {
-                // The request keeps its place in the table: it has its answer now.
-                Replace(flight.Entry, entry with { Done = flight.Entry.Done });
-            }
-        }
-
-        _ = flight?.Done.TrySetResult();
-    }
-
-    // A request that failed leaves the table: it has no answer and it is over.
-    private void DropRequest(IRequest request)
-    {
-        if (!Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? url))
-        {
-            return;
-        }
-
-        Flight? flight;
-        lock (_gate)
-        {
-            flight = Take(request.Method, url);
-            if (flight is not null)
-            {
-                Remove(flight.Entry);
-            }
-        }
-
-        _ = flight?.Done.TrySetResult();
-    }
-
-    // Takes the request that is on its way and that the answer belongs to.
-    private Flight? Take(string method, Uri url)
-    {
-        foreach (Flight flight in _flights)
-        {
-            if (string.Equals(flight.Entry.Method, method, StringComparison.Ordinal)
-                && flight.Entry.Url == url)
-            {
-                _ = _flights.Remove(flight);
-                return flight;
-            }
-        }
-
-        return null;
-    }
-
-    // Puts another entry in the place of an entry of the table.
-    private void Replace(NetEntry entry, NetEntry other)
-    {
-        for (int index = 0; index < _net.Count; index++)
-        {
-            if (ReferenceEquals(_net[index], entry))
-            {
-                _net[index] = other;
-                return;
-            }
-        }
-
-        _net.Add(other);
-    }
-
-    // Takes an entry out of the table.
-    private void Remove(NetEntry entry)
-    {
-        for (int index = 0; index < _net.Count; index++)
-        {
-            if (ReferenceEquals(_net[index], entry))
-            {
-                _net.RemoveAt(index);
-                return;
-            }
-        }
     }
 
     // Notes the URL of the main frame: the page is where it says it is.
@@ -369,7 +232,4 @@ public sealed class SessionBrowser : ISessionBrowser
             _errors.Add(entry);
         }
     }
-
-    // A request that is on its way: it waits in the table of the session for its answer.
-    private sealed record Flight(NetEntry Entry, TaskCompletionSource Done);
 }

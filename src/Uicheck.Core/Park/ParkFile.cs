@@ -2,15 +2,22 @@ using System.Text;
 
 namespace Uicheck.Core.Park;
 
-// The files the park writes: always made new (never an overwrite, no check-then-write
-// race), for the user alone on Unix, UTF-8 without a byte order mark.
-internal static class ParkFile
+/// <summary>
+/// The files the park and the helpers of a parked test write: always made new (never an
+/// overwrite, no check-then-write race, never through a link), for the user alone on Unix,
+/// UTF-8 without a byte order mark.
+/// </summary>
+public static class ParkFile
 {
     // The UTF-8 of a parked test: no byte order mark.
     private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    // The options of a file made new for the user alone.
-    internal static FileStreamOptions CreateNewOptions()
+    /// <summary>
+    /// The options of a file made new for the user alone: the open fails when anything of
+    /// the name is there, a link included.
+    /// </summary>
+    /// <returns>The options of the stream.</returns>
+    public static FileStreamOptions CreateNewOptions()
     {
         FileStreamOptions options = new()
         {
@@ -42,10 +49,15 @@ internal static class ParkFile
         }
     }
 
-    // Tells whether the path is a symbolic link or another reparse point; the look does not
-    // follow it.
-    internal static bool IsLink(string path)
+    /// <summary>
+    /// Tells whether the path is a symbolic link or another reparse point; the look does
+    /// not follow it.
+    /// </summary>
+    /// <param name="path">The path.</param>
+    /// <returns>True when the path is a link.</returns>
+    public static bool IsLink(string path)
     {
+        ArgumentNullException.ThrowIfNull(path);
         FileInfo info = new(path);
         if (info.LinkTarget is not null)
         {

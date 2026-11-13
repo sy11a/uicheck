@@ -33,6 +33,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private readonly WebApplication _app;
     private readonly Lock _lock = new();
     private readonly HashSet<string> _sessions = new(StringComparer.Ordinal);
+    private readonly List<string> _requested = [];
     private int _sessionCounter;
     private string _build = "b1";
     private int _counter = 1;
@@ -46,6 +47,20 @@ public sealed partial class FixtureServer : IAsyncDisposable
     }
 
     public Uri BaseAddress { get; private set; }
+
+    /// <summary>
+    /// The paths of the requests the server has answered so far, in the order they came.
+    /// </summary>
+    public IReadOnlyList<string> RequestedPaths
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _requested];
+            }
+        }
+    }
 
     public string Build
     {
@@ -66,7 +81,15 @@ public sealed partial class FixtureServer : IAsyncDisposable
         WebApplication app = builder.Build();
 
         FixtureServer server = new(app);
-        app.Run(async context => await server.HandleAsync(context).ConfigureAwait(false));
+        app.Run(async context =>
+        {
+            lock (server._lock)
+            {
+                server._requested.Add(context.Request.Path.Value ?? "/");
+            }
+
+            await server.HandleAsync(context).ConfigureAwait(false);
+        });
         await app.StartAsync(ct).ConfigureAwait(false);
 
         string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();

@@ -60,24 +60,71 @@ public sealed class TreeCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(page, region, session, Name, cancellationToken)
             .ConfigureAwait(false);
+        return await RunResolvedAsync(
+            resolution,
+            region,
+            address =>
+            {
+                session.Address = address.Logical;
+                session.Locator = address.Concrete;
+            },
+            async address =>
+            {
+                string snapshot = await address.Locator.AriaSnapshotAsync().ConfigureAwait(false);
+                return Show(session, snapshot, address.Concrete, depth);
+            })
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs work on the region of a tree on a page without a session: the region is
+    /// resolved and waited for as the tree command does, and a region the tree command
+    /// refuses gives the answer of the tree command (decision 0002 B11). The caller owes the
+    /// probe of the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
+    /// </summary>
+    /// <param name="page">The page the step runs in.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="region">The address of the region.</param>
+    /// <param name="work">The work on the region once it is there.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the work, or the answer of the tree command.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> RunOnPageAsync(
+        IPage page,
+        ISiteLayer? layer,
+        string region,
+        Func<Address, Task<Answer>> work,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(region);
+        ArgumentNullException.ThrowIfNull(work);
+
+        AddressResolution resolution = await AddressResolver
+            .ResolveAsync(page, region, layer, "tree", cancellationToken)
+            .ConfigureAwait(false);
+        return await RunResolvedAsync(resolution, region, resolved: null, work).ConfigureAwait(false);
+    }
+
+    // The work on a resolved region: the failure of the address, or the work once the
+    // region is there. The journal hears of the address before the wait.
+    private static async Task<Answer> RunResolvedAsync(
+        AddressResolution resolution,
+        string region,
+        Action<Address>? resolved,
+        Func<Address, Task<Answer>> work)
+    {
         if (resolution.Address is not { } address)
         {
             return resolution.Failure ?? new Answer("bad address: " + region, ExitCode.Usage);
         }
 
-        session.Address = address.Logical;
-        session.Locator = address.Concrete;
+        resolved?.Invoke(address);
 
         Answer? missing = await AddressResolver
             .WaitAsync(address.Locator, address.Logical)
             .ConfigureAwait(false);
-        if (missing is not null)
-        {
-            return missing;
-        }
-
-        string snapshot = await address.Locator.AriaSnapshotAsync().ConfigureAwait(false);
-        return Show(session, snapshot, address.Concrete, depth);
+        return missing ?? await work(address).ConfigureAwait(false);
     }
 
     // The arguments of the tree: the region and the depth of it.

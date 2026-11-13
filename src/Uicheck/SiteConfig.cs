@@ -8,59 +8,22 @@ namespace Uicheck.Cli;
 internal static class SiteConfig
 {
     // The environment variable that holds the config directory of the tool.
-    internal const string ConfigDirectoryVariable = "UICHECK_CONFIG_DIR";
-
-    // The environment variable that holds the config root of the XDG.
-    private const string XdgConfigHomeVariable = "XDG_CONFIG_HOME";
+    internal const string ConfigDirectoryVariable = SitePaths.ConfigDirectoryVariable;
 
     // The name of the file of the sites in the config directory.
-    internal const string FileName = "sites.json";
+    internal const string FileName = SitePaths.FileName;
 
-    // The config directory of the user: the environment variable when it is set, the
-    // application data of the user otherwise. Null when the user has no home: the
-    // current directory is never a home.
-    internal static string? Directory()
-    {
-        string? configured = Environment.GetEnvironmentVariable(ConfigDirectoryVariable);
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            return configured;
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            string applicationData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            if (string.IsNullOrEmpty(applicationData) || !Path.IsPathRooted(applicationData))
-            {
-                return null;
-            }
-
-            return Path.Combine(applicationData, "uicheck");
-        }
-
-        return Program.UserRoot(XdgConfigHomeVariable, ".config");
-    }
+    // The config directory of the user (the core resolves it). Null when the user has no
+    // home: the current directory is never a home.
+    internal static string? Directory() => SitePaths.ConfigDirectory(UserEnvironment.Instance);
 
     // The file of the sites of the user. Null when the user has no home directory.
-    internal static string? FilePath()
-    {
-        string? directory = Directory();
-        return directory is null ? null : Path.Combine(directory, FileName);
-    }
+    internal static string? FilePath() => SitePaths.SitesFile(UserEnvironment.Instance);
 
     // The profiles of the sites of the user. A file that is not there is not an error:
     // there are then no profiles, and the commands that need only the state directory of
     // a site work.
-    internal static SiteProfilesResult Load()
-    {
-        string? path = FilePath();
-        if (path is null || !File.Exists(path))
-        {
-            return SiteProfilesResult.Loaded(new SiteProfiles());
-        }
-
-        return SiteProfiles.Load(path);
-    }
+    internal static SiteProfilesResult Load() => SitePaths.LoadProfiles(UserEnvironment.Instance);
 
     // The layer of a site must be one of the layers that are compiled into the program:
     // a site that names a layer that is not there cannot be read.

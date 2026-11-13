@@ -1,4 +1,12 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Microsoft.Playwright;
 using Microsoft.Playwright.NUnit;
+using NUnit.Framework;
+using Uicheck.Core.Browser;
+using Uicheck.Core.Host;
+using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
 
 [assembly: CLSCompliant(true)]
 
@@ -6,13 +14,497 @@ namespace Uicheck.Testing;
 
 /// <summary>
 /// The base of a parked test: a check the agent parked turns into an NUnit test that drives
-/// the page of a site through Playwright (decision 0002 B11).
+/// the page of a site through Playwright (decision 0002 B11). Each helper replays one step
+/// of the journal with the same work and the same answer line as the command of the host;
+/// a step whose command would not exit 0 fails the test with that line.
 /// </summary>
 [CLSCompliant(false)]
 public abstract class ParkedTest : PageTest
 {
     /// <summary>
+    /// The environment variable that names the site instead of <see cref="Site"/>.
+    /// </summary>
+    public const string SiteVariable = "UICHECK_SITE";
+
+    // The line of a helper that runs before the page was opened.
+    private const string NoPage = "no page: OpenAsync comes first";
+
+    // The time between two snapshots of a tree step that are not yet equal to the baseline.
+    private static readonly TimeSpan _treePoll = TimeSpan.FromMilliseconds(100);
+
+    private ParkedSite? _site;
+
+    // The page the last open of the test went to: a new test has a new page.
+    private IPage? _opened;
+
+    // The requests of the page of the test since its first open, as the net of the host
+    // records the requests of the page of a session.
+    private NetRecorder? _net;
+
+    // The page whose requests the recorder holds.
+    private IPage? _recorded;
+
+    /// <summary>
     /// The name of the site profile the parked test runs against.
     /// </summary>
     protected abstract string Site { get; }
+
+    /// <summary>
+    /// The options of the context of the test: the state of the login of the site, read at
+    /// run time from the state directory of the user and never written anywhere else
+    /// (decision 0002 B4). Tracing, video and HAR stay off.
+    /// </summary>
+    /// <returns>The options of the context.</returns>
+    public override BrowserNewContextOptions ContextOptions()
+    {
+        ParkedSite site = ParkedSite.Load(SiteNameOf());
+        _site = site;
+        _opened = null;
+
+        // The recorder of the previous test holds its answers: none of them stays reachable.
+        _net = null;
+        _recorded = null;
+
+        StorageStateUse use = StorageState.TryOpenForUse(site.Paths);
+        if (use.Status is StorageStateStatus.Refused)
+        {
+            // The line of the reader holds the path of the file: it never leaves here.
+            throw ParkedSite.Failed("login state refused: run uicheck login " + site.Profile.Name);
+        }
+
+        if (use.Status is not StorageStateStatus.Ready || use.Json is null)
+        {
+            throw ParkedSite.Failed(LoginProbe.Expired(site.Profile).Line);
+        }
+
+        return new BrowserNewContextOptions { StorageState = use.Json };
+    }
+
+    /// <summary>
+    /// Opens a page of the site as the open command does. Before the first open of the
+    /// test the login of the site is checked, as the host checks it before the first command
+    /// of a session.
+    /// </summary>
+    /// <param name="args">The arguments of the step: the target first.</param>
+    /// <returns>The task of the step.</returns>
+    protected async Task OpenAsync(params string[] args)
+    {
+        ParkedSite site = Loaded();
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+
+        if (_recorded is null || !ReferenceEquals(_recorded, Page))
+        {
+            // The probe of the login runs before the first goto: an expired login fails
+            // the test with the line of the probe, not with the line of the open.
+            Answer? expired = await StepAsync(
+                "open",
+                async () => await LoginProbe
+                    .CheckAsync(Context, site.Profile, SiteLogin.ProbeTimeout, cancellationToken)
+                    .ConfigureAwait(false))
+                .ConfigureAwait(false);
+            if (expired is not null)
+            {
+                throw ParkedSite.Failed(expired.Line);
+            }
+
+            // The recording starts before the first goto: the net of the test sees what
+            // the net of the host sees, the requests of the page since it came.
+            NetRecorder recorder = new();
+            recorder.Listen(Page);
+            _net = recorder;
+            _recorded = Page;
+        }
+
+        Answer answer = await StepAsync(
+            "open",
+            async () => await OpenCommand
+                .RunOnPageAsync(Page, site.Profile, site.Layer, args, cancellationToken)
+                .ConfigureAwait(false))
+            .ConfigureAwait(false);
+        Pass(answer);
+
+        _opened = Page;
+    }
+
+    /// <summary>
+    /// Writes the value of an element as the set command does.
+    /// </summary>
+    /// <param name="args">The arguments of the step: the address, then the value.</param>
+    /// <returns>The task of the step.</returns>
+    protected async Task SetAsync(params string[] args)
+    {
+        ParkedSite site = Opened();
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        Answer answer = await StepAsync(
+            "set",
+            async () => await SetCommand
+                .RunOnPageAsync(Page, site.Layer, args, cancellationToken)
+                .ConfigureAwait(false))
+            .ConfigureAwait(false);
+        Pass(answer);
+    }
+
+    /// <summary>
+    /// Acts on an element as the act command does.
+    /// </summary>
+    /// <param name="args">The arguments of the step: the address first.</param>
+    /// <returns>The task of the step.</returns>
+    protected async Task ActAsync(params string[] args)
+    {
+        ParkedSite site = Opened();
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        Answer answer = await StepAsync(
+            "act",
+            async () => await ActCommand
+                .RunOnPageAsync(Page, site.Layer, args, cancellationToken)
+                .ConfigureAwait(false))
+            .ConfigureAwait(false);
+        Pass(answer);
+    }
+
+    /// <summary>
+    /// Reads an element as the get command does and asserts that its answer line is the
+    /// expected one.
+    /// </summary>
+    /// <param name="expected">The answer line the journal held.</param>
+    /// <param name="args">The arguments of the step: the address first.</param>
+    /// <returns>The task of the step.</returns>
+    protected async Task ExpectGetAsync(string expected, params string[] args)
+    {
+        ParkedSite site = Opened();
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        Answer answer = await StepAsync(
+            "get",
+            async () => await GetCommand
+                .RunOnPageAsync(Page, site.Layer, args, cancellationToken)
+                .ConfigureAwait(false))
+            .ConfigureAwait(false);
+        Pass(answer);
+        Assert.That(answer.Line, Is.EqualTo(expected));
+    }
+
+    /// <summary>
+    /// Asserts the requests of the page as the net command lists them: the number of the
+    /// matches of the glob, then per listed match the method, the status and, when a value
+    /// was given, the value token of the JSON path. The helper waits until at least
+    /// <paramref name="count"/> matches have their answer and none is on its way, up to the
+    /// wait of the command.
+    /// </summary>
+    /// <param name="glob">The glob of the path of the requests.</param>
+    /// <param name="path">The JSON path in the body of the answers; null for none.</param>
+    /// <param name="count">The number of the matches.</param>
+    /// <param name="expected">The first matches in the order of the answer.</param>
+    /// <returns>The task of the step.</returns>
+    protected async Task ExpectNetAsync(string glob, string? path, int count, params NetExpect[] expected)
+    {
+        ArgumentNullException.ThrowIfNull(glob);
+        ArgumentNullException.ThrowIfNull(expected);
+
+        _ = Opened();
+        if (glob.Length is 0)
+        {
+            throw ParkedSite.Failed(NetCommand.NeedsGlob);
+        }
+
+        if (expected.Length > count)
+        {
+            // A listed match beyond the count would never be asserted.
+            throw ParkedSite.Failed("net: more matches expected than the count");
+        }
+
+        NetRecorder recorder = _net ?? throw ParkedSite.Failed(NoPage);
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        IReadOnlyList<NetEntry> matches = await StepAsync(
+            "net",
+            async () => await NetCommand
+                .CollectAsync(() => recorder.Entries, glob, count, TimeProvider.System, cancellationToken)
+                .ConfigureAwait(false))
+            .ConfigureAwait(false);
+
+        Assert.That(matches.Count, Is.EqualTo(count), "net: the number of the matches");
+        int listed = Math.Min(expected.Length, matches.Count);
+        for (int index = 0; index < listed; index++)
+        {
+            await MatchAsync(index, matches[index], expected[index], path).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Asserts that the page is fresh as the cache command without arguments judges it:
+    /// exit 0 with <c>stale=no</c>. Any other answer fails the test with its line.
+    /// </summary>
+    /// <returns>The task of the step.</returns>
+    protected async Task ExpectFreshAsync()
+    {
+        ParkedSite site = Opened();
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        Answer answer = await StepAsync(
+            "cache",
+            async () => await CacheCommand
+                .RunOnPageAsync(Page, site.Profile.Name, site.Profile, site.Layer, cancellationToken)
+                .ConfigureAwait(false))
+            .ConfigureAwait(false);
+        if (CacheCommand.IsFresh(answer))
+        {
+            return;
+        }
+
+        throw ParkedSite.Failed(answer.Line);
+    }
+
+    /// <summary>
+    /// Takes the picture of an element as the shot command does and compares it pixel by
+    /// pixel with the baseline beside the test, <c>&lt;Name&gt;.&lt;baseline&gt;.verified.png</c>.
+    /// The picture is written beside it as <c>&lt;Name&gt;.&lt;baseline&gt;.received.png</c>
+    /// and stays there unless the two are the same.
+    /// </summary>
+    /// <param name="address">The address of the element.</param>
+    /// <param name="baseline">The name of the baseline: step&lt;n&gt;.</param>
+    /// <param name="sourceFile">The source file of the test: the compiler gives it.</param>
+    /// <returns>The task of the step.</returns>
+    protected async Task ExpectShotAsync(
+        string address,
+        string baseline,
+        [CallerFilePath] string sourceFile = "")
+    {
+        ArgumentNullException.ThrowIfNull(address);
+
+        ParkedSite site = Opened();
+        ParkedBaseline files = ParkedBaseline.Of(GetType().Name, baseline, sourceFile, string.Empty, ".png");
+
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        byte[]? picture = null;
+        Answer answer = await StepAsync(
+            "shot",
+            async () => await ShotCommand
+                .RunOnPageAsync(
+                    Page,
+                    site.Layer,
+                    [address],
+                    bytes =>
+                    {
+                        picture = bytes;
+                        return new Answer("shot", ExitCode.Ok);
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false))
+            .ConfigureAwait(false);
+        Pass(answer);
+        if (picture is null)
+        {
+            throw ParkedSite.Failed(answer.Line);
+        }
+
+        files.WriteReceived(picture);
+        if (!files.HasVerified())
+        {
+            throw ParkedSite.Failed(files.NoBaseline);
+        }
+
+        if (files.ShotDifference() is { } difference)
+        {
+            // The received picture stays for diff-shot and for the operator to accept.
+            throw ParkedSite.Failed(difference);
+        }
+
+        files.DeleteReceived();
+    }
+
+    /// <summary>
+    /// Compares the aria snapshot of a region, resolved as the tree command does, with the
+    /// baseline beside the test, <c>&lt;Name&gt;.&lt;baseline&gt;.tree.verified.yml</c>. A
+    /// missing or different baseline writes the snapshot of the page beside it as
+    /// <c>&lt;Name&gt;.&lt;baseline&gt;.tree.received.yml</c>; the text of the page goes into
+    /// that file only.
+    /// </summary>
+    /// <param name="address">The address of the region.</param>
+    /// <param name="baseline">The name of the baseline: step&lt;n&gt;.</param>
+    /// <param name="sourceFile">The source file of the test: the compiler gives it.</param>
+    /// <returns>The task of the step.</returns>
+    protected async Task ExpectTreeAsync(
+        string address,
+        string baseline,
+        [CallerFilePath] string sourceFile = "")
+    {
+        ArgumentNullException.ThrowIfNull(address);
+
+        ParkedSite site = Opened();
+        ParkedBaseline files = ParkedBaseline.Of(GetType().Name, baseline, sourceFile, ".tree", ".yml");
+        ILocator region = await RegionAsync(site, address).ConfigureAwait(false);
+        if (!files.HasVerified())
+        {
+            files.WriteReceived(await SnapshotAsync(region).ConfigureAwait(false));
+            throw ParkedSite.Failed(files.NoBaseline);
+        }
+
+        string yaml = files.ReadVerifiedText();
+        if (await DifferenceAsync(region, yaml).ConfigureAwait(false) is { } received)
+        {
+            files.WriteReceived(received);
+            throw ParkedSite.Failed("tree differs: baseline=" + files.Stem);
+        }
+
+        files.DeleteReceived();
+    }
+
+    // The region of a tree step, resolved and waited for as the tree command does.
+    private async Task<ILocator> RegionAsync(ParkedSite site, string address)
+    {
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        ILocator? region = null;
+        Answer answer = await StepAsync(
+            "tree",
+            async () => await TreeCommand
+                .RunOnPageAsync(
+                    Page,
+                    site.Layer,
+                    address,
+                    resolved =>
+                    {
+                        region = resolved.Locator;
+                        return Task.FromResult(new Answer("tree", ExitCode.Ok));
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false))
+            .ConfigureAwait(false);
+        Pass(answer);
+        return region ?? throw ParkedSite.Failed(answer.Line);
+    }
+
+    // The aria snapshot of the region when it is not equal to the text of the baseline;
+    // null when it is. The snapshot is taken again until it is equal, waiting no longer
+    // than an element may take to come. Equal is equal: a region that gained a child is
+    // different, and no line of the baseline is a pattern.
+    private static async Task<string?> DifferenceAsync(ILocator region, string yaml)
+    {
+        string expected = TreeText(yaml);
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        long started = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            string snapshot = await SnapshotAsync(region).ConfigureAwait(false);
+            if (string.Equals(TreeText(snapshot), expected, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (TimeProvider.System.GetElapsedTime(started) >= AddressResolver.ElementWait)
+            {
+                return snapshot;
+            }
+
+            await Task.Delay(_treePoll, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // The text of a tree as it is compared: the line ends are \n, and one line end at the
+    // end is no part of it.
+    private static string TreeText(string text)
+    {
+        string unix = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        return unix.EndsWith('\n') ? unix[..^1] : unix;
+    }
+
+    // The aria snapshot of the region. It is text of the page: it goes into the received
+    // file only.
+    private static async Task<string> SnapshotAsync(ILocator region)
+    {
+        return await StepAsync(
+            "tree",
+            async () => await region.AriaSnapshotAsync().ConfigureAwait(false))
+            .ConfigureAwait(false);
+    }
+
+    // Asserts one listed match: the lines hold the method, the status and the value token
+    // only, never the URL, a header or a body.
+    private static async Task MatchAsync(int index, NetEntry match, NetExpect expected, string? path)
+    {
+        string label = "net match " + (index + 1).ToString(CultureInfo.InvariantCulture);
+        string method = NetCommand.Method(match.Method);
+        Assert.That(method, Is.EqualTo(expected.Method), label + ": method");
+        if (match.Pending)
+        {
+            throw ParkedSite.Failed(label + ": " + method + " pending");
+        }
+
+        Assert.That(match.Status, Is.EqualTo(expected.Status), label + ": status");
+        if (expected.Value is null)
+        {
+            return;
+        }
+
+        if (path is null)
+        {
+            throw ParkedSite.Failed(label + ": a value needs a JSON path");
+        }
+
+        string value = await StepAsync(
+            "net",
+            async () => await NetCommand.ValueAsync(match, path).ConfigureAwait(false))
+            .ConfigureAwait(false);
+        Assert.That(value, Is.EqualTo(expected.Value), label + ": " + path);
+    }
+
+    // The name of the site: the environment variable when it is set. A set variable that
+    // holds no valid name fails the test, so that no step runs against another site; the
+    // value never reaches the line.
+    private string SiteNameOf()
+    {
+        string? configured = TestEnvironment.Instance.Variable(SiteVariable);
+        if (string.IsNullOrEmpty(configured))
+        {
+            return Site;
+        }
+
+        return SiteName.IsValid(configured) ? configured : throw ParkedSite.Failed("bad site name");
+    }
+
+    // The site of the test: the options of the context loaded it.
+    private ParkedSite Loaded() => _site ??= ParkedSite.Load(SiteNameOf());
+
+    // The site of a test whose page was opened.
+    private ParkedSite Opened()
+    {
+        ParkedSite site = Loaded();
+        if (_opened is null || !ReferenceEquals(_opened, Page))
+        {
+            throw ParkedSite.Failed(NoPage);
+        }
+
+        return site;
+    }
+
+    // A step whose command would not exit 0 fails the test with its answer line.
+    private static void Pass(Answer answer)
+    {
+        if (answer.Code is ExitCode.Ok)
+        {
+            return;
+        }
+
+        throw ParkedSite.Failed(answer.Line);
+    }
+
+    // Runs one step: a failure of the browser, of the layer or of any other code fails the
+    // test with the line the host gives for it, never with the text of the exception. The
+    // stop of the test and the results of NUnit itself pass as they are.
+    private static async Task<T> StepAsync<T>(string command, Func<Task<T>> step)
+    {
+        string line;
+        try
+        {
+            return await step().ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            line = "timeout: " + command;
+        }
+        catch (Exception exception) when (
+            exception is not OperationCanceledException and not ResultStateException)
+        {
+            line = "command failed: " + command;
+        }
+
+        throw ParkedSite.Failed(line);
+    }
 }

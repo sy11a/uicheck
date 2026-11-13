@@ -36,20 +36,50 @@ public sealed class OpenCommand : BrowserCommand
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        if (args.Length is 0)
-        {
-            return new Answer("open needs a URL", ExitCode.Usage);
-        }
-
         SiteProfile? profile = session.Context.Options.Profile;
         if (profile is null)
         {
             return new Answer("open needs a URL", ExitCode.Usage);
         }
 
+        return await RunOnPageAsync(
+            session.Browser?.Page,
+            profile,
+            session.Context.Options.SiteLayer,
+            args,
+            cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the open command on a page without a session: the URL of the target, the goto
+    /// and the answer line (decision 0002 B6, B11). The caller owes the probe of the login
+    /// and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
+    /// </summary>
+    /// <param name="page">The page the step runs in; null when the browser is gone.</param>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="args">The arguments of the command: the target first.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> RunOnPageAsync(
+        IPage? page,
+        SiteProfile profile,
+        ISiteLayer? layer,
+        IReadOnlyList<string> args,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (args.Count is 0)
+        {
+            return new Answer("open needs a URL", ExitCode.Usage);
+        }
+
         // The layer of the site is asked first: it owns the targets of its own site, and
         // a null answer means that the text is not one of them.
-        ISiteLayer? layer = session.Context.Options.SiteLayer;
         Uri? url = layer?.OpenUrl(profile, args[0]);
         string shown = args[0];
         if (url is null)
@@ -63,7 +93,6 @@ public sealed class OpenCommand : BrowserCommand
             shown = SiteAddress.Shown(url);
         }
 
-        IPage? page = session.Browser?.Page;
         if (page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);

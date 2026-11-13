@@ -138,6 +138,30 @@ rules:
   - from: "Uicheck-Testing"
     to: ["N:Microsoft.Playwright.NUnit"]
     principle: "parked-tests-run-in-nunit"
+  # A parked test owns its process, as the executable does: it reads the environment of
+  # the user (UICHECK_SITE, the config and the state directory) and gives it to the core.
   - from: "Uicheck-Testing"
-    to: ["@dotnet-core"]
+    to: ["@dotnet-host"]
     principle: "one-process-host-io"
+  # A parked test replays its steps with the page work of the core and of the layers
+  # compiled into the executable, never through the executable itself (decision 0002 B11).
+  - from: "Uicheck-Testing"
+    to: ["Uicheck-Core", "Uicheck-Acuui"]
+    principle: "parked-tests-share-the-page-work"
+  - from: "Uicheck-Testing"
+    to:
+      - "N:Uicheck.Core"
+      - "N:Uicheck.Core.Browser"
+      - "N:Uicheck.Core.Host"
+      - "N:Uicheck.Core.Output"
+      - "N:Uicheck.Core.Sites"
+    principle: "parked-tests-share-the-page-work"
+  # The baseline helpers compare pictures as diff-shot does and write the received files
+  # as park writes its files (decision 0002 B11).
+  - from: "Uicheck-Testing"
+    to: ["N:Uicheck.Core.Shots", "N:Uicheck.Core.Park"]
+    principle: "parked-tests-share-the-page-work"
+  # A parked test drives the page of Playwright and asserts in NUnit.
+  - from: "Uicheck-Testing"
+    to: ["N:Microsoft.Playwright", "N:NUnit.Framework"]
+    principle: "parked-tests-run-in-nunit"

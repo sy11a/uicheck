@@ -16,17 +16,11 @@ namespace Uicheck.Cli;
 internal static partial class Program
 {
     // The environment variable that holds the state directory of the tool.
-    internal const string StateDirectoryVariable = "UICHECK_STATE_DIR";
-
-    // The environment variable that holds the state root of the XDG.
-    private const string XdgStateHomeVariable = "XDG_STATE_HOME";
-
-    // The environment variable that holds the home of the user.
-    private const string HomeVariable = "HOME";
+    internal const string StateDirectoryVariable = SitePaths.StateDirectoryVariable;
 
     // The line that says the user has no home directory: the tool never takes the
     // current directory for a home.
-    internal const string NoHomeDirectory = "no home directory: set UICHECK_CONFIG_DIR and UICHECK_STATE_DIR";
+    internal const string NoHomeDirectory = SitePaths.NoHomeDirectory;
 
     // The session used when the command line names none.
     internal const string DefaultSession = "default";
@@ -97,55 +91,17 @@ internal static partial class Program
         return parseResult.Invoke();
     }
 
-    // The state directory of a site: the environment variable when it is set, the state
-    // root of the user otherwise (decision 0002 B4). The environment variable is the
-    // state directory of the site itself. Null when the user has no home directory.
-    internal static string? StateDirectory(string site)
-    {
-        string? configured = Environment.GetEnvironmentVariable(StateDirectoryVariable);
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            return configured;
-        }
+    // The state directory of a site (decision 0002 B4): the core resolves it, so that the
+    // parked tests find the same one. Null when the user has no home directory.
+    internal static string? StateDirectory(string site) =>
+        SitePaths.StateDirectory(UserEnvironment.Instance, site);
 
-        string? root = StateRoot();
-        return root is null ? null : Path.Combine(root, HostPaths.SafeName(site));
-    }
+    // The root of the state of the sites. Null when the user has no home directory.
+    internal static string? StateRoot() => SitePaths.StateRoot(UserEnvironment.Instance);
 
-    // The root of the state of the sites: the local application data of the user on
-    // Windows, the state directory of the XDG on the other systems. Null when the user
-    // has no home directory: the current directory is never a home.
-    internal static string? StateRoot()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrEmpty(local) || !Path.IsPathRooted(local))
-            {
-                return null;
-            }
-
-            return Path.Combine(local, "uicheck");
-        }
-
-        return UserRoot(XdgStateHomeVariable, ".local", "state");
-    }
-
-    // The root of a directory of the user: the XDG variable when it names a rooted
-    // path, the home of the user otherwise. Null when the user has no home directory.
-    internal static string? UserRoot(string xdgVariable, params string[] homeParts)
-    {
-        string? xdg = Environment.GetEnvironmentVariable(xdgVariable);
-        if (!string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg))
-        {
-            return Path.Combine(xdg, "uicheck");
-        }
-
-        string? home = Environment.GetEnvironmentVariable(HomeVariable);
-        return !string.IsNullOrWhiteSpace(home) && Path.IsPathRooted(home)
-            ? Path.Combine([home, .. homeParts, "uicheck"])
-            : null;
-    }
+    // The root of a directory of the user. Null when the user has no home directory.
+    internal static string? UserRoot(string xdgVariable, params string[] homeParts) =>
+        SitePaths.UserRoot(UserEnvironment.Instance, xdgVariable, homeParts);
 
     // The line of a bad site name: the name only when it is a plain name, so that no
     // control character of the command line reaches the console.

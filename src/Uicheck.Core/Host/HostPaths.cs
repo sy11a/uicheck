@@ -124,20 +124,7 @@ public sealed class HostPaths : IStatePaths
     /// </summary>
     /// <param name="name">The name to clean.</param>
     /// <returns>The name without a path in it.</returns>
-    public static string SafeName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return DefaultSession;
-        }
-
-        if (name is "." or "..")
-        {
-            return DefaultSession;
-        }
-
-        return name.Replace('/', '-').Replace('\\', '-');
-    }
+    public static string SafeName(string name) => SitePaths.SafeName(name);
 
     // The state directory as the host works with it: the whole path, without the
     // separator at the end. A path that ends with a separator is followed by the look

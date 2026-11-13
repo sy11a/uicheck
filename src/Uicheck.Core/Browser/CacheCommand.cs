@@ -35,16 +35,43 @@ public sealed class CacheCommand : BrowserCommand
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        SiteProfile? profile = session.Context.Options.Profile;
-        ISiteLayer? layer = session.Context.Options.SiteLayer;
+        return await RunOnPageAsync(
+            session.Browser?.Page,
+            session.Context.Site,
+            session.Context.Options.Profile,
+            session.Context.Options.SiteLayer,
+            cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the cache command without arguments on a page without a session: the direct
+    /// answer of the layer when it gives one, the build of the page and of the server
+    /// otherwise, and the answer line (decision 0002 B7, B11). The caller owes the probe of
+    /// the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
+    /// </summary>
+    /// <param name="page">The page of the step; null when the browser is gone.</param>
+    /// <param name="site">The name of the site.</param>
+    /// <param name="profile">The profile of the site; null when there is none.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> RunOnPageAsync(
+        IPage? page,
+        string site,
+        SiteProfile? profile,
+        ISiteLayer? layer,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(site);
 
         if (layer is null && profile?.Build is null)
         {
             // The site does not say where its build is: the command cannot judge it.
-            return NoBuild(session);
+            return NoBuild(site);
         }
 
-        IPage? page = session.Browser?.Page;
         if (page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
@@ -63,7 +90,7 @@ public sealed class CacheCommand : BrowserCommand
 
         if (profile?.Build is not { } build)
         {
-            return NoBuild(session);
+            return NoBuild(site);
         }
 
         string? pageBuild = await BuildMarker.ReadAsync(page, build.Page).ConfigureAwait(false);
@@ -77,9 +104,74 @@ public sealed class CacheCommand : BrowserCommand
         return new Answer(line, code);
     }
 
+    /// <summary>
+    /// Tells whether the answer of the cache command says that the page is fresh: exit 0
+    /// and <c>build=&lt;b&gt; page=&lt;b&gt; stale=no</c> at the start of the line, a build
+    /// being a quote of page text or <c>unknown</c>.
+    /// </summary>
+    /// <param name="answer">The answer of the cache command.</param>
+    /// <returns>True when the page is fresh.</returns>
+    public static bool IsFresh(Answer answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        if (answer.Code is not ExitCode.Ok)
+        {
+            return false;
+        }
+
+        string line = answer.Line;
+        int index = 0;
+        bool fresh = Take(line, ref index, "build=") && SkipBuild(line, ref index)
+            && Take(line, ref index, " page=") && SkipBuild(line, ref index)
+            && Take(line, ref index, " stale=no");
+        return fresh && (index == line.Length || line[index] is ' ');
+    }
+
+    // Takes the text at the index of the line.
+    private static bool Take(string line, ref int index, string text)
+    {
+        if (string.CompareOrdinal(line, index, text, 0, text.Length) is not 0)
+        {
+            return false;
+        }
+
+        index += text.Length;
+        return true;
+    }
+
+    // Skips one build of the line: unknown, or a quote of page text up to its closing
+    // quote, the escapes of the quote included.
+    private static bool SkipBuild(string line, ref int index)
+    {
+        if (Take(line, ref index, "unknown"))
+        {
+            return true;
+        }
+
+        if (!Take(line, ref index, "p\""))
+        {
+            return false;
+        }
+
+        while (index < line.Length)
+        {
+            char character = line[index++];
+            if (character is '\\')
+            {
+                index++;
+            }
+            else if (character is '"')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // The answer of a site that does not say where its build is.
-    private static Answer NoBuild(HostSession session) =>
-        new("no build settings for site " + session.Context.Site, ExitCode.Usage);
+    private static Answer NoBuild(string site) =>
+        new("no build settings for site " + site, ExitCode.Usage);
 
     // The line of the answer: the two builds, the verdict and the timing of the bundle.
     private static string Line(string? serverBuild, string? pageBuild, Timing? timing)

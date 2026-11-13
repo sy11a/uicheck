@@ -1,3 +1,4 @@
+using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 
@@ -40,14 +41,52 @@ public sealed class SetCommand : ElementCommand
         return await base.RunInPageAsync(session, args, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Runs the set command on a page without a session (decision 0002 B11). The caller owes
+    /// the probe of the login and the map of the exceptions that <see cref="BrowserCommand"/>
+    /// gives the host.
+    /// </summary>
+    /// <param name="page">The page the step runs in.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="args">The arguments of the command: the address, then the value.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> RunOnPageAsync(
+        IPage page,
+        ISiteLayer? layer,
+        IReadOnlyList<string> args,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (args.Count < 2)
+        {
+            return new Answer("set needs a value", ExitCode.Usage);
+        }
+
+        string value = args[1];
+        return await RunOnPageAsync(
+            page,
+            layer,
+            "set",
+            args,
+            async address => await WriteAsync(address, value).ConfigureAwait(false),
+            cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <inheritdoc/>
     protected override async Task<Answer> RunElementAsync(
         Address address,
         string[] args,
         HostSession session,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        await WriteAsync(address, args[1]).ConfigureAwait(false);
+
+    // Writes the value into the element and says what was written.
+    private static async Task<Answer> WriteAsync(Address address, string value)
     {
-        string value = args[1];
         string tag = await address.Locator
             .EvaluateAsync<string>("element => element.tagName.toLowerCase()")
             .ConfigureAwait(false);

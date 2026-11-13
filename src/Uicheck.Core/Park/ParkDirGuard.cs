@@ -335,11 +335,23 @@ public static class ParkDirGuard
         return null;
     }
 
-    // Tells whether the directory belongs to the user that runs now, by the rule of the
-    // state directory. Windows keeps the owner to its own security model: the state
-    // directory skips the look there, and so does the park.
-    private static bool BelongsToUser(string directory, IStateDirectoryOwner? owner) =>
-        OperatingSystem.IsWindows() || StateDirectoryGuard.BelongsToCurrentUser(directory, owner);
+    /// <summary>
+    /// Tells whether the directory belongs to the user that runs now, by the rule of the
+    /// state directory. Windows keeps the owner to its own security model: the state
+    /// directory skips the look there, and so does the park.
+    /// </summary>
+    /// <param name="directory">The directory.</param>
+    /// <param name="owner">
+    /// The proof that a directory belongs to the user that runs now; without it the mode of
+    /// the directory, which only its owner may change, is the proof.
+    /// </param>
+    /// <returns>True when the directory belongs to the user that runs now.</returns>
+    [CLSCompliant(false)]
+    public static bool BelongsToUser(string directory, IStateDirectoryOwner? owner)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        return OperatingSystem.IsWindows() || StateDirectoryGuard.BelongsToCurrentUser(directory, owner);
+    }
 
     // Tells whether the group or the others may write in the directory, on Unix.
     private static bool IsWritableByOthers(string directory)

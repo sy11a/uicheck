@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -17,8 +18,11 @@ public static class AddressResolver
     private const string CssPrefix = "css:";
     private const string RefPrefix = "ref:";
 
-    // The time an element may take to come.
-    private static readonly TimeSpan _wait = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// The time an element of an address may take to come; a parked test waits on the
+    /// region of a tree no longer than that.
+    /// </summary>
+    public static TimeSpan ElementWait { get; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Resolves the address of an element of the page.
@@ -37,14 +41,47 @@ public static class AddressResolver
         string command,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(session);
+        return await ResolveCoreAsync(page, text, session, session.Context.Options.SiteLayer, command, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Resolves the address of an element of the page without a session: a parked test
+    /// has no table of references, so a reference is a usage failure, and the bare text
+    /// publishes no references (decision 0002 B11).
+    /// </summary>
+    /// <param name="page">The page of the test.</param>
+    /// <param name="text">The address as the journal held it.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="command">The name of the command that asks for the address.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The address of the element, or the answer of the caller.</returns>
+    [CLSCompliant(false)]
+    public static async Task<AddressResolution> ResolveAsync(
+        IPage page,
+        string text,
+        ISiteLayer? layer,
+        string command,
+        CancellationToken cancellationToken) =>
+        await ResolveCoreAsync(page, text, session: null, layer, command, cancellationToken).ConfigureAwait(false);
+
+    // Resolves the address: the session, when there is one, holds the references.
+    private static async Task<AddressResolution> ResolveCoreAsync(
+        IPage page,
+        string text,
+        HostSession? session,
+        ISiteLayer? siteLayer,
+        string command,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(session);
         cancellationToken.ThrowIfCancellationRequested();
 
         // The layer of the site is asked first: it owns the addresses of its own site, and
         // a null answer means that the text is not one of them.
-        if (session.Context.Options.SiteLayer is { } layer)
+        if (siteLayer is { } layer)
         {
             AddressResolution? resolved = await layer
                 .ResolveAsync(page, command, text, cancellationToken)
@@ -98,7 +135,7 @@ public static class AddressResolver
             await locator.WaitForAsync(new LocatorWaitForOptions
             {
                 State = WaitForSelectorState.Attached,
-                Timeout = (float)_wait.TotalMilliseconds,
+                Timeout = (float)ElementWait.TotalMilliseconds,
             }).ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -162,10 +199,16 @@ public static class AddressResolver
         return Ok(locator, text, "css=" + selector, count);
     }
 
-    // The address of a reference of the last find or tree: ref:e12.
-    private static async Task<AddressResolution> RefAsync(IPage page, string text, HostSession session)
+    // The address of a reference of the last find or tree: ref:e12. Without a session
+    // there is no table of references.
+    private static async Task<AddressResolution> RefAsync(IPage page, string text, HostSession? session)
     {
         string reference = text[RefPrefix.Length..].Trim();
+        if (session is null)
+        {
+            return Failure("ref needs a session: " + reference, ExitCode.Usage);
+        }
+
         string? selector = Lookup(session, reference);
         if (selector is null)
         {
@@ -177,17 +220,28 @@ public static class AddressResolver
         return Ok(locator, text, selector, count);
     }
 
-    // The bare text: it means find.
-    private static async Task<AddressResolution> BareAsync(IPage page, string text, HostSession session)
+    // The bare text: it means find. Without a session the matches get no references.
+    private static async Task<AddressResolution> BareAsync(IPage page, string text, HostSession? session)
     {
         IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch.FindAsync(page, text).ConfigureAwait(false);
-        SnapshotSearch.Publish(session, matches);
+        if (session is not null)
+        {
+            SnapshotSearch.Publish(session, matches);
+        }
+
         if (matches.Count is 0)
         {
             return Failure("0 matches: \"" + text + "\"", ExitCode.CheckFalse);
         }
 
-        if (matches.Count > 1)
+        if (matches.Count > 1 && session is null)
+        {
+            return Failure(
+                matches.Count.ToString(CultureInfo.InvariantCulture) + " matches: \"" + text + "\" (ambiguous)",
+                ExitCode.Usage);
+        }
+
+        if (matches.Count > 1 && session is not null)
         {
             // The agent has to say which one it means: the references of the answer do
             // that.

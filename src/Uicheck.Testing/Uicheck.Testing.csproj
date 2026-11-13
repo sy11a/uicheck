@@ -30,4 +30,11 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" ExcludeAssets="build;buildMultiTargeting" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The helpers share the page work of the commands of the core and the layers compiled
+         into the executable; never the executable itself. -->
+    <ProjectReference Include="..\Uicheck.Core\Uicheck.Core.csproj" />
+    <ProjectReference Include="..\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+  </ItemGroup>
+
 </Project>

@@ -46,14 +46,17 @@ public sealed class NetCommand : BrowserCommand
 
         if (args.Length is 0)
         {
-            return new Answer("net needs a glob", ExitCode.Usage);
+            return new Answer(NeedsGlob, ExitCode.Usage);
         }
 
         string glob = args[0];
         string? path = args.Length > 1 ? args[1] : null;
 
-        List<NetEntry> matches = await CollectAsync(session, glob, cancellationToken)
-            .ConfigureAwait(false);
+        ISessionBrowser? browser = session.Browser;
+        IReadOnlyList<NetEntry> matches = browser is null
+            ? []
+            : await CollectAsync(() => browser.Net, glob, 0, session.Context.Time, cancellationToken)
+                .ConfigureAwait(false);
 
         List<string> items = [];
         foreach (NetEntry match in matches)
@@ -67,22 +70,39 @@ public sealed class NetCommand : BrowserCommand
         return session.Writer.List("net", noun, items, ExitCode.Ok);
     }
 
-    // The requests that match the glob: a request that is still on its way holds the
-    // answer until it gets its answer or fails (decision 0002 B7).
-    private static async Task<List<NetEntry>> CollectAsync(
-        HostSession session,
+    /// <summary>
+    /// The line of a net command without a glob.
+    /// </summary>
+    public const string NeedsGlob = "net needs a glob";
+
+    /// <summary>
+    /// The requests of the table that match the glob, in the order of the table: a request
+    /// that is still on its way holds the answer until it gets its answer or fails, and
+    /// the answer waits until at least <paramref name="minimum"/> matches have their
+    /// answer, up to the wait of the command (decision 0002 B7). A match that is still on
+    /// its way when the wait ends is in the list as well.
+    /// </summary>
+    /// <param name="table">The table of the requests, read again after each wait.</param>
+    /// <param name="glob">The glob of the path of the requests.</param>
+    /// <param name="minimum">The number of the matches with an answer to wait for; the
+    /// command of the host waits for none.</param>
+    /// <param name="time">The clock of the wait.</param>
+    /// <param name="cancellationToken">The token that stops the wait.</param>
+    /// <returns>The matches.</returns>
+    [CLSCompliant(false)]
+    public static async Task<IReadOnlyList<NetEntry>> CollectAsync(
+        Func<IReadOnlyList<NetEntry>> table,
         string glob,
+        int minimum,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
-        ISessionBrowser? browser = session.Browser;
-        if (browser is null)
-        {
-            return [];
-        }
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(glob);
+        ArgumentNullException.ThrowIfNull(time);
 
-        TimeProvider time = session.Context.Time;
         DateTimeOffset deadline = time.GetUtcNow() + _wait;
-        List<NetEntry> matches = Match(browser.Net, glob);
+        List<NetEntry> matches = Match(table(), glob);
         bool grace = matches.Count is 0;
 
         while (true)
@@ -90,14 +110,18 @@ public sealed class NetCommand : BrowserCommand
             List<Task> waiting = Waiting(matches);
             if (waiting.Count is 0)
             {
-                if (!grace)
+                // The caller may wait for more matches than there are: the request of a
+                // click may still be to come, and the answer looks again until the wait is
+                // over.
+                bool more = Answered(matches) < minimum;
+                if (!more && !grace)
                 {
                     return matches;
                 }
 
                 // The request of a click may not have started yet: the answer waits a
                 // moment for it.
-                grace = false;
+                grace = grace && more;
                 TimeSpan left = deadline - time.GetUtcNow();
                 if (left <= TimeSpan.Zero)
                 {
@@ -106,7 +130,7 @@ public sealed class NetCommand : BrowserCommand
 
                 await Task.Delay(left < _grace ? left : _grace, time, cancellationToken)
                     .ConfigureAwait(false);
-                matches = Match(browser.Net, glob);
+                matches = Match(table(), glob);
                 continue;
             }
 
@@ -124,11 +148,26 @@ public sealed class NetCommand : BrowserCommand
             catch (TimeoutException)
             {
                 // The request is still on its way: the answer says that it is pending.
-                return Match(browser.Net, glob);
+                return Match(table(), glob);
             }
 
-            matches = Match(browser.Net, glob);
+            matches = Match(table(), glob);
         }
+    }
+
+    // The number of the matches that have their answer.
+    private static int Answered(IReadOnlyList<NetEntry> matches)
+    {
+        int answered = 0;
+        foreach (NetEntry entry in matches)
+        {
+            if (!entry.Pending)
+            {
+                answered++;
+            }
+        }
+
+        return answered;
     }
 
     // The tasks of the requests that are still on their way.
@@ -185,14 +224,38 @@ public sealed class NetCommand : BrowserCommand
             return item;
         }
 
-        string body = await BodyAsync(entry).ConfigureAwait(false);
-        return item + " " + path + "=" + Value(body, path);
+        return item + " " + path + "=" + await ValueAsync(entry, path).ConfigureAwait(false);
     }
 
-    // The method of a request as it may reach an answer: the methods of the standard
-    // reach the answer as they are, and any other method is text of the page and it is
-    // quoted.
-    private static string Method(string method)
+    /// <summary>
+    /// The value token of a JSON path in the body of the answer of a request, as the
+    /// answer of the command shows it: a string and an object are quoted as page content,
+    /// a number, a boolean and null are shown as they are, a missing path says
+    /// <c>missing</c>, and a body that is not JSON says <c>not-json</c>. The body never
+    /// leaves here whole. The caller owes the probe of the login and the map of the
+    /// exceptions that <see cref="BrowserCommand"/> gives the host.
+    /// </summary>
+    /// <param name="entry">The request and its answer.</param>
+    /// <param name="path">The JSON path in the body.</param>
+    /// <returns>The value token.</returns>
+    [CLSCompliant(false)]
+    public static async Task<string> ValueAsync(NetEntry entry, string path)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(path);
+
+        string body = await BodyAsync(entry).ConfigureAwait(false);
+        return Value(body, path);
+    }
+
+    /// <summary>
+    /// The method of a request as it may reach an answer: the methods of the standard
+    /// reach the answer as they are, and any other method is text of the page and it is
+    /// quoted.
+    /// </summary>
+    /// <param name="method">The method of the request.</param>
+    /// <returns>The method token.</returns>
+    public static string Method(string method)
     {
         return method switch
         {

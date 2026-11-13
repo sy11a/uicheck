@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 [assembly: CLSCompliant(false)]
@@ -10,10 +11,27 @@ public sealed class ParkedTestSurfaceTests
     private const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic
         | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-    // The surface is deliberate: ParkedTest declares exactly what is listed here. A later PR that adds
-    // helpers extends this list on purpose; it does not delete the test.
+    // The surface is deliberate: ParkedTest declares exactly what is listed here (the public and the
+    // protected members; the private ones are free). A later PR that adds helpers extends this list on
+    // purpose; it does not delete the test.
+    private static readonly string[] _surface =
+    [
+        "protected .ctor()",
+        "protected abstract string Site { get; }",
+        "protected Task ActAsync(params string[] args)",
+        "protected Task ExpectFreshAsync()",
+        "protected Task ExpectGetAsync(string expected, params string[] args)",
+        "protected Task ExpectNetAsync(string glob, string path, int count, params NetExpect[] expected)",
+        "protected Task ExpectShotAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
+        "protected Task ExpectTreeAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
+        "protected Task OpenAsync(params string[] args)",
+        "protected Task SetAsync(params string[] args)",
+        "public const string SiteVariable",
+        "public override BrowserNewContextOptions ContextOptions()",
+    ];
+
     [Fact]
-    public void ParkedTest_IsAPublicAbstractPageTest_WithOnlyTheSiteMember()
+    public void ParkedTest_IsAPublicAbstractPageTest()
     {
         Type type = typeof(ParkedTest);
 
@@ -21,21 +39,171 @@ public sealed class ParkedTestSurfaceTests
         Assert.True(type.IsAbstract);
         // By name: this small-tier project must not name a Playwright symbol (R-025).
         Assert.Equal("Microsoft.Playwright.NUnit.PageTest", type.BaseType?.FullName);
+    }
 
+    [Fact]
+    public void ParkedTest_DeclaresExactlyTheDeliberatePublicAndProtectedMembers()
+    {
         string[] members =
         [
-            .. type.GetMembers(Declared)
-                .Where(m => m is not (ConstructorInfo or MethodInfo { IsSpecialName: true }))
-                .Select(m => m.Name)
+            .. typeof(ParkedTest).GetMembers(Declared)
+                .Where(m => IsVisible(m) && !IsCompilerGenerated(m))
+                .Select(m => Describe(m))
                 .Order(StringComparer.Ordinal),
         ];
-        Assert.Equal(["Site"], members);
 
-        PropertyInfo site = type.GetProperty("Site", Declared)!;
+        Assert.Equal([.. _surface.Order(StringComparer.Ordinal)], members);
+    }
+
+    [Fact]
+    public void ParkedTest_TheSiteVariableIsUichecksSite()
+    {
+        FieldInfo field = typeof(ParkedTest).GetField("SiteVariable", Declared)!;
+
+        Assert.True(field.IsLiteral);
+        Assert.Equal("UICHECK_SITE", field.GetRawConstantValue());
+    }
+
+    [Fact]
+    public void ParkedTest_SiteIsAnAbstractProtectedGetterOnly()
+    {
+        PropertyInfo site = typeof(ParkedTest).GetProperty("Site", Declared)!;
+
         Assert.Equal(typeof(string), site.PropertyType);
         MethodInfo getter = site.GetMethod!;
         Assert.True(getter.IsAbstract);
         Assert.True(getter.IsFamily);
         Assert.Null(site.SetMethod);
+    }
+
+    [Fact]
+    public void ParkedTest_TheHelpersAreProtectedAndReturnATask()
+    {
+        MethodInfo[] helpers =
+        [
+            .. typeof(ParkedTest).GetMethods(Declared)
+                .Where(m => IsVisible(m) && m.Name.EndsWith("Async", StringComparison.Ordinal) && !IsCompilerGenerated(m)),
+        ];
+
+        Assert.Equal(8, helpers.Length);
+        Assert.All(helpers, m => Assert.True(m.IsFamily && !m.IsPublic, m.Name));
+        Assert.All(helpers, m => Assert.Equal(typeof(Task), m.ReturnType));
+    }
+
+    [Fact]
+    public void TheAssembly_ExportsOnlyParkedTestAndNetExpect()
+    {
+        string[] exported =
+        [
+            .. typeof(ParkedTest).Assembly.GetExportedTypes().Select(t => t.FullName!).Order(StringComparer.Ordinal),
+        ];
+
+        Assert.Equal(["Uicheck.Testing.NetExpect", "Uicheck.Testing.ParkedTest"], exported);
+    }
+
+    // The access of a member as the attributes of a method give it; null for a member that is not
+    // described (the accessors of a property and the other special names are described by their property).
+    private static MethodAttributes? AccessOf(MemberInfo member)
+    {
+        return member switch
+        {
+            MethodBase { IsSpecialName: true } and not ConstructorInfo => null,
+            MethodBase method => method.Attributes & MethodAttributes.MemberAccessMask,
+            FieldInfo field => (MethodAttributes)(field.Attributes & FieldAttributes.FieldAccessMask),
+            PropertyInfo property => (property.GetMethod ?? property.SetMethod)!.Attributes & MethodAttributes.MemberAccessMask,
+            Type { IsNestedPublic: true } => MethodAttributes.Public,
+            Type { IsNestedFamily: true } => MethodAttributes.Family,
+            Type { IsNestedFamORAssem: true } => MethodAttributes.FamORAssem,
+            _ => null,
+        };
+    }
+
+    private static bool IsVisible(MemberInfo member) =>
+        AccessOf(member) is MethodAttributes.Public or MethodAttributes.Family or MethodAttributes.FamORAssem;
+
+    // The closures, the state machines and the lambdas of the compiler: by the attribute or by the name.
+    private static bool IsCompilerGenerated(MemberInfo member) =>
+        member.Name.StartsWith('<') || member.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false);
+
+    private static string Access(MemberInfo member)
+    {
+        return AccessOf(member) switch
+        {
+            MethodAttributes.Public => "public",
+            MethodAttributes.Family => "protected",
+            _ => "protected internal",
+        };
+    }
+
+    private static string Describe(MemberInfo member)
+    {
+        return member switch
+        {
+            ConstructorInfo constructor => Access(constructor) + " .ctor(" + Parameters(constructor.GetParameters()) + ")",
+            MethodInfo method => Access(method) + Modifiers(method) + Name(method.ReturnType) + " " + method.Name + "("
+                + Parameters(method.GetParameters()) + ")",
+            FieldInfo field => Access(field) + (field.IsLiteral ? " const " : " ") + Name(field.FieldType) + " " + field.Name,
+            PropertyInfo property => PropertyText(property),
+            _ => member.MemberType + " " + member.Name,
+        };
+    }
+
+    private static string PropertyText(PropertyInfo property)
+    {
+        MethodInfo accessor = property.GetMethod ?? property.SetMethod!;
+        string getter = property.GetMethod is null ? string.Empty : "get; ";
+        string setter = property.SetMethod is null ? string.Empty : "set; ";
+        return Access(property) + Modifiers(accessor) + Name(property.PropertyType) + " " + property.Name + " { "
+            + getter + setter + "}";
+    }
+
+    private static string Modifiers(MethodInfo method)
+    {
+        if (method.IsAbstract)
+        {
+            return " abstract ";
+        }
+
+        bool overrides = method.IsVirtual && method.GetBaseDefinition().DeclaringType != method.DeclaringType;
+        return overrides ? " override " : " ";
+    }
+
+    private static string Parameters(ParameterInfo[] parameters) =>
+        string.Join(", ", parameters.Select(p => ParameterText(p)));
+
+    private static string ParameterText(ParameterInfo parameter)
+    {
+        string text = Name(parameter.ParameterType) + " " + parameter.Name;
+        if (parameter.IsDefined(typeof(ParamArrayAttribute), inherit: false))
+        {
+            text = "params " + text;
+        }
+
+        if (parameter.IsDefined(typeof(CallerFilePathAttribute), inherit: false))
+        {
+            text = "[CallerFilePath] " + text;
+        }
+
+        return parameter.HasDefaultValue ? text + " = \"" + parameter.DefaultValue + "\"" : text;
+    }
+
+    private static string Name(Type type)
+    {
+        if (type == typeof(void))
+        {
+            return "void";
+        }
+
+        if (type == typeof(string))
+        {
+            return "string";
+        }
+
+        if (type == typeof(int))
+        {
+            return "int";
+        }
+
+        return type.IsArray ? Name(type.GetElementType()!) + "[]" : type.Name;
     }
 }

@@ -22,12 +22,43 @@ public sealed class GetCommand : ElementCommand
     /// <inheritdoc/>
     public override string Name => "get";
 
+    /// <summary>
+    /// Runs the get command on a page without a session: a direct answer of the layer
+    /// included (decision 0002 B11). The caller owes the probe of the login and the map of
+    /// the exceptions that <see cref="BrowserCommand"/> gives the host.
+    /// </summary>
+    /// <param name="page">The page the step runs in.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="args">The arguments of the command: the address first.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> RunOnPageAsync(
+        IPage page,
+        ISiteLayer? layer,
+        IReadOnlyList<string> args,
+        CancellationToken cancellationToken)
+    {
+        return await RunOnPageAsync(
+            page,
+            layer,
+            "get",
+            args,
+            async address => await AnswerAsync(address).ConfigureAwait(false),
+            cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <inheritdoc/>
     protected override async Task<Answer> RunElementAsync(
         Address address,
         string[] args,
         HostSession session,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        await AnswerAsync(address).ConfigureAwait(false);
+
+    // The answer of the get: the value of the element, quoted as text of the page.
+    private static async Task<Answer> AnswerAsync(Address address)
     {
         string value = await ReadAsync(address.Locator).ConfigureAwait(false);
         return new Answer(PageText.Quote(value), ExitCode.Ok);

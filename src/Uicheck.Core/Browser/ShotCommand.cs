@@ -30,6 +30,37 @@ public sealed class ShotCommand : ElementCommand
     /// <inheritdoc/>
     public override string Name => "shot";
 
+    /// <summary>
+    /// Takes the picture of an element on a page without a session: the address is
+    /// resolved and waited for as the shot command does, and the picture is handed to the
+    /// caller instead of the out directory (decision 0002 B11). The caller owes the probe of
+    /// the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
+    /// </summary>
+    /// <param name="page">The page the step runs in.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="args">The arguments of the command: the address first.</param>
+    /// <param name="keep">Takes the PNG bytes of the picture and gives the answer of the step.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> RunOnPageAsync(
+        IPage page,
+        ISiteLayer? layer,
+        IReadOnlyList<string> args,
+        Func<byte[], Answer> keep,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(keep);
+        return await RunOnPageAsync(
+            page,
+            layer,
+            "shot",
+            args,
+            async address => keep(await PictureAsync(address.Locator).ConfigureAwait(false)),
+            cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <inheritdoc/>
     protected override async Task<Answer> RunElementAsync(
         Address address,
@@ -37,9 +68,7 @@ public sealed class ShotCommand : ElementCommand
         HostSession session,
         CancellationToken cancellationToken)
     {
-        byte[] picture = await address.Locator
-            .ScreenshotAsync(new LocatorScreenshotOptions { Type = ScreenshotType.Png })
-            .ConfigureAwait(false);
+        byte[] picture = await PictureAsync(address.Locator).ConfigureAwait(false);
 
         // The picture goes to the out directory of the session, with the next number of
         // the spills: the number of it is the number of the answer.
@@ -55,6 +84,14 @@ public sealed class ShotCommand : ElementCommand
             CultureInfo.InvariantCulture,
             $"{path} {width}x{height} tokens={tokens}");
         return new Answer(line, ExitCode.Ok);
+    }
+
+    // The PNG picture of the element.
+    private static async Task<byte[]> PictureAsync(ILocator locator)
+    {
+        return await locator
+            .ScreenshotAsync(new LocatorScreenshotOptions { Type = ScreenshotType.Png })
+            .ConfigureAwait(false);
     }
 
     // The picture of the element: it belongs to the user alone.

@@ -46,22 +46,80 @@ public abstract class ElementCommand : BrowserCommand
             .ResolveAsync(page, args[0], session, Name, cancellationToken)
             .ConfigureAwait(false);
 
-        if (resolution.Direct is { } direct)
+        if (resolution.Direct is not null)
         {
             // The layer answered the question without an element: its answer is the answer
             // of the command, and the journal keeps the address as the agent typed it.
             session.Address = args[0];
+        }
+        else if (resolution.Address is { } resolved)
+        {
+            // The journal holds the address of the command, be it there or not.
+            session.Address = resolved.Logical;
+            session.Locator = resolved.Concrete;
+        }
+
+        return await RunResolvedAsync(
+            resolution,
+            args[0],
+            async address => await RunElementAsync(address, args, session, cancellationToken).ConfigureAwait(false))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the work of an element command on a page without a session: the address is
+    /// resolved and waited for, the work runs on the first element, and the answer says
+    /// how many there were. A parked test replays its steps this way (decision 0002 B11).
+    /// The caller owes the probe of the login and the map of the exceptions that
+    /// <see cref="BrowserCommand"/> gives the host.
+    /// </summary>
+    /// <param name="page">The page the step runs in.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="command">The name of the command.</param>
+    /// <param name="args">The arguments of the command: the address first.</param>
+    /// <param name="work">The work of the command on the element.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> RunOnPageAsync(
+        IPage page,
+        ISiteLayer? layer,
+        string command,
+        IReadOnlyList<string> args,
+        Func<Address, Task<Answer>> work,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (args.Count is 0)
+        {
+            return new Answer(command + " needs an address", ExitCode.Usage);
+        }
+
+        AddressResolution resolution = await AddressResolver
+            .ResolveAsync(page, args[0], layer, command, cancellationToken)
+            .ConfigureAwait(false);
+        return await RunResolvedAsync(resolution, args[0], work).ConfigureAwait(false);
+    }
+
+    // The work on a resolved address: the direct answer of the layer, the failure of the
+    // address, or the work on the first element once it is there.
+    private static async Task<Answer> RunResolvedAsync(
+        AddressResolution resolution,
+        string text,
+        Func<Address, Task<Answer>> work)
+    {
+        if (resolution.Direct is { } direct)
+        {
             return direct;
         }
 
         if (resolution.Address is not { } address)
         {
-            return resolution.Failure ?? new Answer("bad address: " + args[0], ExitCode.Usage);
+            return resolution.Failure ?? new Answer("bad address: " + text, ExitCode.Usage);
         }
-
-        // The journal holds the address of the command, be it there or not.
-        session.Address = address.Logical;
-        session.Locator = address.Concrete;
 
         Answer? missing = await AddressResolver
             .WaitAsync(address.Locator, address.Logical)
@@ -71,8 +129,7 @@ public abstract class ElementCommand : BrowserCommand
             return missing;
         }
 
-        Answer answer = await RunElementAsync(address, args, session, cancellationToken)
-            .ConfigureAwait(false);
+        Answer answer = await work(address).ConfigureAwait(false);
         if (address.Count > 1)
         {
             // The address named more than one element: the first one is used, and the
