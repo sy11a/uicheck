@@ -17,7 +17,7 @@ verdict, one element shot) costs about 300 chars of answers or fewer.
 | `Uicheck.Core` | CLI (System.CommandLine), host (B1, B14), output contract (B2), site profiles and state (B4), addressing (B5), the core commands (B6), net and stale (B7), journal (B8), skill install (B9) | Microsoft.Playwright |
 | `Uicheck.Acuui` | `ISiteLayer` implementation: `map`, `view.field` from `/ui/wrappers`, Modern UI build marker, cache hints | Core |
 | `uicheck` (exe) | Composes Core + the compiled-in layers | Core, Acuui |
-| `Uicheck.Testing` (M2) | Runtime helpers for parked tests: view.field resolution, login state | Microsoft.Playwright.NUnit, Verify.Playwright |
+| `Uicheck.Testing` (M2) | Runtime helpers for parked tests: one helper per journal step, the login state, baselines | Core, Acuui, Microsoft.Playwright.NUnit, NUnit |
 | `Uicheck.Fixture` | ERP-shaped test site plus a fake `/ui/wrappers` (B12) | ASP.NET Core (in-box) |
 
 ## Behaviour
@@ -89,9 +89,37 @@ server's build URL, plus the main bundle's Resource Timing (`transferSize`, `del
 
 ### Park (M2, B8)
 
-- `park <journal> [--steps a-b] --name X [--assert-tree n] [--assert-shot n]` writes one NUnit file into
-  `<parkDir>/parked/pending/`. A `parkDir` inside a git repo with an unknown remote is refused, and nothing is ever
-  pushed. The operator accepts a test by moving it to `parked/`.
+- `park <session> --name X [--steps a-b] [--assert-tree n] [--assert-shot n]` writes one NUnit file into
+  `<parkDir>/parked/pending/`. The journal is read from `<state>/journal/` only. A `parkDir` inside a git repo with
+  any remote is refused, and nothing is ever pushed. The operator accepts a test by moving it (and its baseline
+  files) to `parked/`.
+- The file derives from `Uicheck.Testing.ParkedTest` and holds ONE helper call per journal step: `OpenAsync`,
+  `SetAsync`, `ActAsync`, `ExpectGetAsync`, `ExpectNetAsync` with `NetExpect`, `ExpectFreshAsync`, `MarkAsync`,
+  `ExpectTreeAsync`, `ExpectShotAsync`. Journal text reaches the source only as escaped string literals. A step that
+  failed in the journal refuses the park.
+- A helper replays its step with the page-level work of the host command and fails the test with the command's
+  answer line. `mark` and `cache clear` are replayed as `MarkAsync()` when a `net` step follows; a `--steps` range
+  whose first `net` cannot be reproduced is refused (`step <n> net needs the steps since the last mark`).
+- Baselines live beside the test: `<Name>.step<n>.verified.png` (compared in-box, pixel by pixel) and
+  `<Name>.step<n>.tree.verified.yml` (the aria snapshot of the region, compared for equality). A missing or
+  differing baseline writes a `.received` file and fails; the operator accepts by renaming.
+- The login state is passed to the test's browser context in memory and is never copied or named in a message. A
+  state directory serves one site per test process, and a state whose cookies are all for another host is refused.
+
+### Diff-shot and cache clear (M2, B6, B7)
+
+- `diff-shot <a.png> <b.png> [--tolerance 0-255]` is a local command (no host): `diff=37 of 2880 1.28%
+  size=120x24`, exit 1 on a difference. The PNG decoder is in-box (8-bit RGB or RGBA, not interlaced).
+- `cache clear` clears the browser side only: the HTTP cache and, for the origin of the profile, cache storage and
+  service workers; then the session gets a fresh context on the same URL. The login survives (carried in memory),
+  and the clear counts as a `mark`. Answer: `cache cleared origin=<origin> context=new`.
+
+### Package and template (M2, B11)
+
+- `scripts/release.sh <version>` builds the zip and `Uicheck.Testing.<version>.nupkg` (Core and Acuui inside; exact
+  dependencies on Microsoft.Playwright, Microsoft.Playwright.NUnit, NUnit) and writes one hash file over both;
+  `scripts/verify-release.sh <hash file>` checks them. The zip ships `parked-template/`, the project a parkDir
+  builds: it compiles `parked/*.cs` only and takes `Uicheck.Testing` from a local folder feed.
 
 ### Skill (B9)
 

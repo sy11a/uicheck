@@ -43,6 +43,29 @@
   documented order after a rebuild is restart the application, hard refresh, then Reset Caches. The app-pool
   recycle after a schema change is confirmed.
 
+## As built in M2 (session, 2026-11-13; departures the operator has not ruled on yet)
+
+These are not amendments: they record where the M2 code differs from B6-B11 and why, so the operator can accept,
+change or reverse each one. The evidence is in the PRs named.
+
+- **B8/B10, no Verify.** Verify 33.x asks for a paid licence or a declared exemption (two comments on #11). M2
+  uses no Verify package: a marked `shot` is compared by an in-box PNG decoder and pixel diff (#44), a marked `tree`
+  by the text of the aria snapshot. The trusted-signer list has no Verify author.
+- **B8, tree baselines by equality.** `ToMatchAriaSnapshotAsync` is a template match (a region that gained a banner
+  or a row still matches), so the helper compares the snapshot text for equality instead (#46, security review).
+- **B8, one helper per step.** The parked file holds no inline `Assert.That`; every assertion lives in
+  `Uicheck.Testing` (#43, #46), so journal text can only become a string literal.
+- **B10, NUnit 4.6.1** (not 5.0.0), with NUnit3TestAdapter 6.3.1 and Microsoft.NET.Test.Sdk 18.12.0 in the parked
+  project; none carries an author signature, so the nuget.org repository signature and the lock hash bind them (#42).
+- **B8, baselines through the source path.** A helper finds its baselines beside the compiled test's source file
+  (`[CallerFilePath]`), so a parked test runs on the machine it was built on (#46).
+- **B7, `cache clear`.** The fresh context carries the old context's storage state in memory instead of re-reading
+  the state file, so cookies newer than the file survive; the file is still checked and never written (#48).
+- **B11, the template.** The shipped `nuget.config` takes `Uicheck.Testing` from the local folder and every other
+  package from nuget.org (a folder-only feed cannot supply NUnit or Playwright). The package declares no licence:
+  the repository has none (#51).
+- **B14, restarts.** Open in #47 (not merged at this writing): a dead page restarting only its own session.
+
 ## Open
 
 - **Census numbers** from work. They may revise B6.
