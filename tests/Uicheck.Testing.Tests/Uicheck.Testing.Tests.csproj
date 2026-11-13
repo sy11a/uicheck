@@ -20,6 +20,8 @@
     <ProjectReference Include="..\..\src\Uicheck.Testing\Uicheck.Testing.csproj" />
     <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
     <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+    <!-- The in-repo source of the shipped parked-template/ (its assembly is Parked): pinned by reflection. -->
+    <ProjectReference Include="..\Uicheck.Parked.Template\Uicheck.Parked.Template.csproj" />
   </ItemGroup>
 
 </Project>

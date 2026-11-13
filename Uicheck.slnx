@@ -15,5 +15,6 @@
     <Project Path="tests/Uicheck.Parked.Tests/Uicheck.Parked.Tests.csproj" />
     <Project Path="tests/Uicheck.Fixture/Uicheck.Fixture.csproj" />
     <Project Path="tests/Uicheck.Fixture.Tests/Uicheck.Fixture.Tests.csproj" />
+    <Project Path="tests/Uicheck.Parked.Template/Uicheck.Parked.Template.csproj" />
   </Folder>
 </Solution>

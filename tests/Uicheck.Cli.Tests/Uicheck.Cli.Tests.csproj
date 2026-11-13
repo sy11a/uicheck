@@ -22,4 +22,7 @@
     <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+  </ItemGroup>
+
 </Project>

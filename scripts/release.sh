@@ -1,23 +1,41 @@
 #!/usr/bin/env bash
-# The release zip of one version (decision 0002 B11): `dotnet publish` for win-x64,
-# framework-dependent on .NET 10, no browsers inside, with a SHA-256 file beside it.
+# The release of one version (decision 0002 B11): the zip of the executable and the
+# Uicheck.Testing package, with one SHA-256 file over both.
 #
 #   scripts/release.sh <x.y.z> [--allow-dirty]
 #
-# The script refuses a dirty working tree (the zip must be the build of a commit) and a
-# version that is not x.y.z. --allow-dirty is for a test run only: it prints a warning
-# line and goes on, and the zip is named uicheck-<x.y.z>-dirty-win-x64.zip, so a test
-# build never carries a release name. The output names the commit (git rev-parse HEAD).
+# The script refuses a dirty working tree (the release must be the build of a commit) and
+# a version that is not x.y.z. --allow-dirty is for a test run only: it prints a warning
+# line and goes on, and every name carries -dirty, so a test build never carries a release
+# name. The output names the commit (git rev-parse HEAD). In artifacts/release:
 #
-# The publish runs with ContinuousIntegrationBuild=true, which turns on the locked
-# restore (Directory.Build.props): the lock files hold the win-x64 section because
-# Uicheck.csproj declares the runtime identifiers.
+#   uicheck-<v>-win-x64.zip     `dotnet publish` for win-x64, framework-dependent on
+#                               .NET 10, no browsers inside, and parked-template/: the
+#                               project of a parkDir (below);
+#   Uicheck.Testing.<v>.nupkg   the base of the parked tests: Uicheck.Testing.dll and the
+#                               DLLs of Uicheck.Core and Uicheck.Acuui in lib/net10.0/;
+#   uicheck-<v>.sha256          two lines in the format of `sha256sum` (`<hash>  <name>`):
+#                               the zip, then the package. It is written inside
+#                               artifacts/release so that `sha256sum -c` runs there.
+#
+# where <v> is x.y.z, or x.y.z-dirty for a test run. The assemblies carry x.y.z in both
+# cases; the package version is <v>.
+#
+# parked-template/ is written by scripts/parked-template.sh <v> (its header lists the five
+# files), from tests/Uicheck.Parked.Template, the one source of the project of a parkDir,
+# and the pins of Directory.Packages.props. uicheck run (M3) refuses a parkDir that breaks
+# the rules of these files; scripts/verify-release.sh runs scripts/parked-template.sh again
+# and compares the five files of the zip with its output byte for byte.
+#
+# Every restore is locked (Directory.Build.props: ContinuousIntegrationBuild=true): the lock
+# files hold the win-x64 section because Uicheck.csproj declares the runtime identifiers.
+# Only this script packs: a build of the solution never does.
 #
 # The zip is reproducible: the names are sorted, every timestamp is fixed, and `zip -X`
-# leaves out the extra attributes (owner, times) of the file system. Its hash goes to
-# <zip>.sha256 in the format of `sha256sum` (`<hash>  <zip name>`), written inside
-# artifacts/release so that `sha256sum -c` runs there. The script ends with
-# scripts/verify-release.sh on the zip.
+# leaves out the extra attributes (owner, times) of the file system. The package is not:
+# `dotnet pack` names its core-properties part with a random id and stamps its entries
+# with the time of the pack; the hash file binds the bytes of this run all the same. The
+# script ends with scripts/verify-release.sh on the hash file.
 #
 # It never tags, pushes or uploads.
 
@@ -61,11 +79,11 @@ if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; th
   die "the version must be x.y.z: $version"
 fi
 
-for tool in git dotnet zip sha256sum find touch; do
+for tool in git dotnet zip sha256sum find touch sh; do
   command -v "$tool" > /dev/null || die "$tool is not on the PATH"
 done
 
-# The zip is the build of a commit: a dirty tree is refused unless the run says it is
+# The release is the build of a commit: a dirty tree is refused unless the run says it is
 # a test.
 commit="$(git rev-parse HEAD)" || die "git rev-parse HEAD failed"
 status="$(git status --porcelain)" || die "git status failed"
@@ -74,21 +92,28 @@ if [[ -n "$status" ]]; then
   if (( allow_dirty == 0 )); then
     die "the working tree is dirty (commit or stash first; --allow-dirty for a test run)"
   fi
-  printf 'release: WARNING the working tree is dirty: this zip is a test build, not a release\n' >&2
+  printf 'release: WARNING the working tree is dirty: this is a test build, not a release\n' >&2
   # A test build never carries a release name.
   dirty="-dirty"
 fi
 
+package_version="$version$dirty"
 release_dir="artifacts/release"
 stage_root="$release_dir/stage"
 stage="$stage_root/uicheck"
-zip_name="uicheck-$version$dirty-win-x64.zip"
+zip_name="uicheck-$package_version-win-x64.zip"
 zip_path="$release_dir/$zip_name"
+nupkg_name="Uicheck.Testing.$package_version.nupkg"
+nupkg_path="$release_dir/$nupkg_name"
+hash_name="uicheck-$package_version.sha256"
+hash_path="$release_dir/$hash_name"
 
 mkdir -p -- "$release_dir"
 rm -rf -- "$stage_root"
-rm -f -- "$zip_path" "$zip_path.sha256"
+rm -f -- "$zip_path" "$zip_path.sha256" "$nupkg_path" "$hash_path"
 
+# 1. The zip.
+#
 # The restore runs first, locked and without a runtime identifier: `-r` on the publish
 # would reach the restore of the whole graph, and Uicheck.Core and Uicheck.Acuui (which
 # are RID-agnostic) would fail the locked restore (NU1004). Uicheck.csproj declares
@@ -121,6 +146,10 @@ find "$stage" -type f \( -name '*.pdb' -o -name '*.xml' \) -delete
 # zip has no use for. The licence notice of node (.playwright/node/LICENSE) stays.
 find "$stage/.playwright/node" -mindepth 1 -maxdepth 1 ! -name win32_x64 ! -name LICENSE -exec rm -rf -- {} +
 
+# The project of a parkDir: the one generation, from its one source in the repository.
+sh scripts/parked-template.sh "$package_version" "$stage/parked-template" ||
+  die "scripts/parked-template.sh failed"
+
 # Fixed modes, so that the bytes of the zip do not depend on the umask.
 chmod -R u=rwX,go=rX -- "$stage"
 
@@ -139,13 +168,41 @@ zip_abs="$repo_root/$zip_path"
 (cd -- "$stage" && printf '%s\n' "$entries" | zip -X -D -q -@ "$zip_abs") ||
   die "zip failed"
 
-(cd -- "$release_dir" && sha256sum -- "$zip_name" > "$zip_name.sha256") ||
-  die "sha256sum failed"
-
 rm -rf -- "$stage_root"
 
-printf 'release: %s\n' "$zip_path"
-printf 'release: commit %s\n' "$commit"
-printf 'release: %s\n' "$(cat -- "$zip_path.sha256")"
+# 2. The package, after the zip: its own locked restore, a build with no stale output, and
+#    the pack of that build (--no-build: one compile, and the package holds exactly the
+#    DLLs that build wrote; Uicheck.Testing.csproj turns off the build of the referenced
+#    projects under NoBuild).
+dotnet restore src/Uicheck.Testing/Uicheck.Testing.csproj --locked-mode ||
+  die "dotnet restore --locked-mode of Uicheck.Testing failed (the lock files do not match the projects)"
 
-bash scripts/verify-release.sh "$zip_path"
+pack_properties=(
+  -c Release
+  -p:Version="$version"
+  -p:ContinuousIntegrationBuild=true
+  -p:SatelliteResourceLanguages=en
+)
+# MSBuild also reads the environment (NoBuild, OutputPath, MSBUILD*) and a Directory.Build.rsp: run on the operator's own, clean shell.
+dotnet build src/Uicheck.Testing/Uicheck.Testing.csproj --no-restore --no-incremental "${pack_properties[@]}" ||
+  die "dotnet build --no-incremental of Uicheck.Testing failed"
+
+dotnet pack src/Uicheck.Testing/Uicheck.Testing.csproj --no-restore --no-build "${pack_properties[@]}" \
+  -p:PackageVersion="$package_version" -o "$release_dir" ||
+  die "dotnet pack failed"
+if [[ ! -f "$nupkg_path" ]]; then
+  die "dotnet pack wrote no $nupkg_name"
+fi
+
+# 3. One hash file over both.
+(cd -- "$release_dir" && sha256sum -- "$zip_name" "$nupkg_name" > "$hash_name") ||
+  die "sha256sum failed"
+
+printf 'release: %s\n' "$zip_path"
+printf 'release: %s\n' "$nupkg_path"
+printf 'release: commit %s\n' "$commit"
+while IFS= read -r line; do
+  printf 'release: %s\n' "$line"
+done < "$hash_path"
+
+bash scripts/verify-release.sh "$hash_path"

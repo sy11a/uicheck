@@ -11,6 +11,8 @@ layers:
     namespaces: ["Uicheck.Fixture"]
   Uicheck-Testing:
     namespaces: ["Uicheck.Testing"]
+  Uicheck-Parked:
+    namespaces: ["Parked"]
   global:
     namespaces: ["<global>"]
 rules:
@@ -174,4 +176,9 @@ rules:
   # A parked test drives the page of Playwright and asserts in NUnit.
   - from: "Uicheck-Testing"
     to: ["N:Microsoft.Playwright", "N:NUnit.Framework"]
+    principle: "parked-tests-run-in-nunit"
+  # The template of a parkDir (tests/Uicheck.Parked.Template): the tests uicheck park writes
+  # stand on Uicheck.Testing and NUnit only (decision 0002 B8, B11).
+  - from: "Uicheck-Parked"
+    to: ["Uicheck-Testing", "N:NUnit.Framework", "@dotnet-core"]
     principle: "parked-tests-run-in-nunit"

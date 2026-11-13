@@ -24,6 +24,19 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
+    <!-- The M2 exit test (ParkExitTests): the lab of the layer in this process, then child dotnet processes. -->
+    <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+    <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The lab of the browser tests, one copy: the exit test starts processes, so it is large (R-025) and lives
+         here, while the lab lives in Uicheck.Browser.Tests (medium). LabHost.cs carries the CLSCompliant
+         attribute of the assembly. -->
+    <Compile Include="..\Uicheck.Browser.Tests\LabHost.cs" Link="Lab\LabHost.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LabProfile.cs" Link="Lab\LabProfile.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\CountingBrowser.cs" Link="Lab\CountingBrowser.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LoggedInAcuuiLab.cs" Link="Lab\LoggedInAcuuiLab.cs" />
   </ItemGroup>
 
   <ItemGroup>

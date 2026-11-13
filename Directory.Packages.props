@@ -4,6 +4,11 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>
+    <!-- A transitive package listed below resolves to its pin here too: Uicheck.Testing keeps
+         NUnit3TestAdapter and Microsoft.NET.Test.Sdk private (its nuspec does not declare them), and the
+         projects that reference it must not fall back to the older versions Microsoft.Playwright.NUnit asks
+         for. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup>

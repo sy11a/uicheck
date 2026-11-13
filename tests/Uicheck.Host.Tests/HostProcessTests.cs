@@ -4,8 +4,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Xunit;
 
-[assembly: CLSCompliant(false)]
-
+// [assembly: CLSCompliant(false)] comes with LabHost.cs, linked from Uicheck.Browser.Tests.
 namespace Uicheck.Host.Tests;
 
 // The host as a real process: the built uicheck.dll run through dotnet (decision 0002 B1, B14).

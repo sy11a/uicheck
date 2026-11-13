@@ -19,22 +19,57 @@
     <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
   </PropertyGroup>
 
+  <!-- The package (decision 0002 B11): packed by scripts/release.sh only, never by a build. One nupkg holds
+       Uicheck.Testing.dll and the DLLs of Uicheck.Core and Uicheck.Acuui in lib/net10.0/; it declares exactly
+       Microsoft.Playwright, Microsoft.Playwright.NUnit and NUnit, at the exact pins of
+       Directory.Packages.props. No repository URL is published. -->
+  <!-- No licence: the repository has no licence file, so the package declares none; the operator decides the
+       licence before a release goes anywhere. -->
+  <PropertyGroup>
+    <PackageId>Uicheck.Testing</PackageId>
+    <Authors>sy11a</Authors>
+    <Description>The base of the tests that uicheck park writes: an NUnit page test of Microsoft.Playwright that replays the parked steps with the page work of uicheck.</Description>
+    <IncludeSymbols>false</IncludeSymbols>
+    <PublishRepositoryUrl>false</PublishRepositoryUrl>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);UicheckPackProjectReferences</TargetsForTfmSpecificBuildOutput>
+    <!-- The pack with no build (NoBuild=true) packs the output of the build before it (scripts/release.sh): the referenced
+         projects are only asked for their outputs (GetTargetPath), never built again, which NoBuild forbids
+         (NETSDK1085). -->
+    <BuildProjectReferences Condition="'$(NoBuild)' == 'true'">false</BuildProjectReferences>
+  </PropertyGroup>
+
   <ItemGroup>
+    <!-- Declared by the package: Uicheck.Core needs it, and the reference to the core is private below. -->
+    <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="Microsoft.Playwright.NUnit" />
     <PackageReference Include="NUnit" />
-    <!-- Transitives of Microsoft.Playwright.NUnit, pinned here to current versions: the parked-test project
-         needs both anyway. -->
-    <PackageReference Include="NUnit3TestAdapter" />
+    <!-- The test host is the parked-test project's, never the package's: it references
+         Microsoft.NET.Test.Sdk and NUnit3TestAdapter itself, at the pins of its Directory.Packages.props
+         (tests/Uicheck.Parked.Template). Both are private here so that the nuspec does not declare them; they
+         are pinned here to the versions the parked-test project uses. Directory.Packages.props pins them
+         transitively, so the projects of this repository that reference this one keep the same versions
+         (Microsoft.Playwright.NUnit alone would ask for older ones). -->
+    <PackageReference Include="NUnit3TestAdapter" PrivateAssets="all" />
     <!-- Its build assets set OutputType=Exe unconditionally after the project body and generate a Main:
          this library takes the package without them. -->
-    <PackageReference Include="Microsoft.NET.Test.Sdk" ExcludeAssets="build;buildMultiTargeting" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" ExcludeAssets="build;buildMultiTargeting" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- The helpers share the page work of the commands of the core and the layers compiled
-         into the executable; never the executable itself. -->
-    <ProjectReference Include="..\Uicheck.Core\Uicheck.Core.csproj" />
-    <ProjectReference Include="..\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+         into the executable; never the executable itself. Private: their DLLs are packed into this
+         package (UicheckPackProjectReferences), so no Uicheck.Core package id is ever declared. -->
+    <ProjectReference Include="..\Uicheck.Core\Uicheck.Core.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Uicheck.Acuui\Uicheck.Acuui.csproj" PrivateAssets="all" />
   </ItemGroup>
+
+  <!-- The DLLs of the referenced projects go into lib/net10.0/ beside Uicheck.Testing.dll: no symbols, no
+       documentation file. -->
+  <Target Name="UicheckPackProjectReferences" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <BuildOutputInPackage Include="@(ReferenceCopyLocalPaths)"
+                            Condition="'%(ReferenceCopyLocalPaths.ReferenceSourceTarget)' == 'ProjectReference' and '%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

@@ -259,11 +259,20 @@
           "xunit.v3.runner.common": "[4.0.2]"
         }
       },
+      "uicheck.acuui": {
+        "type": "Project",
+        "dependencies": {
+          "Uicheck.Core": "[1.0.0, )"
+        }
+      },
       "uicheck.core": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Playwright": "[1.64.1, 1.64.1]"
         }
+      },
+      "uicheck.fixture": {
+        "type": "Project"
       },
       "Microsoft.Playwright": {
         "type": "CentralTransitive",
