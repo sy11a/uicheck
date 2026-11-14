@@ -9,7 +9,12 @@
 #
 #   repository <SHA256>        the nuget.org repository signer
 #   author-microsoft <SHA256>  the Microsoft Corporation author signer
-#   author <id-glob> <SHA256>  a third-party author signer, for the ids of <id-glob>
+#   author <id or prefix.*> <SHA256>  a third-party author signer, for that id or the
+#                                     ids that start with <prefix>.
+#
+# The id field of an author line is an exact package id or a literal prefix followed by
+# `.*`; any other form (a bare `*`, a glob character inside the id) is refused, and so is
+# a pattern whose literal part is or starts with microsoft or system.
 #
 # `dotnet nuget verify --certificate-fingerprint` compares the fingerprint with the
 # signing certificate of the package: the author certificate when the package carries an
@@ -17,7 +22,7 @@
 # the fingerprints of every trusted signer (a package signed by any of them is
 # accepted), and the second run, for the Microsoft.* and System.* packages, takes the
 # Microsoft author fingerprints alone. The third-party author fingerprints join the
-# first run only, and only for the ids their glob matches: they never satisfy the
+# first run only, and only for the ids their pattern matches: they never satisfy the
 # Microsoft author run.
 #
 # Every package is bound to its lock file: the content hash that `dotnet nuget verify`
@@ -37,20 +42,26 @@
 #
 # The script fails closed: a missing nupkg, a missing lock file, a lock file that cannot
 # be read, an entry without a resolved version, an empty fingerprint list, an unknown
-# signer kind, a malformed fingerprint or a failed verification ends with exit code 1.
+# signer kind, a malformed fingerprint, a malformed author line, an author line that
+# gives a third-party signer Microsoft ids or a failed verification ends with exit code 1.
 #
 #   scripts/verify-packages.sh
 
 set -euo pipefail
+# The character ranges of the author pattern and tr's classes are ASCII whatever the user's locale.
+export LC_ALL=C
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$repo_root"
 
 signers_file="scripts/trusted-signers.txt"
 
+# The id field of an author line: an exact package id or a literal prefix followed by `.*`.
+author_pattern_regex='^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*(\.\*)?$'
+
 repository_fingerprints=()
 author_fingerprints=()
-third_party_globs=()
+third_party_patterns=()
 third_party_fingerprints=()
 third_party_matches=()
 
@@ -119,6 +130,8 @@ read_signers() {
   local kind
   local field
   local rest
+  local pattern
+  local literal
   while IFS= read -r raw || [[ -n "$raw" ]]; do
     raw="${raw%$'\r'}"
     line="${raw%%#*}"
@@ -138,13 +151,24 @@ read_signers() {
         fi
         ;;
       author)
-        # author <id-glob> <SHA256>: the glob names the ids the signer may sign, the
-        # fingerprint the signing certificate. The glob is matched case-insensitively.
+        # author <id or prefix.*> <SHA256>: the pattern names the ids the signer may
+        # sign, the fingerprint the signing certificate. The pattern is an exact id or a
+        # literal prefix followed by `.*`, nothing else; it is matched case-insensitively.
+        # A pattern whose literal part is or starts with microsoft or system is refused:
+        # a third-party signer never signs for Microsoft's namespaces.
         if [[ -z "$field" || -z "${rest:-}" || "$rest" == *[[:space:]]* ]]; then
           die "$signers_file has a malformed author line: $raw"
         fi
+        if [[ ! "$field" =~ $author_pattern_regex ]]; then
+          die "$signers_file has a malformed author line: $raw"
+        fi
         validate_fingerprint "$rest"
-        third_party_globs+=("$(lower "$field")")
+        pattern="$(lower "$field")"
+        literal="${pattern%.\*}"
+        if [[ "$literal" == microsoft* || "$literal" == system* ]]; then
+          die "$signers_file gives a third-party signer Microsoft ids: $raw"
+        fi
+        third_party_patterns+=("$pattern")
         third_party_fingerprints+=("$rest")
         ;;
       "")
@@ -163,17 +187,28 @@ read_signers() {
   fi
 }
 
-# The third-party author fingerprints that may sign the package: the ones whose id
-# glob matches the id of the package. The glob and the id are lowercase, so the match
+# The third-party author fingerprints that may sign the package: the ones whose pattern
+# matches the id of the package. An exact id matches by string equality; `<prefix>.*`
+# matches an id that starts with `<prefix>.`. No glob is involved: no character of the
+# pattern or the id is a wildcard. The pattern and the id are lowercase, so the match
 # is case-insensitive.
 collect_third_party() {
   local lower_id="$1"
   local index
+  local pattern
+  local prefix
   third_party_matches=()
-  for (( index = 0; index < ${#third_party_globs[@]}; index++ )); do
-    if [[ "$lower_id" == ${third_party_globs[$index]} ]]; then
-      third_party_matches+=("${third_party_fingerprints[$index]}")
+  for (( index = 0; index < ${#third_party_patterns[@]}; index++ )); do
+    pattern="${third_party_patterns[$index]}"
+    if [[ "$pattern" == *'.*' ]]; then
+      prefix="${pattern%\*}"
+      if [[ "${lower_id:0:${#prefix}}" != "$prefix" || ${#lower_id} -le ${#prefix} ]]; then
+        continue
+      fi
+    elif [[ "$lower_id" != "$pattern" ]]; then
+      continue
     fi
+    third_party_matches+=("${third_party_fingerprints[$index]}")
   done
 }
 
@@ -335,7 +370,7 @@ for entry in "${packages[@]}"; do
   fi
 
   # The package must be signed by one of the trusted signers: the repository signer, the
-  # Microsoft author or a third-party author whose glob matches the id.
+  # Microsoft author or a third-party author whose pattern matches the id.
   collect_third_party "$lower_id"
   run_fingerprints=("${repository_fingerprints[@]}" "${author_fingerprints[@]}" "${third_party_matches[@]}")
   if ! output="$(verify_package "$nupkg" "${run_fingerprints[@]}")"; then
