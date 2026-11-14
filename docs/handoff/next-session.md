@@ -1,4 +1,4 @@
-# Next session: handoff (2026-11-14 ~17:00, #74 Windows gaps closed in #75; no open branch)
+# Next session: handoff (2026-11-14 ~21:45, v0.1.0 released; no open branch)
 
 ## Position
 - M2 (#11) and M3 (#12) are complete and closed: the operator accepted every "As built" item on 2026-11-14
@@ -36,10 +36,12 @@
   a successor, and close the old session when the successor runs.
 
 ## Next step
-1. The operator's Windows run: [windows-run](../cases/0001-uicheck/windows-run.md) (73 items). After it passes, tag
-   `v0.1.0` and make the GitHub release (`scripts/release.sh`, run by the session).
-2. Take whatever the operator files (`gh issue list --label backlog`). #45 keeps one item: split
-   `Uicheck.Parked.Tests` when it nears ~200 s of the 300 s medium tier (134 s on 2026-11-14).
+1. `v0.1.0` is released (tag on `a13c4be`, https://github.com/sy11a/sy11a_uicheck/releases/tag/v0.1.0) after the Windows
+   run on the local VM: the suite 3861 / 0 failed (#77), the acceptance harness `tests/Uicheck.WindowsAcceptance/`
+   (#80) 52 PASS / 0 FAIL / 1 SKIP, fixes #77 and #78. How to run on the VM: the memory note `windows-vm-runs`.
+2. Open on Windows: checklist item 35 (another user cannot reach the host pipe; needs an interactive elevated console)
+   and the second Ctrl+C of item 50.
+3. Backlog: #45 keeps one item (split `Uicheck.Parked.Tests` near ~200 s of 300 s). Then whatever the operator files.
 
 ## Open questions (operator; none blocks the next step)
 - None open: #31 ruled (docs follow the code, #73); the Windows parkDir and elevation gaps fixed (#74, #75).
