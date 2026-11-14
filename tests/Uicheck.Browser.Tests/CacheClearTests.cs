@@ -440,6 +440,105 @@ public sealed partial class CacheClearTests
         Assert.Matches(Refetched, after.Line);
     }
 
+    // cache clear blank (what the stale check of a run sends): the page goes to about:blank before the clear and the
+    // fresh page stays there, so nothing is reopened: the request log of the fixture shows no request of the page after
+    // the clear started, and none at all once it answered. The page is on no page of the site: a cache tied to the URL
+    // it had answers "page left the target". The session goes on with the next open.
+    [Fact]
+    public async Task ClearBlank_LeavesThePageOnAboutBlank_AndReopensNothingAsync()
+    {
+        const string Page = "/screen/SO301000";
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        Assert.Equal(0, (await lab.AskAsync("b", Open, Page)).Code);
+        Assert.Equal(1, lab.Fixture.RequestedPaths.Count(path => path is Page));
+
+        HostReply clear = await lab.AskAsync("b", "cache", "clear", "blank");
+        int answered = lab.Fixture.RequestedPaths.Count;
+        await Task.Delay(TimeSpan.FromSeconds(1), TimeProvider.System, TestContext.Current.CancellationToken);
+        string[] later = [.. lab.Fixture.RequestedPaths.Skip(answered)];
+        HostReply expect = await lab.AskAsync("b", "cache", "expect", lab.Url(Page).AbsoluteUri);
+        HostReply reopen = await lab.AskAsync("b", Open, Page);
+
+        Assert.Equal(0, clear.Code);
+        Assert.Equal(Cleared(lab), clear.Line);
+        Assert.Equal(2, lab.Counting!.OpenedContexts);
+        // the page of the screen was asked once, by the open before the clear: the clear reopened nothing
+        Assert.Equal(1, lab.Fixture.RequestedPaths.Take(answered).Count(path => path is Page));
+        Assert.True(later.Length is 0, "requests after the blank clear answered: " + string.Join(", ", later));
+        Assert.Equal(new HostReply("page left the target", 3), expect);
+        Assert.Equal(0, reopen.Code);
+        Assert.Equal(2, lab.Fixture.RequestedPaths.Count(path => path is Page));
+    }
+
+    // The stale check of a run clears blank on its own session before its first open; a session that never opened a
+    // page (the session of the run on a fresh host) is cleared as well, never "browser closed". (The start of the
+    // session itself may ask the site; that is not a reopen.)
+    [Fact]
+    public async Task ClearBlank_OnASessionThatNeverOpened_ClearsAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+
+        HostReply clear = await lab.AskAsync("never", "cache", "clear", "blank");
+
+        Assert.Equal(new HostReply(Cleared(lab), 0), clear);
+    }
+
+    // A run holds the one queue of the host only briefly: while the session of the run does what its stale check does
+    // (cache clear blank, open the screen, cache expect the screen: the exact calls RunStaleCheckTests pins), the get of
+    // an agent session answers, its own answer or busy, within the busy wait of the host (and the time of the get
+    // itself). The run is replayed through the pipe: the stale check of the executable sends nothing else.
+    [Fact]
+    public async Task ClearBlank_DuringTheStaleCheckOfARun_AnAgentGetAnswersWithinTheBusyWaitAsync()
+    {
+        TimeSpan busyWait = TimeSpan.FromSeconds(5);
+        TimeSpan ownTime = TimeSpan.FromSeconds(3);
+        await using LabHost lab = await LabHost.StartAsync(login: true, withBuild: true, acuui: true, busyWait: busyWait);
+        Assert.Equal(0, (await lab.AskAsync("agent", Open, "SO301000")).Code);
+        Assert.Equal(0, (await lab.AskAsync("run-check", Open, "SO301000")).Code);
+
+        // The first get of the agent is on its way before the stale check starts; the next ones follow each other
+        // until the stale check has answered.
+        long at = TimeProvider.System.GetTimestamp();
+        Task<HostReply> get = lab.AskAsync("agent", "get", "Order.Status");
+        Task<HostReply[]> staleCheck = Task.Run(
+            async () => new[]
+            {
+                await lab.AskAsync("run-check", "cache", "clear", "blank"),
+                await lab.AskAsync("run-check", Open, "SO301000"),
+                await lab.AskAsync("run-check", "cache", "expect", "SO301000"),
+            },
+            TestContext.Current.CancellationToken);
+
+        List<(HostReply Reply, TimeSpan Took)> gets = [];
+        while (true)
+        {
+            HostReply reply = await get;
+            gets.Add((reply, TimeProvider.System.GetElapsedTime(at)));
+            if (staleCheck.IsCompleted)
+            {
+                break;
+            }
+
+            at = TimeProvider.System.GetTimestamp();
+            get = lab.AskAsync("agent", "get", "Order.Status");
+        }
+
+        HostReply[] check = await staleCheck;
+        Assert.Equal(Cleared(lab), check[0].Line);
+        Assert.True(check[1].Code is 0, check[1].Line);
+        Assert.True(check[2].Code is 0 or 1, check[2].Line);
+        Assert.All(gets, get => Assert.True(
+            get.Reply.Code is 0 || (get.Reply.Code is 4 && get.Reply.Line.StartsWith("busy: ", StringComparison.Ordinal)),
+            get.Reply.Line));
+        TimeSpan longest = gets.Max(get => get.Took);
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{gets.Count} gets of the agent during the stale check, {gets.Count(get => get.Reply.Code is 4)} busy, longest {longest.TotalMilliseconds:F0} ms"));
+        Assert.True(
+            longest < busyWait + ownTime,
+            "the longest get of the agent took " + longest.TotalSeconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " s");
+    }
+
     [Fact]
     public async Task Clear_TwoInARow_BothSucceedAndEachOpensOneContextAsync()
     {

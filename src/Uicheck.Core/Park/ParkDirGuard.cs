@@ -75,7 +75,7 @@ public static class ParkDirGuard
 
         try
         {
-            return CheckPath(parkDir, stateDirectory, owner);
+            return CheckPath(parkDir, stateDirectory, owner, make: true);
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or
@@ -83,6 +83,35 @@ public static class ParkDirGuard
         {
             // The directory could not be looked at: the tool does not write where it
             // cannot look.
+            return ParkDirCheck.Refused(Unexpected);
+        }
+    }
+
+    /// <summary>
+    /// Looks at the directory of the park by every rule of <see cref="Check"/>, but makes
+    /// nothing: a missing <c>parked</c> or <c>parked/pending</c> passes and stays missing. A
+    /// run reads the park and never writes to it.
+    /// </summary>
+    /// <param name="parkDir">The directory of the park from the profile of the site.</param>
+    /// <param name="stateDirectory">The state directory of the site.</param>
+    /// <param name="owner">The proof that a directory belongs to the user that runs now.</param>
+    /// <returns>The directories as they would be, or the reason of the refusal.</returns>
+    [CLSCompliant(false)]
+    public static ParkDirCheck Look(string parkDir, string stateDirectory, IStateDirectoryOwner? owner)
+    {
+        ArgumentNullException.ThrowIfNull(parkDir);
+        ArgumentNullException.ThrowIfNull(stateDirectory);
+
+        try
+        {
+            return CheckPath(parkDir, stateDirectory, owner, make: false);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException)
+        {
+            // The directory could not be looked at: the run does not read where it cannot
+            // look.
             return ParkDirCheck.Refused(Unexpected);
         }
     }
@@ -215,8 +244,8 @@ public static class ParkDirGuard
     // Every look that needs no write comes first: the directory of the park, the state
     // directory, the directories already there and the repository. Only when all of them
     // pass are the missing directories made, and looked at once more; so a refused
-    // directory of the park is never written to.
-    private static ParkDirCheck CheckPath(string parkDir, string stateDirectory, IStateDirectoryOwner? owner)
+    // directory of the park is never written to. Without the making, nothing is written.
+    private static ParkDirCheck CheckPath(string parkDir, string stateDirectory, IStateDirectoryOwner? owner, bool make)
     {
         if (!Path.IsPathFullyQualified(parkDir))
         {
@@ -241,6 +270,11 @@ public static class ParkDirGuard
         if (refusal is not null)
         {
             return ParkDirCheck.Refused(refusal);
+        }
+
+        if (!make)
+        {
+            return ParkDirCheck.Ready(accepted, pending, repository);
         }
 
         refusal = Prepare(full, accepted, owner) ?? Prepare(full, pending, owner);

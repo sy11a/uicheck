@@ -301,6 +301,22 @@ public sealed class RunExecutionAnswerTests : IDisposable
         _ = Assert.Single(runner.Requests);
     }
 
+    // A child the run cannot bind to itself (the job object of Windows did not take it; the runner killed it): the run
+    // is refused with exit 3 and no later category starts. Only the answer is tested here: the job exists on Windows
+    // alone (DotnetProcess.StartAsync), and this machine has no Windows, so the binding itself is untested.
+    [Fact]
+    public async Task Run_AChildTheRunCannotBind_IsRefusedUnavailable_AndNoLaterCategoryStartsAsync()
+    {
+        FakeTestRunner runner = new((request, _) => Task.FromResult(
+            new TestRunOutcome(Started: true, ExitCode: null, Killed: false, request.TrxPath, request.LogPath) { Unbound = true }));
+
+        RunOutcome outcome = await _world.RunAsync(runner);
+
+        Assert.Equal(new Answer("run refused: the child could not be bound to the run", ExitCode.Unavailable), outcome.Refusal);
+        Assert.Equal(RunAnswer.ChildUnbound, outcome.Refusal?.Line);
+        _ = Assert.Single(runner.Requests);
+    }
+
     [Fact]
     public async Task Run_AParkDirTheGuardRefuses_PassesTheRefusalThroughAndRunsNothingAsync()
     {
@@ -392,8 +408,8 @@ public sealed class RunExecutionAnswerTests : IDisposable
     // A wait that never ends must fail the test, not hang the run of the tests.
     [Theory(Timeout = 60_000)]
     [InlineData(false, "timeout: run after 900s, 1 of 2 tests done; killed")]
-    [InlineData(true, "timeout: run after 12s, 1 of 2 tests done; killed")]
-    public async Task Run_TheBudgetOrTheUserStopsAWaitingCategory_AnswersTheTimeoutLineAsync(bool user, string line)
+    [InlineData(true, "stopped: run after 12s, 1 of 2 tests done; killed")]
+    public async Task Run_TheBudgetOrTheUserStopsAWaitingCategory_AnswersTheTimeoutOrStoppedLineAsync(bool user, string line)
     {
         ManualClock clock = new();
         using CancellationTokenSource stop = new();

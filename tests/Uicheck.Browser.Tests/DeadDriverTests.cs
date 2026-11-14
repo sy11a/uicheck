@@ -288,7 +288,8 @@ public sealed class DeadDriverTests
     public async Task RestartSeen_SameGenerationTwiceIsOneLaunch_OlderGenerationAlive_ForcedRestartStillLaunchesAsync()
     {
         CancellationToken cancel = TestContext.Current.CancellationToken;
-        using HostBrowser host = new(LabProfile.Make(new Uri("http://127.0.0.1:9/"), withBuild: false));
+        using HostBrowser host = new(
+            LabProfile.Make(new Uri("http://127.0.0.1:9/"), withBuild: false), Environment.GetEnvironmentVariables());
         Assert.False(await host.CheckDriverAsync(cancel));
         Assert.True(await host.EnsureAsync(cancel));
         int first = host.Generation;

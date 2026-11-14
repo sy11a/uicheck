@@ -1,3 +1,4 @@
+using System.Collections;
 using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Sites;
@@ -32,6 +33,7 @@ public sealed class HostBrowser : IHostBrowser
     private static readonly TimeSpan _contextTimeout = TimeSpan.FromSeconds(10);
 
     private readonly SiteProfile? _profile;
+    private readonly IDictionary _environment;
     private readonly Lock _gate = new();
     private IPlaywright? _playwright;
     private IBrowser? _browser;
@@ -40,10 +42,22 @@ public sealed class HostBrowser : IHostBrowser
     private bool _disposed;
 
     /// <summary>
-    /// Starts the browser of a host. The browser itself starts later.
+    /// Starts the browser of a host that launches Chromium without the variables of the
+    /// desktop, exactly as a parked test launches it (see <see cref="BrowserDesktop"/>): a
+    /// baseline this browser takes and the check of a run render alike, whatever desktop the
+    /// host runs in. The browser itself starts later.
     /// </summary>
     /// <param name="profile">The profile of the site: it holds the channel of the browser.</param>
-    public HostBrowser(SiteProfile? profile) => _profile = profile;
+    /// <param name="environment">
+    /// The variables of the process, given by the layer that owns it: there is no launch with
+    /// the environment of the process as it is, so every caller decides what the browser sees.
+    /// </param>
+    public HostBrowser(SiteProfile? profile, IDictionary environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        _profile = profile;
+        _environment = environment;
+    }
 
     /// <inheritdoc/>
     public int Generation => Volatile.Read(ref _generation);
@@ -255,6 +269,9 @@ public sealed class HostBrowser : IHostBrowser
             {
                 options.Channel = channel;
             }
+
+            // The launch of a parked test does the same: both render alike.
+            BrowserDesktop.Apply(options, _environment);
 
             IBrowser browser = await playwright.Chromium.LaunchAsync(options).ConfigureAwait(false);
             browser.Disconnected += (_, _) => MarkDead(browser);

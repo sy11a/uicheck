@@ -9,7 +9,9 @@ namespace Uicheck.Core.Browser;
 /// The clear of the cache: the browser side only (decision 0002 B7). The HTTP cache of the
 /// browser, and the cache storage and the service workers of the origin of the site (never
 /// of the origin of the page), go away; the cookies and the local storage stay, so the
-/// login survives. Then the session gets a fresh context and page on the URL the page had.
+/// login survives. Then the session gets a fresh context and page on the URL the page had;
+/// a blank clear (<c>cache clear blank</c>) sends the page to <c>about:blank</c> first and
+/// leaves the fresh page there, so nothing is reopened.
 /// </summary>
 /// <remarks>
 /// The queue of the host runs one command at a time, so no other command uses the session
@@ -19,7 +21,7 @@ namespace Uicheck.Core.Browser;
 /// <para>
 /// The clear holds the one queue of the host for as long as it runs, up to its deadline of
 /// 45 seconds (the page may take <see cref="BrowserCommand.ReopenTimeout"/> of it to come
-/// back). Meanwhile a command of any other session waits for its turn only as long as the
+/// back; a blank clear has no reopen). Meanwhile a command of any other session waits for its turn only as long as the
 /// busy wait of the host (5 seconds unless the host is started with another), then answers
 /// <c>busy: cache since HH:mm:ss</c> with the exit code of a timeout and runs nothing; the
 /// client asks again.
@@ -31,6 +33,16 @@ internal static class CacheClear
     /// The only argument of the cache command that clears.
     /// </summary>
     internal const string Argument = "clear";
+
+    /// <summary>
+    /// The argument after the clear that leaves the page blank: <c>cache clear blank</c>
+    /// sends the page to <c>about:blank</c> before the clear and gives the fresh page no URL,
+    /// so no reopen holds the queue of the host. The stale check of a run asks it.
+    /// </summary>
+    internal const string BlankArgument = "blank";
+
+    // The page of the browser that loads nothing.
+    private const string Blank = "about:blank";
 
     // The answer of a session whose page is not there: the line of the other commands.
     private const string Closed = "browser closed: run the command again";
@@ -45,12 +57,17 @@ internal static class CacheClear
     /// <param name="session">The session whose context is replaced.</param>
     /// <param name="host">The browser of the host.</param>
     /// <param name="profile">The profile of the site.</param>
+    /// <param name="blank">
+    /// True when the page goes to <c>about:blank</c> before the clear and the fresh page stays
+    /// there (see <see cref="BlankArgument"/>).
+    /// </param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the command.</returns>
     internal static async Task<Answer> RunAsync(
         HostSession session,
         IHostBrowser host,
         SiteProfile profile,
+        bool blank,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -62,7 +79,8 @@ internal static class CacheClear
             return new Answer(Closed, ExitCode.Unavailable);
         }
 
-        if (Target(page, session, profile) is not { } url)
+        Uri? url = blank ? null : Target(page, session, profile);
+        if (!blank && url is null)
         {
             // The page is on no page of the web, the session never was, and the site has
             // no address of the web: nothing is cleared.
@@ -87,7 +105,7 @@ internal static class CacheClear
         {
             // On the old context: nothing of the session changes until the swap. The state
             // of the login of the old context is read right before the fresh one opens.
-            await ClearAsync(context, page, origin, token).ConfigureAwait(false);
+            await ClearAsync(context, page, origin, blank, token).ConfigureAwait(false);
 
             Answer? refusal = await OpenFreshAsync(pending, session, profile, context, token).ConfigureAwait(false);
             if (refusal is not null)
@@ -139,19 +157,18 @@ internal static class CacheClear
         HostSession session,
         ISessionBrowser old,
         SessionBrowser fresh,
-        Uri url,
+        Uri? url,
         SiteProfile profile,
         CancellationToken cancellationToken,
         CancellationToken token)
     {
-        session.Browser = fresh;
-
-        // As after a mark: the tables start again and the next mark is given, never the
-        // mark 0 again. The refs belong to the old page.
-        session.ResetRefs();
-        fresh.Reset();
-        _ = session.NextMark();
-        await CloseAsync(old, token).ConfigureAwait(false);
+        await HandOverAsync(session, old, fresh, token).ConfigureAwait(false);
+        if (url is null)
+        {
+            // A blank clear: the fresh page stays blank, and the next open sends it on.
+            session.NotReopened = null;
+            return Cleared(SiteOrigin.Of(profile.BaseUrl));
+        }
 
         Task<IResponse?>? navigation = null;
         try
@@ -203,6 +220,20 @@ internal static class CacheClear
             // Any other failure of the page: the map of the command answers it.
             throw;
         }
+    }
+
+    // The session holds the fresh browser, and the old context is closed.
+    private static async Task HandOverAsync(
+        HostSession session, ISessionBrowser old, SessionBrowser fresh, CancellationToken token)
+    {
+        session.Browser = fresh;
+
+        // As after a mark: the tables start again and the next mark is given, never the
+        // mark 0 again. The refs belong to the old page.
+        session.ResetRefs();
+        fresh.Reset();
+        _ = session.NextMark();
+        await CloseAsync(old, token).ConfigureAwait(false);
     }
 
     // Closes the old context of the session. The close holds the queue of the host: it is
@@ -289,10 +320,36 @@ internal static class CacheClear
         return profile.BaseUrl is { IsAbsoluteUri: true } site && IsHttp(site) ? site : null;
     }
 
-    // Clears the HTTP cache of the browser, and the cache storage and the service workers
-    // of the origin of the site. The session of the protocol is detached in every case.
-    private static async Task ClearAsync(IBrowserContext context, IPage page, string origin, CancellationToken token)
+    // Sends the page to about:blank before a blank clear: a navigation the deadline stops
+    // goes on without a waiter, and its failure is read when it comes.
+    private static async Task BlankAsync(IPage page, CancellationToken token)
     {
+        Task<IResponse?> navigation = page.GotoAsync(
+            Blank,
+            new PageGotoOptions { Timeout = (float)BrowserCommand.ReopenTimeout.TotalMilliseconds });
+        try
+        {
+            _ = await navigation.WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            HandOver.Observe(navigation);
+            throw;
+        }
+    }
+
+    // Clears the HTTP cache of the browser, and the cache storage and the service workers
+    // of the origin of the site; a blank clear sends the page to about:blank first, so the
+    // page loads nothing during the clear. The session of the protocol is detached in every
+    // case.
+    private static async Task ClearAsync(
+        IBrowserContext context, IPage page, string origin, bool blank, CancellationToken token)
+    {
+        if (blank)
+        {
+            await BlankAsync(page, token).ConfigureAwait(false);
+        }
+
         // Either this method takes the session of the protocol, or the attach sees that
         // nobody waits any more and detaches it itself.
         HandOver handOver = new();

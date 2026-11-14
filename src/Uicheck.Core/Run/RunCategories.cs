@@ -34,9 +34,10 @@ internal sealed class RunCategories
     private string LogPath => Path.Combine(_run, RunExecution.LogName);
 
     // Runs every category; null when each one brought its results, else the answer that ended
-    // the run: the timeout, no dotnet, a failed build, no results.
+    // the run: the timeout or the stop (made by the caller from the tests done, the tests
+    // known and whether a child was killed), no dotnet, a failed build, no results.
     internal async Task<Answer?> RunAsync(
-        IReadOnlyDictionary<string, string> environment, Func<int> seconds, CancellationToken stop)
+        IReadOnlyDictionary<string, string> environment, Func<int, int, bool, Answer> stopped, CancellationToken stop)
     {
         // The tests per category of the copy, by class: each must have its one result, and
         // the counts are the total of the timeout line.
@@ -48,7 +49,7 @@ internal sealed class RunCategories
             string category = _request.Categories[index];
             if (stop.IsCancellationRequested)
             {
-                return Timeout(seconds(), counts, index);
+                return Stopped(stopped, counts, index, killed: false); // No child runs: none is killed.
             }
 
             // The results file of the category is this start's alone: a file left there (the
@@ -59,29 +60,16 @@ internal sealed class RunCategories
                 return new Answer(RunAnswer.NoRunDirectory, ExitCode.Unavailable);
             }
 
-            TestRunRequest test = new(
-                _dotnet,
-                RunArguments.For(_copy, _run, category, first: index is 0, _request.TimeoutSeconds),
-                _copy,
-                environment,
-                LogPath,
-                trx)
+            TestRunOutcome outcome = await TestAsync(category, index, trx, environment, stop).ConfigureAwait(false);
+            if (outcome.Unbound)
             {
-                Started = child => _lock.Name(child),
-            };
-            TestRunOutcome outcome;
-            try
-            {
-                outcome = await _runner.RunAsync(test, stop).ConfigureAwait(false);
-            }
-            finally
-            {
-                _lock.Name(child: null);
+                // A child the run cannot take down with it never runs: the runner killed it.
+                return new Answer(RunAnswer.ChildUnbound, ExitCode.Unavailable);
             }
 
             if (outcome.Killed)
             {
-                return Timeout(seconds(), counts, index);
+                return Stopped(stopped, counts, index, killed: true);
             }
 
             if (!outcome.Started)
@@ -97,6 +85,31 @@ internal sealed class RunCategories
         }
 
         return null;
+    }
+
+    // Runs the tests of one category: the lock names the child while it runs, and no child
+    // after it.
+    private async Task<TestRunOutcome> TestAsync(
+        string category, int index, string trx, IReadOnlyDictionary<string, string> environment, CancellationToken stop)
+    {
+        TestRunRequest test = new(
+            _dotnet,
+            RunArguments.For(_copy, _run, category, first: index is 0, _request.TimeoutSeconds),
+            _copy,
+            environment,
+            LogPath,
+            trx)
+        {
+            Started = child => _lock.Name(child),
+        };
+        try
+        {
+            return await _runner.RunAsync(test, stop).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lock.Name(child: null);
+        }
     }
 
     // Reads the test results of one category. A file with results is taken only when its
@@ -207,14 +220,14 @@ internal sealed class RunCategories
         }
     }
 
-    // The timeout line: the tests that had a result, of the tests known so far and still to
-    // come (the categories from the one that was killed on).
-    private Answer Timeout(int seconds, Dictionary<string, int>? counts, int index)
+    // The line of a stopped run: the tests that had a result, of the tests known so far and
+    // still to come (the categories from the one that was stopped on).
+    private Answer Stopped(Func<int, int, bool, Answer> stopped, Dictionary<string, int>? counts, int index, bool killed)
     {
         int done = _results.Sum(category => category.Results.Count);
         int coming = counts is null
             ? 0
             : _request.Categories.Skip(index).Sum(category => counts.GetValueOrDefault(category));
-        return RunAnswer.Timeout(seconds, done, Math.Max(done, done + coming));
+        return stopped(done, Math.Max(done, done + coming), killed);
     }
 }

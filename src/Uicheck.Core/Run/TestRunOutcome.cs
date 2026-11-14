@@ -8,4 +8,11 @@ namespace Uicheck.Core.Run;
 /// <param name="Killed">True when the token fired and the tree of the process was killed.</param>
 /// <param name="TrxPath">The test results file the run was asked to write; it may be missing.</param>
 /// <param name="LogPath">The log of the run.</param>
-public sealed record TestRunOutcome(bool Started, int? ExitCode, bool Killed, string TrxPath, string LogPath);
+public sealed record TestRunOutcome(bool Started, int? ExitCode, bool Killed, string TrxPath, string LogPath)
+{
+    /// <summary>
+    /// True when the program started but could not be tied to the life of the run (on
+    /// Windows its job object): the runner killed it at once, and the run is refused.
+    /// </summary>
+    public bool Unbound { get; init; }
+}

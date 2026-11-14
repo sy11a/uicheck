@@ -1,3 +1,4 @@
+using System.Collections;
 using Uicheck.Core.Host;
 using Uicheck.Core.Sites;
 
@@ -12,14 +13,21 @@ namespace Uicheck.Core.Browser;
 public static class BrowserFactory
 {
     /// <summary>
-    /// Makes the browser of the host and the commands of it.
+    /// Makes the browser of the host and the commands of it; the browser is launched without
+    /// the variables of the desktop (see <see cref="BrowserDesktop"/>).
     /// </summary>
     /// <param name="profile">The profile of the site: it holds the channel of the browser.</param>
+    /// <param name="environment">
+    /// The variables of the process, given by the layer that owns it; there is no launch with
+    /// them as they are.
+    /// </param>
     /// <returns>The browser of the host and the commands of it.</returns>
     [CLSCompliant(false)]
-    public static (IHostBrowser Browser, IReadOnlyList<IHostCommand> Commands)? Create(SiteProfile? profile)
+    public static (IHostBrowser Browser, IReadOnlyList<IHostCommand> Commands)? Create(
+        SiteProfile? profile, IDictionary environment)
     {
-        HostBrowser browser = new(profile);
+        ArgumentNullException.ThrowIfNull(environment);
+        HostBrowser browser = new(profile, environment);
         return (browser, BrowserRegistration.Commands(browser));
     }
 }

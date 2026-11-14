@@ -955,6 +955,21 @@ public sealed class ParkProjectGuardTests : IDisposable
     public void Check_AnOwnerProofOfTheUser_Passes() =>
         Assert.Null(_park.Check(new OneForeignFile(Path.Combine(_park.Root, "nothing"))));
 
+    // A proof that gives every path to the user but cannot read an open file proves nothing about the file that was
+    // opened: the first file read is refused, never judged by its path (which may name another file by then).
+    [Fact]
+    public void Check_AnOwnerProofOfPathsOnly_RefusesTheFirstOpenFile()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix owners");
+
+        Answer? answer = _park.Check(new PathsOnly());
+
+        Assert.NotNull(answer);
+        Assert.StartsWith("test project refused: ", answer.Line, StringComparison.Ordinal);
+        Assert.EndsWith(": not owned by the user", answer.Line, StringComparison.Ordinal);
+        Assert.Equal(ExitCode.Usage, answer.Code);
+    }
+
     [Theory]
     [InlineData("parked/One.cs", "parked file")]
     [InlineData("parked/One.step7.verified.png", "baseline")]
@@ -1200,5 +1215,16 @@ public sealed class ParkProjectGuardTests : IDisposable
 
             return fails ? throw new IOException("no proof") : 2000u;
         }
+
+        // The open file has the owner of its path.
+        public uint? OwnerOf(FileStream file, string path) => OwnerOf(path);
+    }
+
+    // A proof that reads paths only: the default of the interface proves nothing on an open file.
+    private sealed class PathsOnly : IStateDirectoryOwner
+    {
+        public uint CurrentUser => 1000;
+
+        public uint? OwnerOf(string path) => 1000;
     }
 }

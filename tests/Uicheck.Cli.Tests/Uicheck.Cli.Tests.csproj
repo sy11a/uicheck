@@ -23,6 +23,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The literal text of the template: the run command tests build a parkDir the guard of the project passes. -->
+    <Compile Include="..\Uicheck.Core.Tests\Run\ParkedTemplateText.cs" Link="Template\ParkedTemplateText.cs" />
   </ItemGroup>
 
 </Project>

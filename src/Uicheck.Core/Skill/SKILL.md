@@ -28,6 +28,10 @@ Sessions live until `stop`, at most 32 per host (`too many sessions (max 32)`): 
 - `more <seq> [--from n]` -> `4 lines 0-49 of 214: ...`; `stop` -> `stopped`
 - `park <session> --name SalesOrderSave [--steps a-b] [--assert-shot n]` -> `parked <path> steps=7 ...` (only
   when the operator asks)
+- `run --screens A,B | --all [--timeout-seconds n]` -> `5 tests: 4 passed 1 failed 0 skipped screens=2 fresh=yes
+  41s` then `FAIL`/`PASS` items (only when the operator asks). `fresh=unknown` is not fresh: say so. Exit 1
+  `stale ...`: nothing ran, tell the operator with its hints. Exit 3: stop and tell the operator. Never pass
+  `--allow-stale`; never open a trace zip. A `run` may make other sessions answer `busy` for a moment.
 - A long answer ends `… (spilled <path>; uicheck more <seq>)`; a long list ends
   `; +N more: <path>, uicheck more <seq> --from 10`.
 

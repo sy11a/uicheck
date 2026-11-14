@@ -31,7 +31,9 @@ internal sealed class LabHost : IAsyncDisposable
     public CountingBrowser? Counting { get; private set; }
 
     // The host gets the profile of the fixture; shape changes it after the login (the login always signs in on the
-    // fixture), e.g. to give the site another base URL.
+    // fixture), e.g. to give the site another base URL. Its browser is launched as the host of the executable launches
+    // it: with the environment of this process given, so without the variables of the desktop (BrowserDesktop). There
+    // is no launch with the environment as it is any more: every HostBrowser is given the environment.
     public static async Task<LabHost> StartAsync(
         bool login,
         bool withBuild = true,
@@ -171,8 +173,10 @@ internal sealed class LabHost : IAsyncDisposable
             SiteLayer = site.Layer ?? (acuui ? new AcuuiLayer() : null),
             BrowserFactory = made =>
             {
-                // The same pair as BrowserFactory.Create gives, with the count of the contexts in between.
-                CountingBrowser counting = new(new HostBrowser(made));
+                // The same pair as BrowserFactory.Create gives with the environment of the process (as the host of the
+                // executable makes it), with the count of the contexts in between.
+                HostBrowser browser = new(made, Environment.GetEnvironmentVariables());
+                CountingBrowser counting = new(browser);
                 Counting = counting;
                 _browser = counting;
                 return (counting, [.. BrowserRegistration.Commands(counting), new PageGoneCommand(), new ThrowCommand(counting)]);

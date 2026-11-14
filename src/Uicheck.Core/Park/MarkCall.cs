@@ -10,8 +10,11 @@ internal static class MarkCall
     // The name of the command in the fixed list.
     internal const string Command = "mark";
 
-    // The only argument of the cache step that clears.
+    // The argument of the cache step that clears.
     private const string Clear = "clear";
+
+    // The second argument of the clear that leaves the page on about:blank.
+    private const string Blank = "blank";
 
     // Tells whether the step empties the net of the session: a mark, or a cache clear.
     internal static bool IsReset(ParkStep step) =>
@@ -33,10 +36,11 @@ internal static class MarkCall
         return StepCall.Skip;
     }
 
-    // Tells whether the step is a cache clear: a cache step whose only argument is the clear.
+    // Tells whether the step is a cache clear: a cache step whose arguments are exactly the clear,
+    // or the clear and the blank. Both empty the net of the session the same way.
     private static bool IsCacheClear(ParkStep step)
     {
         return string.Equals(step.Command, CacheCall.Command, StringComparison.Ordinal)
-            && step.Args is [Clear];
+            && step.Args is [Clear] or [Clear, Blank];
     }
 }

@@ -31,6 +31,11 @@ public static class RunAnswer
     public const string TakesScreensOrAll = "run takes --screens or --all";
 
     /// <summary>
+    /// The line when <c>--timeout-seconds</c> lies outside the budget a run may have.
+    /// </summary>
+    public const string BadTimeout = "--timeout-seconds must be between 30 and 7200";
+
+    /// <summary>
     /// The line when <c>--screens</c> names more than <see cref="RunTargets.MaxScreens"/> screens.
     /// </summary>
     public const string TooManyScreens = "too many screens: at most 20";
@@ -67,6 +72,24 @@ public static class RunAnswer
     /// The line when <c>--all</c> finds no category in <c>parked/</c>.
     /// </summary>
     public const string NoParkedFile = "no parked test in: parked";
+
+    /// <summary>
+    /// The line of a system on which a run cannot read the owner of an open file or cannot
+    /// tie its tests to its own life (macOS and the others): exit 3, before anything happens.
+    /// </summary>
+    public const string NeedsLinuxOrWindows = "run needs Linux or Windows";
+
+    /// <summary>
+    /// The line when the runner could not tie a started child to the life of the run (on
+    /// Windows its job object): the child is killed at once and the run refused, exit 3.
+    /// </summary>
+    public const string ChildUnbound = "run refused: the child could not be bound to the run";
+
+    /// <summary>
+    /// The line when <c>--allow-stale</c> comes without a terminal on the standard input: the
+    /// operator types it at a terminal. Exit 2.
+    /// </summary>
+    public const string AllowStaleNeedsTerminal = "--allow-stale needs a terminal";
 
     // The reason of a directory of the park that could not be listed, as the guard says it.
     internal const string NotLookedAt = "could not be looked at";
@@ -191,12 +214,51 @@ public static class RunAnswer
     /// <param name="done">The tests that had a result.</param>
     /// <param name="total">The tests of the run, as far as they are known.</param>
     /// <returns>The answer, for example <c>timeout: run after 900s, 3 of 5 tests done; killed</c>.</returns>
-    public static Answer Timeout(int seconds, int done, int total)
+    public static Answer Timeout(int seconds, int done, int total) => Timeout(seconds, done, total, killed: true);
+
+    /// <summary>
+    /// The answer of a run that ran out of its time: exit 4; <c>; killed</c> only when a test
+    /// process was really killed.
+    /// </summary>
+    /// <param name="seconds">The budget of the run in seconds.</param>
+    /// <param name="done">The tests that had a result.</param>
+    /// <param name="total">The tests of the run, as far as they are known.</param>
+    /// <param name="killed">True when a test process was killed.</param>
+    /// <returns>The answer, for example <c>timeout: run after 900s, 3 of 5 tests done; killed</c>.</returns>
+    public static Answer Timeout(int seconds, int done, int total, bool killed) =>
+        new(Ended("timeout", seconds, done, total, killed), ExitCode.Timeout);
+
+    /// <summary>
+    /// The answer of a run a signal stopped (Ctrl+C, a hangup, a termination): exit 4, the
+    /// time so far; <c>; killed</c> only when a test process was really killed.
+    /// </summary>
+    /// <param name="seconds">The time the run took until the stop, in seconds.</param>
+    /// <param name="done">The tests that had a result.</param>
+    /// <param name="total">The tests of the run, as far as they are known.</param>
+    /// <param name="killed">True when a test process was killed.</param>
+    /// <returns>The answer, for example <c>stopped: run after 12s, 0 of 5 tests done</c>.</returns>
+    public static Answer Stopped(int seconds, int done, int total, bool killed) =>
+        new(Ended("stopped", seconds, done, total, killed), ExitCode.Timeout);
+
+    /// <summary>
+    /// The answer when the page of the stale check left the screen it was opened on before
+    /// its build was judged: exit 3, nothing ran.
+    /// </summary>
+    /// <param name="screen">The category whose page was checked, already checked.</param>
+    /// <returns>The answer, for example <c>stale check failed: the page left SO301000</c>.</returns>
+    public static Answer StaleCheckFailed(string screen)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        return new Answer("stale check failed: the page left " + screen, ExitCode.Unavailable);
+    }
+
+    // The line of a run that ended before its tests did.
+    private static string Ended(string word, int seconds, int done, int total, bool killed)
     {
         string line = string.Create(
             CultureInfo.InvariantCulture,
-            $"timeout: run after {seconds}s, {done} of {total} tests done; killed");
-        return new Answer(line, ExitCode.Timeout);
+            $"{word}: run after {seconds}s, {done} of {total} tests done");
+        return killed ? line + "; killed" : line;
     }
 
     /// <summary>

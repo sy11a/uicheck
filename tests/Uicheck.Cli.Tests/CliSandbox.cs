@@ -33,6 +33,9 @@ internal sealed class CliSandbox : IDisposable
     // for the run only.
     public bool AllowHeadless { get; set; }
 
+    // More variables of the environment, set (or removed, for null) for each run only.
+    public Dictionary<string, string?> Variables { get; } = new(StringComparer.Ordinal);
+
     public string SitesFile => Path.Combine(ConfigPath, "sites.json");
 
     // Writes the sites.json of the sandbox.
@@ -60,6 +63,8 @@ internal sealed class CliSandbox : IDisposable
         string? originalState = Environment.GetEnvironmentVariable(StateVariable);
         string? originalConfig = Environment.GetEnvironmentVariable(ConfigVariable);
         string? originalHeadless = Environment.GetEnvironmentVariable(HeadlessVariable);
+        Dictionary<string, string?> originalMore = Variables.Keys.ToDictionary(
+            name => name, name => Environment.GetEnvironmentVariable(name), StringComparer.Ordinal);
         using StringWriter capturedOut = new();
         using StringWriter capturedError = new();
         try
@@ -69,11 +74,21 @@ internal sealed class CliSandbox : IDisposable
             Environment.SetEnvironmentVariable(StateVariable, StatePath);
             Environment.SetEnvironmentVariable(ConfigVariable, ConfigPath);
             Environment.SetEnvironmentVariable(HeadlessVariable, AllowHeadless ? "1" : null);
+            foreach ((string name, string? value) in Variables)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+
             int exitCode = Program.Run(arguments);
             return (exitCode, capturedOut.ToString(), capturedError.ToString());
         }
         finally
         {
+            foreach ((string name, string? value) in originalMore)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+
             Environment.SetEnvironmentVariable(StateVariable, originalState);
             Environment.SetEnvironmentVariable(ConfigVariable, originalConfig);
             Environment.SetEnvironmentVariable(HeadlessVariable, originalHeadless);

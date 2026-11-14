@@ -99,26 +99,30 @@ public abstract class ParkedTest : PageTest
     /// of the site, with a run name for <c>&lt;run&gt;</c>; the live directory is made for the
     /// user alone and checked like the trace directory, else the test fails with
     /// <c>trace dir refused</c>. When the variable is not set, the options
-    /// stay those of Playwright.
+    /// stay those of Playwright for the trace. In every case Chromium is launched without the
+    /// variables of the desktop, exactly as the host launches it (see
+    /// <see cref="BrowserDesktop"/>): a baseline the host took and the check of a run render
+    /// alike, whatever desktop the process runs in.
     /// </summary>
     /// <returns>The options of the launch.</returns>
     public override async Task<BrowserTypeLaunchOptions?> LaunchOptionsAsync()
     {
         BrowserTypeLaunchOptions? options = await base.LaunchOptionsAsync().ConfigureAwait(false);
-        string? live = ParkedTrace.LiveDirectory(() => Loaded().Paths.StateDirectory);
-        if (live is null)
-        {
-            return options;
-        }
 
         // A copy: the options Playwright gives may be shared by every launch of the process.
         // The base gives the options of the runsettings; should it ever give null, the copy
         // starts empty rather than reach into the settings of the test adapter, a type of
         // Playwright.NUnit's own wiring that this package does not take in. Safety does not
         // rest on it: the probe of the trace set-up gates every trace either way.
-        BrowserTypeLaunchOptions traced = options is null ? new() : new(options);
-        traced.TracesDir = live;
-        return traced;
+        BrowserTypeLaunchOptions launch = options is null ? new() : new(options);
+        BrowserDesktop.Apply(launch, Environment.GetEnvironmentVariables());
+        string? live = ParkedTrace.LiveDirectory(() => Loaded().Paths.StateDirectory);
+        if (live is not null)
+        {
+            launch.TracesDir = live;
+        }
+
+        return launch;
     }
 
     /// <summary>

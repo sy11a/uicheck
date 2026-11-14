@@ -43,7 +43,8 @@ internal static partial class Program
     // The body of the entry point; a test calls it without starting the process.
     internal static int Run(string[] args)
     {
-        RootCommand rootCommand = BuildRootCommand(out HostCommand host, out Option<string> site);
+        RootCommand rootCommand = BuildRootCommand(
+            out HostCommand host, out RunCommand run, out Option<string> site, out Option<string> session);
         ParseResult parseResult = rootCommand.Parse(args);
         if (parseResult.Errors.Count > 0)
         {
@@ -58,12 +59,10 @@ internal static partial class Program
             return parseResult.Invoke();
         }
 
-        // The name of the site is the name of a directory of the state: a name that is
-        // not one is a wrong command line.
         string siteName = parseResult.GetValue(site) ?? DefaultSite;
-        if (!SiteName.IsValid(siteName))
+        if (NameRefusal(siteName, parseResult.GetValue(session)) is { } badName)
         {
-            Console.Error.WriteLine(BadSiteName(siteName));
+            Console.Error.WriteLine(badName);
             return (int)ExitCode.Usage;
         }
 
@@ -95,6 +94,12 @@ internal static partial class Program
             return host.Run(parseResult, profile);
         }
 
+        // A run runs outside the pipeline too: a signal waits for its cleanup (RunCommand).
+        if (run.Matches(parseResult))
+        {
+            return run.Run(parseResult, profile);
+        }
+
         return parseResult.Invoke();
     }
 
@@ -109,6 +114,22 @@ internal static partial class Program
     // The root of a directory of the user. Null when the user has no home directory.
     internal static string? UserRoot(string xdgVariable, params string[] homeParts) =>
         SitePaths.UserRoot(UserEnvironment.Instance, xdgVariable, homeParts);
+
+    // The line of a name the command line may not give; null when both names may be given.
+    // The name of the site is the name of a directory of the state: a name that is not one
+    // is a wrong command line. The session of the stale check of a run is the run's alone:
+    // no command drives its page between the open and the cache of the check (RunStaleCheck).
+    private static string? NameRefusal(string siteName, string? sessionName)
+    {
+        if (!SiteName.IsValid(siteName))
+        {
+            return BadSiteName(siteName);
+        }
+
+        return string.Equals(sessionName, RunStaleCheck.Session, StringComparison.OrdinalIgnoreCase)
+            ? BadSessionName
+            : null;
+    }
 
     // The line of a bad site name: the name only when it is a plain name, so that no
     // control character of the command line reaches the console.
@@ -137,7 +158,8 @@ internal static partial class Program
     }
 
     // The root command with its subcommands and its global options.
-    private static RootCommand BuildRootCommand(out HostCommand host, out Option<string> site)
+    private static RootCommand BuildRootCommand(
+        out HostCommand host, out RunCommand run, out Option<string> site, out Option<string> sessionOption)
     {
         RootCommand rootCommand = new("Question-shaped UI checks for an agent");
 
@@ -158,6 +180,7 @@ internal static partial class Program
 
         AddMore(rootCommand, siteOption, session);
         ParkCommand.Add(rootCommand, siteOption);
+        run = RunCommand.Add(rootCommand, siteOption);
         DiffShotCommand.Add(rootCommand);
         LoginCommand.Add(rootCommand);
         SkillCommand.Add(rootCommand);
@@ -166,6 +189,7 @@ internal static partial class Program
         host = AddHost(rootCommand, siteOption);
 
         site = siteOption;
+        sessionOption = session;
         return rootCommand;
     }
 
@@ -669,7 +693,8 @@ internal static partial class Program
                 Profile = profile,
                 // The browser of the host and the commands of it come from the core:
                 // the host does not look for them.
-                BrowserFactory = profile => Uicheck.Core.Browser.BrowserFactory.Create(profile),
+                BrowserFactory = profile => Uicheck.Core.Browser.BrowserFactory.Create(
+                    profile, Environment.GetEnvironmentVariables()),
                 // The layer of the site: the compiled layer whose name the profile holds.
                 // A site without a layer gets the core alone.
                 SiteLayer = LayerFor(profile),
@@ -746,5 +771,16 @@ internal static partial class Program
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport("libc", EntryPoint = "statx", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
         internal static partial int Statx(int dirfd, string path, int flags, uint mask, ref StatxBuffer buffer);
+
+        // The owner of an open file: the same call on the descriptor of the file, with an
+        // empty path. The C type of dirfd is int, and this declaration does not match it on
+        // purpose: the SafeHandle keeps the descriptor alive (and unclosed) for the call, and
+        // goes as a native integer whose low 32 bits are the descriptor. The call reads only
+        // those bits in its 32-bit register on the 64-bit ABIs of Linux (x64, arm64), the
+        // only ones this proof runs on; a 32-bit ABI would pass the same 32 bits anyway.
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("libc", EntryPoint = "statx", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+        internal static partial int Statx(
+            SafeHandle dirfd, string path, int flags, uint mask, ref StatxBuffer buffer);
     }
 }

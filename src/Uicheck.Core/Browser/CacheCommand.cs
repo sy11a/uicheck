@@ -24,24 +24,40 @@ public sealed class CacheCommand : BrowserCommand
     public CacheCommand(IHostBrowser host)
         : base(host) => _host = host;
 
+    /// <summary>
+    /// The argument that ties the verdict to a target: <c>cache expect &lt;target&gt;</c>
+    /// judges the page only while it is where <c>open &lt;target&gt;</c> sends it (the same
+    /// origin and the same path, a slash at the end aside, for a screen of the layer and for
+    /// a URL; the same origin alone for the base URL of the site, which most sites send on by
+    /// themselves), looked at before and after the judgement in the one request. The stale
+    /// check of a run asks it.
+    /// </summary>
+    public const string Expect = "expect";
+
+    /// <summary>
+    /// The answer of <c>cache expect &lt;target&gt;</c> when the page is not, or no longer,
+    /// where the target sends it: exit 3, no verdict.
+    /// </summary>
+    public const string PageLeft = "page left the target";
+
     /// <inheritdoc/>
     public override string Name => "cache";
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Without arguments the command reads the page as it is (the build of the page); the
-    /// clear goes somewhere.
+    /// Without arguments, and with the target it expects, the command reads the page as it is
+    /// (the build of the page); the clear goes somewhere.
     /// </remarks>
     protected override bool ReadsPageWith(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        return args.Count is 0;
+        return args.Count is 0 || (args.Count is 2 && string.Equals(args[0], Expect, StringComparison.Ordinal));
     }
 
     /// <inheritdoc/>
     protected override Answer? Refuse(ReadOnlySpan<string> args)
     {
-        return args is [] or [CacheClear.Argument]
+        return args is [] or [CacheClear.Argument] or [CacheClear.Argument, CacheClear.BlankArgument] or [Expect, _]
             ? null
             : new Answer("cache takes clear or nothing", ExitCode.Usage);
     }
@@ -55,13 +71,19 @@ public sealed class CacheCommand : BrowserCommand
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(args);
 
+        if (args is [Expect, string target])
+        {
+            return await ExpectAsync(session, target, cancellationToken).ConfigureAwait(false);
+        }
+
         if (args.Length is not 0)
         {
             // The clear of the browser comes before the layer: the layer never acts on
             // the server (decision 0002 B7). The base refused a site without a profile
             // and every argument but the clear.
             SiteProfile profile = session.Context.Options.Profile!;
-            return await CacheClear.RunAsync(session, _host, profile, cancellationToken).ConfigureAwait(false);
+            bool blank = args is [_, CacheClear.BlankArgument];
+            return await CacheClear.RunAsync(session, _host, profile, blank, cancellationToken).ConfigureAwait(false);
         }
 
         return await RunOnPageAsync(
@@ -143,18 +165,102 @@ public sealed class CacheCommand : BrowserCommand
     public static bool IsFresh(Answer answer)
     {
         ArgumentNullException.ThrowIfNull(answer);
-        if (answer.Code is not ExitCode.Ok)
+        return answer.Code is ExitCode.Ok && Verdict(answer.Line) is "no";
+    }
+
+    /// <summary>
+    /// The verdict of a line of the cache command: <c>no</c>, <c>yes</c> or <c>unknown</c>
+    /// after <c>build=&lt;b&gt; page=&lt;b&gt; stale=</c> at the start of the line, a build
+    /// being a quote of page text or <c>unknown</c>; a <c>stale=</c> inside a quote never
+    /// counts.
+    /// </summary>
+    /// <param name="line">The answer line of the cache command.</param>
+    /// <returns>The verdict, or null when the line is no cache line.</returns>
+    public static string? Verdict(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+
+        int index = 0;
+        bool head = Take(line, ref index, "build=") && SkipBuild(line, ref index)
+            && Take(line, ref index, " page=") && SkipBuild(line, ref index)
+            && Take(line, ref index, " stale=");
+        if (!head)
+        {
+            return null;
+        }
+
+        foreach (string verdict in (string[])["no", "yes", "unknown"])
+        {
+            int end = index + verdict.Length;
+            if (string.CompareOrdinal(line, index, verdict, 0, verdict.Length) is 0
+                && (end == line.Length || (end < line.Length && line[end] is ' ')))
+            {
+                return verdict;
+            }
+        }
+
+        return null;
+    }
+
+    // The verdict tied to the target: the page must be where an open of the target sends it
+    // before the judgement and still after it, in this one request; else no verdict at all.
+    private static async Task<Answer> ExpectAsync(HostSession session, string target, CancellationToken cancellationToken)
+    {
+        SiteProfile profile = session.Context.Options.Profile!;
+        ISiteLayer? layer = session.Context.Options.SiteLayer;
+        Uri? expected = OpenCommand.Target(profile, layer, target, out bool screen);
+        if (expected is null)
+        {
+            return new Answer("open needs an http or https URL", ExitCode.Usage);
+        }
+
+        bool path = screen || !IsSite(expected, profile);
+        IPage? page = session.Browser?.Page;
+        if (page is not null && !IsOn(page, expected, path))
+        {
+            return Left();
+        }
+
+        Answer answer = await RunOnPageAsync(page, session.Context.Site, profile, layer, cancellationToken)
+            .ConfigureAwait(false);
+        return page is not null && !IsOn(page, expected, path) ? Left() : answer;
+    }
+
+    // Tells whether the page is where the target sends it: the origin of the target, and its
+    // path as well (a slash at the end aside) for a screen of the layer and for a URL other
+    // than the base URL of the site. The site target (its base URL) checks the origin alone:
+    // most base URLs send the page on by themselves (to a login or a start page), and a path
+    // check would fail every stale check of a site without a layer. The known limit: a base
+    // URL that sends the page on to a page of another screen lets the build of that page
+    // answer for the site category (a layer site's categories are screens, so this concerns
+    // the sites without a layer).
+    private static bool IsOn(IPage page, Uri expected, bool path)
+    {
+        if (!Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url) || !SiteOrigin.Same(url, expected))
         {
             return false;
         }
 
-        string line = answer.Line;
-        int index = 0;
-        bool fresh = Take(line, ref index, "build=") && SkipBuild(line, ref index)
-            && Take(line, ref index, " page=") && SkipBuild(line, ref index)
-            && Take(line, ref index, " stale=no");
-        return fresh && (index == line.Length || line[index] is ' ');
+        return !path || SamePath(url, expected);
     }
+
+    // Tells whether the URL is the base URL of the site: the same origin and the same path.
+    private static bool IsSite(Uri expected, SiteProfile profile)
+    {
+        return profile.BaseUrl is { IsAbsoluteUri: true } site
+            && SiteOrigin.Same(expected, site)
+            && SamePath(expected, site);
+    }
+
+    // Tells whether two URLs have the same path, a slash at the end aside.
+    private static bool SamePath(Uri left, Uri right)
+    {
+        return string.Equals(
+            left.AbsolutePath.TrimEnd('/'), right.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
+    }
+
+    // The answer of a page that is not where the target sends it.
+    private static Answer Left() => new(PageLeft, ExitCode.Unavailable);
 
     // Takes the text at the index of the line.
     private static bool Take(string line, ref int index, string text)

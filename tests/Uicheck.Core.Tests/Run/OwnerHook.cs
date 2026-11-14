@@ -31,4 +31,8 @@ internal sealed class OwnerHook(string hooked, int call, Action action, uint own
         Ran = true;
         return ownerThen;
     }
+
+    // The look on the open file counts as a look at its path (the default of the interface proves nothing on an open
+    // file and gives null): the calls above count both.
+    public uint? OwnerOf(FileStream file, string path) => OwnerOf(path);
 }

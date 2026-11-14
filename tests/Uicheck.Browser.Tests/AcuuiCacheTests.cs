@@ -67,6 +67,64 @@ public sealed partial class AcuuiCacheTests
         Assert.Matches(CoreFresh, reply.Line);
     }
 
+    // cache expect <target> judges the page only where an open of the target sends it: on its screen it is the verdict
+    // of the screen, the same as a bare cache.
+    [Fact]
+    public async Task CacheExpect_OnTheScreenOfTheTarget_IsTheVerdictOfTheScreenAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true);
+        Assert.Equal(0, (await lab.AskAsync("run-check", "open", "SO301000")).Code);
+
+        HostReply reply = await lab.AskAsync("run-check", "cache", "expect", "SO301000");
+
+        Assert.Equal(0, reply.Code);
+        Match match = ScreenLine.Match(reply.Line);
+        Assert.True(match.Success, reply.Line);
+        Assert.Equal("no", match.Groups["stale"].Value);
+    }
+
+    // Another page of the site opened in the session between the open of the target and the cache: the page left the
+    // target (exit 3, no verdict), whether the other page is a path of the site or another screen of the layer.
+    [Theory]
+    [InlineData("/")]
+    [InlineData("WORDS001")]
+    public async Task CacheExpect_AfterAnotherPageWasOpened_IsPageLeftTheTargetAsync(string other)
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true);
+        Assert.Equal(0, (await lab.AskAsync("run-check", "open", "SO301000")).Code);
+        HostReply moved = await lab.AskAsync("run-check", "open", other);
+        Assert.True(moved.Code is 0, moved.Line);
+
+        HostReply reply = await lab.AskAsync("run-check", "cache", "expect", "SO301000");
+
+        Assert.Equal(new HostReply("page left the target", 3), reply);
+    }
+
+    // The URL of the site as a target: any page of its origin is where it sends the page (the path is not compared);
+    // a screen of the layer as a target is compared by its path.
+    [Fact]
+    public async Task CacheExpect_TheBaseUrlOfTheSite_IsJudgedOnAnyPageOfItsOriginAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true);
+        Assert.Equal(0, (await lab.AskAsync("run-check", "open", "SO301000")).Code);
+
+        HostReply reply = await lab.AskAsync("run-check", "cache", "expect", lab.Url("/").AbsoluteUri);
+
+        Assert.True(reply.Code is 0, reply.Line);
+        Assert.Matches(ScreenLine, reply.Line);
+    }
+
+    [Fact]
+    public async Task CacheExpect_ATargetOutsideTheSite_IsPageLeftTheTargetAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true);
+        Assert.Equal(0, (await lab.AskAsync("run-check", "open", "SO301000")).Code);
+
+        HostReply reply = await lab.AskAsync("run-check", "cache", "expect", "http://127.0.0.2:9/");
+
+        Assert.Equal(new HostReply("page left the target", 3), reply);
+    }
+
     [Fact]
     public async Task Addressing_AfterADeployAndAFreshOpen_StillWorksAsync()
     {

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Uicheck.Core.Host;
 
 namespace Uicheck.Cli;
@@ -14,6 +15,9 @@ internal sealed class StateDirectoryOwner : IStateDirectoryOwner
     // The flag of the call that does not follow a link: the owner of a link is the owner
     // of the link itself.
     private const int AtSymlinkNoFollow = 0x100;
+
+    // The flag of the call that reads the file of the descriptor itself, with an empty path.
+    private const int AtEmptyPath = 0x1000;
 
     // The bit of the mask that asks for the owner of the path.
     private const uint StatxUid = 0x00000008;
@@ -62,15 +66,44 @@ internal sealed class StateDirectoryOwner : IStateDirectoryOwner
             return null;
         }
 
-        try
+        return Read(() =>
         {
             StatxBuffer buffer = new();
-            int result = Program.NativeMethods.Statx(
-                AtFdcwd,
-                path,
-                AtSymlinkNoFollow,
-                StatxUid,
-                ref buffer);
+            int result = Program.NativeMethods.Statx(AtFdcwd, path, AtSymlinkNoFollow, StatxUid, ref buffer);
+            return (result, buffer);
+        });
+    }
+
+    /// <inheritdoc/>
+    public uint? OwnerOf(FileStream file, string path)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(path);
+
+        SafeHandle handle = file.SafeFileHandle;
+        if (!OperatingSystem.IsLinux() || handle.IsInvalid || handle.IsClosed)
+        {
+            // Only Linux reads the owner of an open file here: no proof elsewhere.
+            return null;
+        }
+
+        // The owner of the file of the descriptor itself (an empty path): a read, never a
+        // write, so not even the change time of the file moves.
+        return Read(() =>
+        {
+            StatxBuffer buffer = new();
+            int result = Program.NativeMethods.Statx(handle, string.Empty, AtEmptyPath, StatxUid, ref buffer);
+            return (result, buffer);
+        });
+    }
+
+    // One call that reads an owner: the owner, or null when the call failed, said nothing
+    // about the owner, or is not there at all.
+    private static uint? Read(Func<(int Result, StatxBuffer Buffer)> call)
+    {
+        try
+        {
+            (int result, StatxBuffer buffer) = call();
             if (result is not 0)
             {
                 // The call failed: the owner could not be read.
@@ -79,7 +112,7 @@ internal sealed class StateDirectoryOwner : IStateDirectoryOwner
 
             if ((buffer.Mask & StatxUid) is 0)
             {
-                // The call says nothing about the owner of the path.
+                // The call says nothing about the owner.
                 return null;
             }
 

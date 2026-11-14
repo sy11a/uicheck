@@ -504,6 +504,27 @@ public sealed class RunAnswerTests
         Assert.Equal(ExitCode.Timeout, answer.Code);
     }
 
+    // "; killed" only when a child was killed, on the timeout line and on the stopped line of a signal alike.
+    [Theory]
+    [InlineData(false, false, "timeout: run after 30s, 0 of 0 tests done")]
+    [InlineData(false, true, "timeout: run after 30s, 0 of 0 tests done; killed")]
+    [InlineData(true, false, "stopped: run after 30s, 0 of 0 tests done")]
+    [InlineData(true, true, "stopped: run after 30s, 0 of 0 tests done; killed")]
+    public void TimeoutAndStopped_SayKilledOnlyWhenAChildWasKilled(bool stopped, bool killed, string line)
+    {
+        Answer answer = stopped ? RunAnswer.Stopped(30, 0, 0, killed) : RunAnswer.Timeout(30, 0, 0, killed);
+
+        Assert.Equal(new Answer(line, ExitCode.Timeout), answer);
+    }
+
+    [Fact]
+    public void StaleCheckFailed_NamesTheCategoryExit3()
+    {
+        Assert.Equal(
+            new Answer("stale check failed: the page left SO301000", ExitCode.Unavailable),
+            RunAnswer.StaleCheckFailed("SO301000"));
+    }
+
     [Fact]
     public void Busy_IsTheLineWithTheStartOfTheOtherRun()
     {

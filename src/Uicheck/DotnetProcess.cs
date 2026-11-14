@@ -9,10 +9,10 @@ namespace Uicheck.Cli;
 // by one, the environment exactly the one the core made (the parent's is cleared first),
 // standard input closed at once, the output and the errors into the capped log. When the token
 // fires, the whole tree of the process is killed from the callback, at once: the test host,
-// the driver of Playwright and its browser are its descendants.
-#pragma warning disable MA0182 // The run command (M3 PR5) starts it; until then nothing does.
+// the driver of Playwright and its browser are its descendants. On Windows the child goes
+// into a job object that kills the tree when this process ends however it ends (WindowsJob);
+// a child the job does not take is killed at once and the run refused.
 internal sealed class DotnetProcess : ITestRunner
-#pragma warning restore MA0182
 {
     // The time the pumps of the output may take after the process ended: a descendant that
     // escaped the kill may still hold the pipe, and the run does not wait for it.
@@ -30,14 +30,10 @@ internal sealed class DotnetProcess : ITestRunner
 
         using DotnetLog log = DotnetLog.Open(request.LogPath);
         using Process process = new() { StartInfo = StartInfo(request) };
-        try
+        TestRunOutcome? notRunning = await StartAsync(request, process).ConfigureAwait(false);
+        if (notRunning is not null)
         {
-            _ = process.Start();
-        }
-        catch (Win32Exception)
-        {
-            // The program is not there or cannot be run.
-            return Outcome(request, started: false, exitCode: null, killed: false);
+            return notRunning;
         }
 
         // The kill is registered right after the start: it runs in the callback of the token,
@@ -97,6 +93,60 @@ internal sealed class DotnetProcess : ITestRunner
         {
             // No such process, or it ended before its start was read.
             return false;
+        }
+    }
+
+    // Starts the process and, on Windows, puts it into the job that kills the tree when this
+    // process ends (UNTESTED on Windows, see WindowsJob); null when it runs, else the outcome
+    // of a program that is not there or cannot be run, or of a child the job did not take.
+    private static async Task<TestRunOutcome?> StartAsync(TestRunRequest request, Process process)
+    {
+        if (!TryStart(process))
+        {
+            // The program is not there or cannot be run.
+            return Outcome(request, started: false, exitCode: null, killed: false);
+        }
+
+        if (!OperatingSystem.IsWindows() || WindowsJob.Assign(process))
+        {
+            return null;
+        }
+
+        // Windows may end this process after a closed console without the cleanup of the run:
+        // a child outside the job would outlive it. It is killed before it runs any further,
+        // and the run refused.
+        _ = KillTree(process);
+        await ReapAsync(process).ConfigureAwait(false);
+        return Outcome(request, started: true, exitCode: null, killed: false) with { Unbound = true };
+    }
+
+    // Starts the process; false when the program is not there or cannot be run.
+    private static bool TryStart(Process process)
+    {
+        try
+        {
+            _ = process.Start();
+        }
+        catch (Win32Exception)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    // Waits for a killed process to end, at most the drain time: one that does not is left.
+    private static async Task ReapAsync(Process process)
+    {
+        try
+        {
+            await process.WaitForExitAsync(CancellationToken.None)
+                .WaitAsync(_drainTimeout, TimeProvider.System, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is TimeoutException or InvalidOperationException)
+        {
+            // The kill was asked: the run is refused either way.
         }
     }
 

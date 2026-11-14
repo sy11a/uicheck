@@ -29,6 +29,7 @@ public sealed class SkillFileTests
     [InlineData("Exit 3")]
     [InlineData("stop and tell the operator")]
     [InlineData("Never run `login` or `install-browsers` yourself")]
+    [InlineData("A `run` may make other sessions answer `busy` for a moment.")]
     public void CoreText_HoldsTheBudgetRule(string rule) =>
         Assert.Contains(rule, SkillFile.CoreText, StringComparison.Ordinal);
 

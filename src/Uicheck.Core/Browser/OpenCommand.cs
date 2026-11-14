@@ -171,6 +171,22 @@ public sealed class OpenCommand : BrowserCommand
         return new Answer(line, ExitCode.Ok);
     }
 
+    /// <summary>
+    /// The URL an open of the target goes to, as <see cref="RunOnPageAsync"/> resolves it: the
+    /// layer first, then a URL of the site.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="text">The target.</param>
+    /// <param name="ofLayer">True when the layer owns the target (a screen of the layer).</param>
+    /// <returns>The URL, or null when the target names none.</returns>
+    internal static Uri? Target(SiteProfile profile, ISiteLayer? layer, string text, out bool ofLayer)
+    {
+        Uri? url = layer?.OpenUrl(profile, text);
+        ofLayer = url is not null;
+        return url ?? Resolve(profile, text);
+    }
+
     // The URL of the page: a path or a relative URL belongs to the base of the site, and
     // an absolute URL is an http or https URL.
     private static Uri? Resolve(SiteProfile profile, string text)

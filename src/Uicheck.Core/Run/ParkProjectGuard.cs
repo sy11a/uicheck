@@ -428,10 +428,12 @@ public static class ParkProjectGuard
         return length > maxBytes ? ProjectReason.TooLarge(label, maxBytes) : null;
     }
 
-    // Tells whether the file of the handle belongs to the user that runs now: only its owner
-    // may change the mode of a file, so the mode it has is set again on the handle. The proof
-    // of the layer reads the owner of a path only, so it is asked about the path as well.
-    // Windows keeps the owner to its own security model.
+    // Tells whether the file of the handle belongs to the user that runs now. With the proof
+    // of the layer the owner of the open file is read on its handle, a read alone: nothing of
+    // the directory of the park changes, its metadata included (a run writes nothing there).
+    // Without it (the dry check of park and of a test, which pass no proof) only the owner
+    // of a file may change its mode, so the mode it has is set again on the handle. Windows
+    // keeps the owner to its own security model.
     private static bool HandleBelongsToUser(FileStream stream, string path, IStateDirectoryOwner? owner)
     {
         if (OperatingSystem.IsWindows())
@@ -439,9 +441,18 @@ public static class ParkProjectGuard
             return true;
         }
 
-        if (owner is not null && !ParkDirGuard.BelongsToUser(path, owner))
+        if (owner is not null)
         {
-            return false;
+            try
+            {
+                uint? ownerOfFile = owner.OwnerOf(stream, path);
+                return ownerOfFile is not null && ownerOfFile == owner.CurrentUser;
+            }
+            catch (Exception exception) when (exception is not null)
+            {
+                // A proof that fails in any way is no proof: the file is refused.
+                return false;
+            }
         }
 
         try

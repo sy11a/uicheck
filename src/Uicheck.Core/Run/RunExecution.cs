@@ -76,22 +76,63 @@ public sealed class RunExecution
     /// <returns>The results per category, or the answer of the first refusal.</returns>
     public async Task<RunOutcome> RunAsync(RunRequest request, CancellationToken cancellationToken)
     {
-        Validate(request);
-
         long start = _clock.GetTimestamp();
-        if (MsBuildReads(request))
-        {
-            return Refused(new Answer(RunAnswer.PathRefused, ExitCode.Usage), start);
-        }
-
-        using CancellationTokenSource budget = new(TimeSpan.FromSeconds(request.TimeoutSeconds), _clock);
-        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
-
-        using RunLock? held = TakeLock(request.StateDirectory, out Answer? locked);
+        using RunLock? held = TakeLock(request, out Answer? locked);
         if (held is null)
         {
             return Refused(locked!, start);
         }
+
+        return await RunAsync(request, held, start, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Takes the run lock for the request, before anything else of the run happens (the stale
+    /// check of the run command included): the caller owns the lock it gets, holds it through
+    /// <see cref="RunAsync(RunRequest, RunLock, long, CancellationToken)"/> and disposes it. A
+    /// request whose paths hold a character MSBuild reads is refused first, before the lock
+    /// is made.
+    /// </summary>
+    /// <param name="request">The run.</param>
+    /// <param name="refusal">The answer when no lock is given: the refused path, busy, or no run directory.</param>
+    /// <returns>The lock, or null with the refusal.</returns>
+    public RunLock? TakeLock(RunRequest request, out Answer? refusal)
+    {
+        Validate(request);
+        if (MsBuildReads(request))
+        {
+            refusal = new Answer(RunAnswer.PathRefused, ExitCode.Usage);
+            return null;
+        }
+
+        return TakeLock(request.StateDirectory, out refusal);
+    }
+
+    /// <summary>
+    /// Runs the parked tests of the categories under a lock the caller took with
+    /// <see cref="TakeLock(RunRequest, out Answer?)"/>; the budget of the request counts from
+    /// the start the caller gives, so what the caller did before (the stale check) is spent.
+    /// </summary>
+    /// <param name="request">The run.</param>
+    /// <param name="held">The run lock, held by the caller until the run ends.</param>
+    /// <param name="start">The start of the run, a timestamp of the clock of the run.</param>
+    /// <param name="cancellationToken">The stop of the user: it kills the run as its budget does.</param>
+    /// <returns>The results per category, or the answer of the first refusal.</returns>
+    public async Task<RunOutcome> RunAsync(
+        RunRequest request, RunLock held, long start, CancellationToken cancellationToken)
+    {
+        Validate(request);
+        ArgumentNullException.ThrowIfNull(held);
+
+        TimeSpan left = TimeSpan.FromSeconds(request.TimeoutSeconds) - _clock.GetElapsedTime(start);
+        using CancellationTokenSource budget = new(left > TimeSpan.Zero ? left : TimeSpan.Zero, _clock);
+        if (left <= TimeSpan.Zero)
+        {
+            // The caller spent the whole budget already.
+            await budget.CancelAsync().ConfigureAwait(false);
+        }
+
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
 
         string? dotnet = DotnetLocator.Find(
             _environment, [request.ParkDir, request.StateDirectory, request.WorkingDirectory]);
@@ -119,7 +160,7 @@ public sealed class RunExecution
             Answer? refusal = await categories
                 .RunAsync(
                     RunEnvironment.For(_environment, request, run, dotnet),
-                    () => LineSeconds(budget.IsCancellationRequested, request.TimeoutSeconds, start),
+                    (done, total, killed) => Stopped(budget.IsCancellationRequested, request, start, done, total, killed),
                     stop.Token)
                 .ConfigureAwait(false);
             return refusal is null
@@ -253,13 +294,18 @@ public sealed class RunExecution
         }
     }
 
-    // The seconds of the timeout line: the budget when the budget ran out, the time so far
-    // when the user stopped the run.
-    private int LineSeconds(bool budgetRanOut, int timeoutSeconds, long start)
+    // The line of a run that was stopped: the timeout line with the budget when the budget ran
+    // out (it counts from the start of the run, so that is the time the run took), else the
+    // stopped line of a signal with the time so far.
+    private Answer Stopped(bool budgetRanOut, RunRequest request, long start, int done, int total, bool killed)
     {
-        return budgetRanOut
-            ? timeoutSeconds
-            : (int)Math.Round(_clock.GetElapsedTime(start).TotalSeconds, MidpointRounding.AwayFromZero);
+        if (budgetRanOut)
+        {
+            return RunAnswer.Timeout(request.TimeoutSeconds, done, total, killed);
+        }
+
+        int seconds = (int)Math.Round(_clock.GetElapsedTime(start).TotalSeconds, MidpointRounding.AwayFromZero);
+        return RunAnswer.Stopped(seconds, done, total, killed);
     }
 
     // The answer of a refusal, with the time the run took.
