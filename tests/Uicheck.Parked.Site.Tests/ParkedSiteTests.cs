@@ -608,7 +608,8 @@ public sealed class ParkedSiteTests
 
     private const string OtherDomain = "elsewhere-domain.test";
 
-    // The sites of the binding tests: a named host, localhost, an IPv4 and an IPv6 host.
+    // The sites of the binding tests: named hosts (one of them a domain of two labels, and the same with a trailing
+    // dot), localhost, an IPv4 and an IPv6 host.
     private static string HostSitesJson()
     {
         static string Site(string name, string baseUrl) =>
@@ -617,7 +618,11 @@ public sealed class ParkedSiteTests
             + Site("web", "https://app.example.com") + ", "
             + Site("loc", "http://localhost:9") + ", "
             + Site("ip4", "http://127.0.0.1:9") + ", "
-            + Site("ip6", "http://[::1]:9")
+            + Site("ip6", "http://[::1]:9") + ", "
+            + Site("shop", "https://shop.example.com") + ", "
+            + Site("apex", "https://example.com") + ", "
+            + Site("apexdot", "https://example.com.") + ", "
+            + Site("intra", "http://intranet")
             + " } }";
     }
 
@@ -692,12 +697,11 @@ public sealed class ParkedSiteTests
         Assert.DoesNotContain("expires", message, StringComparison.Ordinal);
     }
 
-    // A cookie for the host itself, or for a parent domain with or without the leading dot (a named host only): the
+    // A cookie for the host itself, or a domain cookie (leading dot) for a parent domain (a named host only): the
     // state loads as it is. Localhost and an IP host match exactly; the case of the domain does not matter.
     [Theory]
     [InlineData("web", "app.example.com")]
     [InlineData("web", ".app.example.com")]
-    [InlineData("web", "example.com")]
     [InlineData("web", ".example.com")]
     [InlineData("web", "APP.Example.COM")]
     [InlineData("loc", "localhost")]
@@ -745,6 +749,134 @@ public sealed class ParkedSiteTests
 
         Assert.Null(options);
         Assert.Equal(AnotherSiteLine + "ip4", message);
+    }
+
+    // ---- a cookie domain of one label (#45) ----
+
+    // The only cookie of the state is for a bare top-level domain: a domain of one label matches the host exactly,
+    // never as a suffix, so the state is for another site. Fails before #45 (com passed as a dot-suffix of the host).
+    [Theory]
+    [InlineData("shop", "com")]
+    [InlineData("shop", ".com")]
+    [InlineData("shop", "COM")]
+    [InlineData("web", "com")]
+    [InlineData("web", ".com")]
+    [InlineData("intra", "other")]
+    [InlineData("intra", "localhost")]
+    [InlineData("loc", "com")]
+    public async Task ContextOptions_AStateWhoseOnlyCookieIsForOneLabelThatIsNotTheHost_FailsWithTheLineOnlyAsync(string site, string domain)
+    {
+        (object? options, string? message) = await OptionsForAsync(site, CookieState(domain));
+
+        Assert.Null(options);
+        Assert.Equal(AnotherSiteLine + site, message);
+        Assert.DoesNotContain("com", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/", message, StringComparison.Ordinal);
+    }
+
+    // A domain cookie (leading dot) for a parent of more labels still matches as a dot-suffix, a one-label host still
+    // matches itself, and localhost still matches exactly: the state loads as it is.
+    [Theory]
+    [InlineData("shop", ".example.com")]
+    [InlineData("shop", ".EXAMPLE.COM")]
+    [InlineData("shop", "shop.example.com")]
+    [InlineData("intra", "intranet")]
+    [InlineData("intra", ".intranet")]
+    [InlineData("intra", "INTRANET")]
+    [InlineData("loc", "localhost")]
+    public async Task ContextOptions_AStateWhoseOnlyCookieIsForTheHostOrAParentOfMoreLabels_LoadsAsItIsAsync(string site, string domain)
+    {
+        string json = CookieState(domain);
+
+        (object? options, string? message) = await OptionsForAsync(site, json);
+
+        Assert.Null(message);
+        Assert.Equal(json, ParkedSandbox.Property(options!, "StorageState"));
+    }
+
+    // A cookie of one label beside a domain cookie for a parent: the state is this site's, as any matching cookie
+    // makes it.
+    [Fact]
+    public async Task ContextOptions_ACookieOfOneLabelBesideOneForAParent_LoadsAsItIsAsync()
+    {
+        string json = CookieState("com", ".example.com");
+
+        (object? options, string? message) = await OptionsForAsync("shop", json);
+
+        Assert.Null(message);
+        Assert.Equal(json, ParkedSandbox.Property(options!, "StorageState"));
+    }
+
+    // ---- a host-only cookie and a trailing dot (#45 round 2) ----
+
+    // A domain without a leading dot is a host-only cookie: a parent domain of the host without the dot matches the
+    // host exactly only, so the state is for another site. Fails before 267591f (a parent passed as a dot-suffix).
+    [Theory]
+    [InlineData("shop", "example.com")]
+    [InlineData("shop", "EXAMPLE.COM")]
+    [InlineData("shop", "example.com.")]
+    [InlineData("web", "example.com")]
+    public async Task ContextOptions_AStateWhoseOnlyCookieIsHostOnlyForAParent_FailsWithTheLineOnlyAsync(string site, string domain)
+    {
+        (object? options, string? message) = await OptionsForAsync(site, CookieState(domain));
+
+        Assert.Null(options);
+        Assert.Equal(AnotherSiteLine + site, message);
+        Assert.DoesNotContain("example", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/", message, StringComparison.Ordinal);
+    }
+
+    // A crafted domain with a trailing dot (com., .com.) is a one-label domain once the dot is dropped: it matches
+    // the host exactly only, never as a suffix of example.com, so the state is for another site.
+    [Theory]
+    [InlineData("apex", "com.")]
+    [InlineData("apex", ".com.")]
+    [InlineData("apex", "COM.")]
+    [InlineData("apexdot", "com.")]
+    [InlineData("apexdot", ".com.")]
+    public async Task ContextOptions_AStateWhoseOnlyCookieIsATopLevelDomainWithATrailingDot_FailsWithTheLineOnlyAsync(string site, string domain)
+    {
+        (object? options, string? message) = await OptionsForAsync(site, CookieState(domain));
+
+        Assert.Null(options);
+        Assert.Equal(AnotherSiteLine + site, message);
+        Assert.DoesNotContain("com", message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/", message, StringComparison.Ordinal);
+    }
+
+    // One trailing dot is dropped from both the cookie domain and the host: a host-only cookie for example.com. or
+    // example.com matches the host example.com, with or without the trailing dot in its base URL.
+    [Theory]
+    [InlineData("apex", "example.com.")]
+    [InlineData("apex", "example.com")]
+    [InlineData("apex", ".example.com.")]
+    [InlineData("apexdot", "example.com")]
+    [InlineData("apexdot", "example.com.")]
+    public async Task ContextOptions_AStateWhoseOnlyCookieIsForTheHostWithATrailingDot_LoadsAsItIsAsync(string site, string domain)
+    {
+        string json = CookieState(domain);
+
+        (object? options, string? message) = await OptionsForAsync(site, json);
+
+        Assert.Null(message);
+        Assert.Equal(json, ParkedSandbox.Property(options!, "StorageState"));
+    }
+
+    // A public suffix of more labels is not detected, by design (no list of the public suffixes): a domain cookie for
+    // .co.uk passes for shop.example.co.uk as a dot-suffix (Chromium never stores such a cookie). What the code does.
+    [Fact]
+    public async Task ContextOptions_ACookieForAPublicSuffixOfTwoLabels_IsNotDetectedAsync()
+    {
+        using ParkedSandbox box = new();
+        string json = CookieState(".co.uk");
+        await box.WriteSitesAsync("{ \"sites\": { \"uk\": { \"baseUrl\": \"https://shop.example.co.uk\", "
+            + "\"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" } } } }");
+        await WriteRawStateAsync(box.StateOf("uk"), json);
+        using ParkedEnv env = box.Env();
+
+        object options = new LabParked("uk").ContextOptions();
+
+        Assert.Equal(json, ParkedSandbox.Property(options, "StorageState"));
     }
 
     // The check comes after the refusals of the file: a state that is not owner-only is still refused as before.

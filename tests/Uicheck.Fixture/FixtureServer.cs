@@ -30,12 +30,14 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private const string LoginPrefix = "/__login/";
     private const string LoginCookie = "lab_session";
 
-    // The buttons of /__bigpage: 8 MiB + 1 is over the cap of a body, 8 MiB - 1 just under it. The page reads the
-    // whole body, or the browser stops the download of a body nobody reads and the request never ends.
+    // The buttons of /__bigpage: 8 MiB + 1 is over the cap of a body, 8 MiB - 1 just under it, 17 000 000 over twice
+    // the cap (the memory guard of a body without a length, #45). The page reads the whole body, or the browser stops
+    // the download of a body nobody reads and the request never ends.
     private const string BigPage =
         "<!doctype html><html><head><title>big lab</title></head><body><h1>big lab</h1>" +
         "<button id=\"over-length\" onclick=\"big('length/8388609')\">Over length</button>" +
         "<button id=\"over-chunked\" onclick=\"big('chunked/8388609')\">Over chunked</button>" +
+        "<button id=\"twice-chunked\" onclick=\"big('chunked/17000000')\">Twice chunked</button>" +
         "<button id=\"under-length\" onclick=\"big('length/8388607')\">Under length</button>" +
         "<button id=\"under-chunked\" onclick=\"big('chunked/8388607')\">Under chunked</button>" +
         "<script>function big(p){fetch('/__big/'+p).then(function(r){return r.arrayBuffer();});}</script>" +

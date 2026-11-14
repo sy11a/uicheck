@@ -26,6 +26,13 @@ public sealed class NetCommand : BrowserCommand
     // The number of bytes of a body that is read for a path in it.
     private const long MaxBodyBytes = 8L * 1024 * 1024;
 
+    // The received size over which a body without a length is not read: a coarse memory guard
+    // only, the exact cap is checked after the read. The received size counts chunk framing, so
+    // a body under the cap is read unless its framing more than doubles it (chunks of a few
+    // bytes each), which only a pathological server sends; such a body is not read. Memory
+    // stays bounded at 16 MB before the exact check.
+    private const long MaxReceivedBytes = 2 * MaxBodyBytes;
+
     /// <summary>
     /// Starts the net command.
     /// </summary>
@@ -311,10 +318,12 @@ public sealed class NetCommand : BrowserCommand
     // The body of the answer: it is read only when a path in it is asked for. A body over
     // the cap is not looked into: the length the site gives is checked before the read (a
     // length of digits too long for a number counts as over the cap), the size of the body
-    // after it, and the answer says that it is not JSON. A body without a length, compressed
-    // or chunked, can still be read whole before the cap applies: the size the browser
-    // received is no measure of the body (it holds the framing of the chunks, and it is the
-    // compressed size), so it is not looked at.
+    // after it, and the answer says that it is not JSON. A body without a length of digits,
+    // compressed or chunked, is first measured by the size the browser received: over the cap,
+    // it is not read. That size is the encoded one (it may hold the framing of the chunks), so
+    // a compressed body under the cap encoded and over it decoded is still read whole:
+    // Playwright reads no body in parts, and the decoded body already sits in the driver. The
+    // check after the read stays for it.
     private static async Task<string> BodyAsync(NetEntry entry)
     {
         IResponse? response = entry.Response;
@@ -327,6 +336,11 @@ public sealed class NetCommand : BrowserCommand
         {
             string? length = await response.HeaderValueAsync("content-length").ConfigureAwait(false);
             if (length is not null && IsOverCap(length))
+            {
+                return string.Empty;
+            }
+
+            if (!IsLength(length) && await IsReceivedOverCapAsync(response).ConfigureAwait(false))
             {
                 return string.Empty;
             }
@@ -345,13 +359,27 @@ public sealed class NetCommand : BrowserCommand
     // does not fit a number is over it; any other text is no length.
     private static bool IsOverCap(string length)
     {
-        if (length.Length is 0 || !length.All(character => char.IsAsciiDigit(character)))
+        if (!IsLength(length))
         {
             return false;
         }
 
         return !long.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out long given)
             || given > MaxBodyBytes;
+    }
+
+    // Tells whether the site gives a length: digits only, at least one.
+    private static bool IsLength(string? length) =>
+        length is { Length: > 0 } && length.All(character => char.IsAsciiDigit(character));
+
+    // Tells whether the size of the body the browser received, framing included, is over the
+    // memory guard; a size the browser does not know (below 0) is not. It waits for the answer
+    // to finish, as the read of the body does, and a failure of it is a failure of the read:
+    // the body is not there.
+    private static async Task<bool> IsReceivedOverCapAsync(IResponse response)
+    {
+        RequestSizesResult sizes = await response.Request.SizesAsync().ConfigureAwait(false);
+        return sizes.ResponseBodySize > MaxReceivedBytes;
     }
 
     // The value of the path in the body: a string is quoted as page content, a number, a

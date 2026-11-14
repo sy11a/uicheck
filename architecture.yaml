@@ -162,9 +162,7 @@ rules:
     principle: "one-process-host-io"
   # A parked test replays its steps with the page work of the core and of the layers
   # compiled into the executable, never through the executable itself (decision 0002 B11).
-  - from: "Uicheck-Testing"
-    to: ["Uicheck-Core", "Uicheck-Acuui"]
-    principle: "parked-tests-share-the-page-work"
+  # One form (#45): the namespaces it uses, by name, not the whole layers.
   - from: "Uicheck-Testing"
     to:
       - "N:Uicheck.Core"
@@ -172,6 +170,8 @@ rules:
       - "N:Uicheck.Core.Host"
       - "N:Uicheck.Core.Output"
       - "N:Uicheck.Core.Sites"
+      - "N:Uicheck.Core.Run"
+      - "N:Uicheck.Acuui"
     principle: "parked-tests-share-the-page-work"
   # The baseline helpers compare pictures as diff-shot does and write the received files
   # as park writes its files (decision 0002 B11).

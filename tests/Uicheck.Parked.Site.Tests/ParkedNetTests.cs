@@ -271,6 +271,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     [InlineData("chunked", 8388609)]
     [InlineData("length", 8388607)]
     [InlineData("chunked", 8388607)]
+    [InlineData("chunked", 17000000)]
     public async Task TheBigBodiesOfTheFixture_HaveTheirSizeAndTheirFramingAsync(string kind, int bytes)
     {
         using HttpClient client = new();
@@ -380,6 +381,100 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
 
     [GeneratedRegex(@"fetch\('http://127\.0\.0\.1:(?<port>[0-9]{1,5})/__huge/length'\)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex RawUrl { get; }
+
+    // ---- the memory guard of a body without a length (#45) ----
+
+    // The bytes of the JSON body of /__huge/tiny of the raw route: under the cap. Each byte is a chunk of its own on
+    // the wire, six bytes with its framing, and the last chunk is five.
+    private const int TinyBodyBytes = 3_000_000;
+
+    private const long TinyWireBytes = (TinyBodyBytes * 6L) + 5;
+
+    // Twice the cap of a body: the memory guard.
+    private const long GuardBytes = 2L * 8 * 1024 * 1024;
+
+    // The port of the raw route, from the page that fetches from it.
+    private async Task<int> RawPortAsync()
+    {
+        using HttpClient http = new();
+        string page = await http.GetStringAsync(_world.Lab.Url("/__hugepage"), TestContext.Current.CancellationToken);
+        Match raw = RawUrl.Match(page);
+        Assert.True(raw.Success, "the page names no raw url");
+        return int.Parse(raw.Groups["port"].Value, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    // A chunked body over twice the cap, without a length: the size the browser received is over the guard, the body
+    // is not read, and the value token is not-json in the host and in the helper, as for any body over the cap.
+    [Fact]
+    public async Task ExpectNet_AChunkedBodyOverTwiceTheCap_IsNotJsonInTheHostAndInTheHelperAsync()
+    {
+        string host = await HostBigTokenAsync("net-cap-twice-chunked", "twice-chunked");
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenStepAsync("/__bigpage");
+        await run.Test.ActStepAsync("css:#twice-chunked");
+
+        await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "not-json"));
+        string read = await ParkedAssert.FailureAsync(
+            async () => await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\"")));
+
+        Assert.Equal("not-json", host);
+        Assert.Contains("net match 1: status", read, StringComparison.Ordinal);
+        AssertNoRequestDetail(read);
+    }
+
+    // The raw route serves a JSON body of 3 MB, under the cap, in chunks of one byte: 18 MB on the wire, over the
+    // guard. That the body goes unread is seen here alone: read, it would be p"Huge", as it was before #45. What the
+    // code does: the guard measures the framing too, so a body under the cap in chunks of five bytes or less is not
+    // read (against "a body under the cap is always read" in NetCommand).
+    [Fact]
+    public async Task ExpectNet_ABodyUnderTheCapWhoseChunkFramingIsOverTheGuard_IsNotReadInTheHostAndInTheHelperAsync()
+    {
+        string host = await HostBigTokenAsync("net-cap-tiny-chunked", "tiny-chunked", "/__hugepage", "*__huge/*");
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenStepAsync("/__hugepage");
+        await run.Test.ActStepAsync("css:#tiny-chunked");
+
+        await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "not-json"));
+        string read = await ParkedAssert.FailureAsync(
+            async () => await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\"")));
+
+        Assert.Equal("not-json", host);
+        Assert.Contains("net match 1: status", read, StringComparison.Ordinal);
+        AssertNoRequestDetail(read);
+    }
+
+    // The tiny chunks of the raw route as the test above says: a JSON body under the cap, decoded, over the guard on
+    // the wire.
+    [Fact]
+    public async Task TheTinyChunksOfTheRawRoute_AreABodyUnderTheCapAndOverTheGuardOnTheWireAsync()
+    {
+        int port = await RawPortAsync();
+        using HttpClient http = new();
+        using HttpResponseMessage response = await http.GetAsync(
+            new Uri("http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/__huge/tiny"),
+            HttpCompletionOption.ResponseHeadersRead,
+            TestContext.Current.CancellationToken);
+        bool chunked = response.Headers.TransferEncodingChunked is true;
+        long? length = response.Content.Headers.ContentLength;
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        using System.Net.Sockets.TcpClient client = new();
+        await client.ConnectAsync("127.0.0.1", port, TestContext.Current.CancellationToken);
+        System.Net.Sockets.NetworkStream stream = client.GetStream();
+        await stream.WriteAsync("GET /__huge/tiny HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"u8.ToArray(), TestContext.Current.CancellationToken);
+        await using MemoryStream wire = new();
+        await stream.CopyToAsync(wire, TestContext.Current.CancellationToken);
+        byte[] answer = wire.ToArray();
+        int headEnd = answer.AsSpan().IndexOf("\r\n\r\n"u8) + 4;
+
+        Assert.True(chunked);
+        Assert.Null(length);
+        Assert.Equal(TinyBodyBytes, body.Length);
+        Assert.StartsWith("{\"status\":\"Huge\",\"pad\":\"x", body, StringComparison.Ordinal);
+        Assert.EndsWith("x\"}", body, StringComparison.Ordinal);
+        Assert.Equal(TinyWireBytes, answer.LongLength - headEnd);
+        Assert.True(TinyBodyBytes < GuardBytes / 2 && TinyWireBytes > GuardBytes);
+    }
 
     // What the host prints for the value of the status of the big body the button fetches.
     private async Task<string> HostBigTokenAsync(string session, string button, string page = "/__bigpage", string glob = "*__big/*")

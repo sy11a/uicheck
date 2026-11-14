@@ -34,6 +34,13 @@ internal sealed class RawLengthRoute : IDisposable
         "\r\n" +
         "{\"status\":\"Huge\"}";
 
+    // The bytes of the JSON body of /__huge/tiny, under the cap of a body (8 MiB).
+    private const int TinyBodyBytes = 3_000_000;
+
+    // /__huge/tiny (#45): a JSON body of 3 000 000 bytes whose status is "Huge", chunked in chunks of one byte, so the
+    // framing ("1\r\n" + byte + "\r\n") makes it 18 000 005 bytes on the wire, over twice the cap of a body. Built once.
+    private static readonly Lazy<byte[]> _tinyChunkedAnswer = new(() => TinyChunkedAnswer());
+
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
 
@@ -71,7 +78,9 @@ internal sealed class RawLengthRoute : IDisposable
             "<button id=\"huge-length\" onclick=\"fetch('" + Address + "__huge/length').then(function(r){return r.arrayBuffer();})\">" +
             "Huge length</button>" +
             "<button id=\"small-length\" onclick=\"fetch('" + Address + "__huge/small').then(function(r){return r.arrayBuffer();})\">" +
-            "Small length</button></body></html>";
+            "Small length</button>" +
+            "<button id=\"tiny-chunked\" onclick=\"fetch('" + Address + "__huge/tiny').then(function(r){return r.arrayBuffer();})\">" +
+            "Tiny chunked</button></body></html>";
         context.Response.StatusCode = 200;
         context.Response.ContentType = "text/html; charset=utf-8";
         context.Response.Headers.CacheControl = "no-store";
@@ -108,8 +117,11 @@ internal sealed class RawLengthRoute : IDisposable
                     _ = head.Append(Encoding.ASCII.GetString(buffer, 0, read));
                 }
 
-                bool small = head.ToString().StartsWith("GET /__huge/small ", StringComparison.Ordinal);
-                await stream.WriteAsync(Encoding.ASCII.GetBytes(small ? SmallLengthAnswer : HugeLengthAnswer), ct).ConfigureAwait(false);
+                string request = head.ToString();
+                byte[] answer = request.StartsWith("GET /__huge/tiny ", StringComparison.Ordinal)
+                    ? _tinyChunkedAnswer.Value
+                    : Encoding.ASCII.GetBytes(request.StartsWith("GET /__huge/small ", StringComparison.Ordinal) ? SmallLengthAnswer : HugeLengthAnswer);
+                await stream.WriteAsync(answer, ct).ConfigureAwait(false);
                 await stream.FlushAsync(ct).ConfigureAwait(false);
                 client.Client.Shutdown(SocketShutdown.Send);
             }
@@ -118,6 +130,42 @@ internal sealed class RawLengthRoute : IDisposable
                 // The browser went away: nothing to answer.
             }
         }
+    }
+
+    // The whole answer of /__huge/tiny: the head, the body in chunks of one byte, the last chunk.
+    private static byte[] TinyChunkedAnswer()
+    {
+        byte[] head = Encoding.ASCII.GetBytes(
+            "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: application/json\r\n" +
+            "Transfer-Encoding: chunked\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Cache-Control: no-store\r\n" +
+            "Connection: close\r\n" +
+            "\r\n");
+        byte[] start = Encoding.ASCII.GetBytes("{\"status\":\"Huge\",\"pad\":\"");
+        byte[] end = Encoding.ASCII.GetBytes("\"}");
+        byte[] last = Encoding.ASCII.GetBytes("0\r\n\r\n");
+        byte[] answer = new byte[head.Length + (TinyBodyBytes * 6) + last.Length];
+        head.CopyTo(answer, 0);
+        byte[] body = new byte[TinyBodyBytes];
+        body.AsSpan().Fill((byte)'x');
+        start.CopyTo(body, 0);
+        end.CopyTo(body, TinyBodyBytes - end.Length);
+        int at = head.Length;
+        foreach (byte value in body)
+        {
+            answer[at] = (byte)'1';
+            answer[at + 1] = (byte)'\r';
+            answer[at + 2] = (byte)'\n';
+            answer[at + 3] = value;
+            answer[at + 4] = (byte)'\r';
+            answer[at + 5] = (byte)'\n';
+            at += 6;
+        }
+
+        last.CopyTo(answer, at);
+        return answer;
     }
 
     // Accepts the connections of the raw route until the route stops.

@@ -680,8 +680,10 @@ public abstract class ParkedTest : PageTest
 
     // Runs one step: a failure of the browser, of the layer or of any other code fails the
     // test with the line the host gives for it, never with the text of the exception. The
-    // stop of the test and the results of NUnit itself pass as they are.
-    private static async Task<T> StepAsync<T>(string command, Func<Task<T>> step)
+    // stop of the test and the results of NUnit itself pass as they are. Internal, not private,
+    // for Uicheck.Testing.Tests alone: a test gives it a step that throws a plain exception,
+    // which no step of a fixed layer can be made to throw.
+    internal static async Task<T> StepAsync<T>(string command, Func<Task<T>> step)
     {
         string line;
         try

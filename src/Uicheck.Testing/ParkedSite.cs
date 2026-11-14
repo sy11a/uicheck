@@ -151,14 +151,24 @@ internal sealed class ParkedSite
         }
     }
 
-    // Tells whether the domain of a cookie matches the host of the base URL: the host itself,
-    // or a dot-suffix of it. An IP host and localhost match exactly; a leading dot of the
-    // domain is ignored.
+    // Tells whether the domain of a cookie matches the host of the base URL. One trailing dot
+    // is dropped from both before comparing, so a com. cannot pass as a suffix of example.com.
+    // A domain without a leading dot is a host-only cookie: it matches the host exactly only.
+    // A domain with a leading dot is a domain cookie: it matches the host itself or a
+    // dot-suffix of it. An IP host and localhost match exactly. A domain of one label (.com)
+    // matches the host exactly, never as a suffix: a bare top-level domain would pass a state
+    // as this site's for every host under it. A public suffix of more labels (co.uk,
+    // github.io) is not detected, as there is no list of the public suffixes here: Chromium
+    // refuses to store a cookie for a public suffix, so a state uicheck login wrote cannot
+    // hold one.
     private bool MatchesHost(string domain)
     {
         Uri baseUrl = Profile.BaseUrl;
         string host = baseUrl.IdnHost.Trim('[', ']');
-        string cookieDomain = domain.StartsWith('.') ? domain[1..] : domain;
+        host = host.EndsWith('.') ? host[..^1] : host;
+        string cookieDomain = domain.EndsWith('.') ? domain[..^1] : domain;
+        bool hostOnly = !cookieDomain.StartsWith('.');
+        cookieDomain = hostOnly ? cookieDomain : cookieDomain[1..];
         cookieDomain = cookieDomain.Trim('[', ']');
         if (cookieDomain.Length is 0)
         {
@@ -170,8 +180,10 @@ internal sealed class ParkedSite
             return true;
         }
 
-        bool exact = baseUrl.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
-            || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase);
+        bool exact = hostOnly
+            || baseUrl.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
+            || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || !cookieDomain.Contains('.', StringComparison.Ordinal);
         return !exact && host.EndsWith("." + cookieDomain, StringComparison.OrdinalIgnoreCase);
     }
 
