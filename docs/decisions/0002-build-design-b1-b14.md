@@ -32,7 +32,8 @@
   gate runs `dotnet nuget verify` over every locked package except `Sy11a.*` and accepts only the Microsoft,
   nuget.org-repository or Verify-author signers. It fails closed on anything else.
   Follow-up (with the xUnit v3 ruling): the test stack's author signers, xUnit.net and Coverlet (.NET Foundation),
-  are trusted **only for their own ids** (`xunit*`, `coverlet.*`). A package that carries only the nuget.org
+  are trusted **only for their own ids** (`xunit.*`, `coverlet.*`; since #69 a pattern is an exact id or
+  `<prefix>.*`, never Microsoft's ids). A package that carries only the nuget.org
   repository signature, with no author signature, passes on that signature, as the amendment says.
 - **B10/B12, test framework.** This repo's own tests use xUnit v3, as the sy11a policy and sy11a-test expect.
   NUnit appears only in `Uicheck.Testing` and the parked tests (M2).
@@ -43,10 +44,10 @@
   documented order after a rebuild is restart the application, hard refresh, then Reset Caches. The app-pool
   recycle after a schema change is confirmed.
 
-## As built in M2 (session, 2026-11-13; departures the operator has not ruled on yet)
+## As built in M2 (session, 2026-11-13; accepted by the operator, 2026-11-14)
 
-These are not amendments: they record where the M2 code differs from B6-B11 and why, so the operator can accept,
-change or reverse each one. The evidence is in the PRs named.
+Where the M2 code differs from B6-B11 and why; the operator accepted every item (see the rulings below). The
+evidence is in the PRs named.
 
 - **B8/B10, no Verify.** Verify 33.x asks for a paid licence or a declared exemption (two comments on #11). M2
   uses no Verify package: a marked `shot` is compared by an in-box PNG decoder and pixel diff (#44), a marked `tree`
@@ -64,11 +65,12 @@ change or reverse each one. The evidence is in the PRs named.
 - **B11, the template.** The shipped `nuget.config` takes `Uicheck.Testing` from the local folder and every other
   package from nuget.org (a folder-only feed cannot supply NUnit or Playwright). The package declares no licence:
   the repository has none (#51).
-- **B14, restarts.** Open in #47 (not merged at this writing): a dead page restarting only its own session.
+- **B14, restarts.** A dead page restarts only its own session (#53, #58; #47 closed by #70).
 
-## As built in M3 (session, 2026-11-14; departures the operator has not ruled on yet)
+## As built in M3 (session, 2026-11-14; accepted by the operator, 2026-11-14)
 
-Not amendments: where the M3 code differs from B13 and the M3 plan, and why. Evidence in the PRs named.
+Where the M3 code differs from B13 and the M3 plan, and why; the operator accepted every item. Evidence in the
+PRs named.
 
 - **B13, one answer line.** `run` answers one line with `; `-joined items (B2), not one line per test; more than 10
   items spill (#49).
@@ -88,6 +90,22 @@ Not amendments: where the M3 code differs from B13 and the M3 plan, and why. Evi
   under a running request; the client never resends a request (#61).
 - **Platforms.** `run` needs Linux or Windows; the Windows parts (the job object that kills the child tree, the
   console signals) are compiled but untested here (#62).
+
+## Rulings (operator, 2026-11-14)
+
+- **M2 and M3 as built: accepted**, every item of the two sections above.
+- **B8/B10, Verify: amended.** Baselines use the in-box comparison (a PNG decoder and pixel diff for `shot`, the
+  aria snapshot text by equality for `tree`); no Verify package, no Verify author in the trusted signers.
+- **B10, NUnit 4.6.1** and **B8, one helper per step**: accepted.
+- **B8, baselines through the source path** (`[CallerFilePath]`): accepted; a parked test runs on the machine that
+  built it, and no `UICHECK_PARK_DIR`-style override is added. (The operator's answer followed the recommendation,
+  which hinged on whether parked tests run elsewhere; they are built and run on the machine that uses them.)
+- **B4, `UICHECK_STATE_DIR` is a root** (#66): accepted. A site's state is `<UICHECK_STATE_DIR>/<site>`; a login state
+  left in the old layout stops the command with one line naming the move.
+- **Release:** tag `v0.1.0` and the GitHub release only after the operator's Windows run passes (checklist:
+  [windows-run](../cases/0001-uicheck/windows-run.md)).
+- **#31, plan/spec mismatches:** the session lists them; the operator rules on each before the documents change.
+- **#45, splitting `Uicheck.Parked.Tests`:** deferred until it nears ~200 s of the 300 s medium tier.
 
 ## Open
 

@@ -1,8 +1,8 @@
-# Next session: handoff (2026-11-14 ~12:30, backlog done except operator rulings; no open branch)
+# Next session: handoff (2026-11-14 ~13:30, operator rulings recorded; #11/#12 closed; no open branch)
 
 ## Position
-- master is at `aa1ab54`. M2 (#11) and M3 (#12) are complete in code; both issues stay open only for the operator's
-  rulings in decision 0002 ("As built in M2", "As built in M3"). Backlog closed: #25 (#61), #33 (#59), #34 (#54),
+- M2 (#11) and M3 (#12) are complete and closed: the operator accepted every "As built" item on 2026-11-14
+  (decision 0002, "Rulings"). Backlog closed: #25 (#61), #33 (#59), #34 (#54),
   #39 (#64), #15 (#69: signer patterns are an exact id or `prefix.*`, never Microsoft's ids), #47 (#53, #58,
   #65, #70: the cache clear test seams, the stopped detach observed), #32 (#66: `UICHECK_STATE_DIR` is a ROOT `<root>/<site>`, links resolved on disk, a user-only DACL and
   owner check on Windows, fsync after the rename); partly: #45 (#50, #66, #67: one-label and host-only cookie domains, a pre-read size guard, a step-failure
@@ -35,19 +35,19 @@
   a successor, and close the old session when the successor runs.
 
 ## Next step
-1. Nothing actionable is left on the backlog. Open: #11 and #12 (only the operator's rulings in decision 0002), #45
-   (one item: split `Uicheck.Parked.Tests` when it nears ~200 s of the 300 s medium tier; 134 s on 2026-11-14).
-   Take whatever the operator files next (`gh issue list --label backlog`).
-2. A Windows run is the operator's: `run` (the job object, console signals), `install-browsers` (stderr swap), the
-   named pipe, and #66's Windows code (the user-only DACL, the owner check, junctions, lower-cased site directories).
+1. The operator's Windows run: [windows-run](../cases/0001-uicheck/windows-run.md) (68 items). After it passes, tag
+   `v0.1.0` and make the GitHub release (`scripts/release.sh`, run by the session).
+2. Take whatever the operator files (`gh issue list --label backlog`). #45 keeps one item: split
+   `Uicheck.Parked.Tests` when it nears ~200 s of the 300 s medium tier (134 s on 2026-11-14).
 
 ## Open questions (operator; none blocks the next step)
-- M3 departures in decision 0002 "As built in M3" (one answer line, the private copy, only the template's packages,
-  traces in the run directory, the stale check, the site target by origin): accept, change or reverse?
-- Verify 33.x needs a paid licence or a declared exemption (two comments on #11): the session removed Verify and
-  uses an in-box image comparison; this departs from B8/B10. Pay/declare, an older Verify, or amend the decision?
-- NUnit 4.6.1 instead of 5.0.0; the parked test calls one helper per step instead of inline `Assert.That`: accept?
-- A parked test finds its baselines through the compile-time source path (`[CallerFilePath]`), so it runs on the
-  machine it was built on: accept, or a `UICHECK_PARK_DIR`-style override?
-- #66 changed the meaning of `UICHECK_STATE_DIR` (now a root; an old-layout file stops with one line): accept?
-- Tag `v0.1.0` and the GitHub release; the plan/spec mismatches from #31; the Windows run; the census may revise B6.
+- #31 (the S7 PR) names six plan/spec mismatches, all still open; in each the code is the better choice, so the
+  recommendation is to change the documents: (1) the label fallback is `GetByLabel` exact, not role+name (spec:63,
+  B5); (2) `IHostLayer : ISiteLayer` in `Uicheck.Core.Host` carries the layer commands (B3, spec:18); (3) `act`
+  answers the address as typed (`clicked save`; spec:72); (4) `open <ScreenID>` answers the target as typed (spec:69);
+  (5) a profile's `build.page` overrides the layer's build marker (spec:82 or B7); (6) Acuui may also use Playwright,
+  `Uicheck.Core.Host/Sites/Output`, JSON and IO (spec:18).
+- Windows, found while writing the checklist: parkDir is not checked for owner or write access on Windows (Linux
+  refuses another user's or a world-writable parkDir), and `run` runs what is in it: file an issue to close it?
+  An elevated prompt is accepted (Linux refuses root), and a state folder made elevated is then refused from a
+  normal prompt: refuse elevation as on Linux?
