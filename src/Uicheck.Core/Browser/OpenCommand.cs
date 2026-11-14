@@ -15,6 +15,9 @@ public sealed class OpenCommand : BrowserCommand
     // The time the page may take to come.
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
 
+    // The time the page may take to load again after an aborted open: a third of the open's.
+    private static readonly TimeSpan _stayTimeout = _timeout / 3;
+
     /// <summary>
     /// Starts the open command.
     /// </summary>
@@ -138,8 +141,7 @@ public sealed class OpenCommand : BrowserCommand
         }
         catch (PlaywrightException exception) when (IsNavigationFailure(exception))
         {
-            // The site is not there: the origin of it is the answer.
-            return SiteAddress.Unavailable(url);
+            return await FailedAsync(page, url, exception, cancellationToken).ConfigureAwait(false);
         }
 
         string line = "opened " + shown;
@@ -169,6 +171,69 @@ public sealed class OpenCommand : BrowserCommand
         }
 
         return new Answer(line, ExitCode.Ok);
+    }
+
+    // The answer of an open whose navigation failed: the site is not there, so the origin of
+    // it is the answer, unless the page closed while it went again after an aborted open.
+    private static async Task<Answer> FailedAsync(
+        IPage page,
+        Uri url,
+        PlaywrightException failure,
+        CancellationToken cancellationToken)
+    {
+        if (!await StayAsync(page, failure, cancellationToken).ConfigureAwait(false))
+        {
+            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        return SiteAddress.Unavailable(url);
+    }
+
+    // A navigation the browser aborted (a 204 answer, for one) leaves the page where it
+    // was, but Playwright still waits for the document of that navigation: no new document
+    // came and no failure of its request either. Every later wait for an element of the page
+    // waits for it until its timeout, so an element that is there is not found. The page
+    // goes again to its own URL with a GET (a reload would repeat the entry of the history,
+    // and a page that came from a form would send the form again): the new document ends
+    // the wait. A page of the web alone goes again (a blank page has nothing to find, and
+    // an error page would go to the URL that failed); a load that fails leaves the page to
+    // tell where it is (its error page committed first, as after any failed open). Returns
+    // false when the page closed while it went again.
+    private static async Task<bool> StayAsync(IPage page, PlaywrightException failure, CancellationToken cancellationToken)
+    {
+        if (!ErrorPageCommit.IsAborted(failure)
+            || page.IsClosed
+            || !Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? at)
+            || !IsHttp(at))
+        {
+            return true;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            _ = await ErrorPageCommit.SettledAsync(
+                page,
+                async () => await page.GotoAsync(
+                    at.AbsoluteUri,
+                    new PageGotoOptions
+                    {
+                        Timeout = (float)_stayTimeout.TotalMilliseconds,
+                        WaitUntil = WaitUntilState.Load,
+                    })
+                    .ConfigureAwait(false),
+                cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            // The page did not come back: the failed open says so, and the page tells
+            // where it is; a page that closed meanwhile tells nothing.
+            return !page.IsClosed;
+        }
+
+        return true;
     }
 
     /// <summary>

@@ -55,10 +55,21 @@ internal static class ErrorPageCommit
 
     // Tells whether the failure is a navigation that the browser answers with its error
     // page: a site that is not there, never an aborted navigation.
-    private static bool HasErrorPage(PlaywrightException exception)
+    private static bool HasErrorPage(PlaywrightException exception) =>
+        BrowserCommand.IsNavigationFailure(exception) && !IsAborted(exception);
+
+    /// <summary>
+    /// Tells whether the failure of a navigation call is a navigation the browser aborted
+    /// (<c>net::ERR_ABORTED</c>: a 204 answer, for one): the page stays where it was, and
+    /// no error page comes. A download is not one of them: Playwright fails its navigation
+    /// with "Download is starting", which is no <c>net::ERR_</c> failure.
+    /// </summary>
+    /// <param name="exception">The failure of the navigation call.</param>
+    /// <returns>True when the browser aborted the navigation.</returns>
+    internal static bool IsAborted(PlaywrightException exception)
     {
-        return BrowserCommand.IsNavigationFailure(exception)
-            && !exception.Message.Contains("net::ERR_ABORTED", StringComparison.OrdinalIgnoreCase);
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception.Message.Contains("net::ERR_ABORTED", StringComparison.OrdinalIgnoreCase);
     }
 
     // The watch of one navigation: it notes the commit of the main frame on the error page
