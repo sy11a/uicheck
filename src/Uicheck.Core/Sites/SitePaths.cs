@@ -14,7 +14,8 @@ public static class SitePaths
     public const string ConfigDirectoryVariable = "UICHECK_CONFIG_DIR";
 
     /// <summary>
-    /// The environment variable that holds the state directory of the tool.
+    /// The environment variable that holds the root of the state of the sites: the state
+    /// directory of a site is the directory of its name below it.
     /// </summary>
     public const string StateDirectoryVariable = "UICHECK_STATE_DIR";
 
@@ -101,9 +102,8 @@ public static class SitePaths
     }
 
     /// <summary>
-    /// The state directory of a site: the environment variable when it is set, the state
-    /// root of the user otherwise. The environment variable is the state directory of the
-    /// site itself.
+    /// The state directory of a site: the directory of the site below the root of the
+    /// state of the sites, so that two sites never share a login, a lock or a socket.
     /// </summary>
     /// <param name="environment">The environment of the user.</param>
     /// <param name="site">The name of the site.</param>
@@ -113,25 +113,26 @@ public static class SitePaths
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(site);
 
-        string? configured = environment.Variable(StateDirectoryVariable);
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            return configured;
-        }
-
         string? root = StateRoot(environment);
         return root is null ? null : Path.Combine(root, SafeName(site));
     }
 
     /// <summary>
-    /// The root of the state of the sites: the local application data of the user on
-    /// Windows, the state directory of the XDG on the other systems.
+    /// The root of the state of the sites: the environment variable when it is set, the
+    /// local application data of the user on Windows, the state directory of the XDG on
+    /// the other systems otherwise.
     /// </summary>
     /// <param name="environment">The environment of the user.</param>
     /// <returns>The root; null when the user has no home directory.</returns>
     public static string? StateRoot(IUserEnvironment environment)
     {
         ArgumentNullException.ThrowIfNull(environment);
+
+        string? configured = environment.Variable(StateDirectoryVariable);
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return configured;
+        }
 
         if (OperatingSystem.IsWindows())
         {
@@ -174,7 +175,11 @@ public static class SitePaths
     }
 
     /// <summary>
-    /// The name of a session or a site as a directory name: it stays in its directory.
+    /// The name of a session or a site as a directory name: it stays in its directory. On
+    /// Windows the name is in lower case: the file system of Windows does not tell "Prod"
+    /// from "prod", so two names that differ in case alone are one directory there, and the
+    /// name says so. The other systems keep the case: the logins they saved stay where they
+    /// are.
     /// </summary>
     /// <param name="name">The name to clean.</param>
     /// <returns>The name without a path in it.</returns>
@@ -190,6 +195,7 @@ public static class SitePaths
             return DefaultName;
         }
 
-        return name.Replace('/', '-').Replace('\\', '-');
+        string safe = name.Replace('/', '-').Replace('\\', '-');
+        return OperatingSystem.IsWindows() ? safe.ToLowerInvariant() : safe;
     }
 }

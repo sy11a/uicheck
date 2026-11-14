@@ -143,7 +143,7 @@ public sealed class ProgramTests
         Assert.Equal(2, pingCode);
         Assert.Equal(expected, pingError.Trim());
         Assert.DoesNotContain('\u001b', moreError + pingError);
-        Assert.False(Directory.Exists(sandbox.StatePath));
+        Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
     // m11: a session name breaks the rule of a site name -> the fixed line "bad session name", exit 2, on the
@@ -171,7 +171,7 @@ public sealed class ProgramTests
         Assert.Equal((2, "bad session name"), (stopCode, stopOut.Trim()));
         Assert.Equal((2, "bad session name"), (openCode, openOut.Trim()));
         Assert.Equal(string.Empty, moreError + pingError + stopError + openError);
-        Assert.False(Directory.Exists(sandbox.StatePath));
+        Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public sealed class ProgramTests
 
         Assert.Equal((2, "bad session name"), (moreCode, moreOut.Trim()));
         Assert.Equal((2, "bad session name"), (pingCode, pingOut.Trim()));
-        Assert.False(Directory.Exists(sandbox.StatePath));
+        Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
     // The longest session name (64 characters) and one with every allowed kind of character are sessions.
@@ -224,7 +224,7 @@ public sealed class ProgramTests
 
         Assert.Equal(2, exitCode);
         Assert.Equal("sites.json: unknown property 'bogus' (line 1)", output.Trim());
-        Assert.False(Directory.Exists(sandbox.StatePath));
+        Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class ProgramTests
         Assert.Equal(2, pingCode);
         Assert.StartsWith("sites.json: ", moreOutput, StringComparison.Ordinal);
         Assert.StartsWith("sites.json: ", pingOutput, StringComparison.Ordinal);
-        Assert.False(Directory.Exists(sandbox.StatePath));
+        Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public sealed class ProgramTests
 
         Assert.Equal(2, exitCode);
         Assert.Equal("no sites.json: " + sandbox.SitesFile, output.Trim());
-        Assert.False(Directory.Exists(sandbox.StatePath));
+        Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public sealed class ProgramTests
 
         Assert.Equal(2, exitCode);
         Assert.Equal("unknown site: other", output.Trim());
-        Assert.False(Directory.Exists(sandbox.StatePath));
+        Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
     [Fact]
@@ -337,6 +337,7 @@ public sealed class ProgramTests
         using CliSandbox sandbox = new();
         string target = Path.Combine(sandbox.Root, "target");
         _ = Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        sandbox.MakeStateRoot();
         _ = Directory.CreateSymbolicLink(sandbox.StatePath, target);
 
         (int exitCode, string output, string _) = sandbox.Run("more", "1");
@@ -362,6 +363,66 @@ public sealed class ProgramTests
         Assert.Equal("state directory is not owner-only: " + sandbox.StatePath, output.Trim());
     }
 
+    // UICHECK_STATE_DIR is a root (#32): the state of the default site is the directory "default" below it.
+    [Fact]
+    public void Run_MoreReadsTheSpillOfTheDirectoryOfTheSiteBelowTheRoot()
+    {
+        using CliSandbox sandbox = new();
+        sandbox.Spill("default", Items(12));
+
+        (int exitCode, string output, string _) = sandbox.Run("more", "1");
+
+        Assert.Equal(0, exitCode);
+        Assert.StartsWith("1 lines 0-11 of 12: item1;", output, StringComparison.Ordinal);
+        Assert.Equal(Path.Combine(sandbox.StateRoot, "default"), sandbox.StatePath);
+        Assert.Equal([sandbox.StatePath], Directory.GetFileSystemEntries(sandbox.StateRoot));
+    }
+
+    // Two sites under one UICHECK_STATE_DIR: two directories, and each reads only its own spills (#32).
+    [Fact]
+    public void Run_TwoSitesUnderOneRoot_EachReadsItsOwnDirectory()
+    {
+        using CliSandbox sandbox = new();
+        sandbox.SpillFor("lab", "default", Items(12));
+        sandbox.SpillFor("alt", "default", Items(11));
+
+        (int labCode, string labOutput, string _) = sandbox.Run("--site", "lab", "more", "1");
+        (int altCode, string altOutput, string _) = sandbox.Run("--site", "alt", "more", "1");
+        (int otherCode, string otherOutput, string _) = sandbox.Run("--site", "other", "more", "1");
+
+        Assert.Equal((0, "1 lines 0-11 of 12: " + string.Join("; ", Items(12))), (labCode, labOutput.TrimEnd()));
+        Assert.Equal((0, "1 lines 0-10 of 11: " + string.Join("; ", Items(11))), (altCode, altOutput.TrimEnd()));
+        Assert.Equal((3, "no output 1"), (otherCode, otherOutput.TrimEnd()));
+        string[] entries = [.. Directory.GetFileSystemEntries(sandbox.StateRoot).Order(StringComparer.Ordinal)];
+        Assert.Equal([sandbox.StateOf("alt"), sandbox.StateOf("lab"), sandbox.StateOf("other")], entries);
+    }
+
+    // The old layout (a login state right in UICHECK_STATE_DIR): the command stops on one line that says where to move
+    // it, exit 3, and nothing is made or moved.
+    [Fact]
+    public void Run_MoreWithALoginStateRightInTheRoot_ReturnsTheOldLayoutLine()
+    {
+        using CliSandbox sandbox = new();
+        sandbox.MakeStateRoot();
+        string old = Path.Combine(sandbox.StateRoot, "storage-state.json");
+        File.WriteAllText(old, "{\"cookies\":[]}");
+
+        (int exitCode, string output, string error) = sandbox.Run("more", "1");
+        (int siteCode, string siteOutput, string _) = sandbox.Run("--site", "lab", "more", "1");
+
+        Assert.Equal(3, exitCode);
+        Assert.Equal(
+            "UICHECK_STATE_DIR is now a root: move " + old + " into " + sandbox.StatePath + Path.DirectorySeparatorChar,
+            output.Trim());
+        Assert.Equal(string.Empty, error);
+        Assert.Equal(3, siteCode);
+        Assert.Equal(
+            "UICHECK_STATE_DIR is now a root: move " + old + " into " + sandbox.StateOf("lab") + Path.DirectorySeparatorChar,
+            siteOutput.Trim());
+        Assert.Equal([old], Directory.GetFileSystemEntries(sandbox.StateRoot));
+        Assert.Equal("{\"cookies\":[]}", File.ReadAllText(old));
+    }
+
     [Fact]
     public void Run_MoreWithAStateDirectoryInsideAGitWorkTree_ReturnsUsage()
     {
@@ -372,7 +433,7 @@ public sealed class ProgramTests
 
         Assert.Equal(2, exitCode);
         Assert.Equal("state directory is inside a git work tree: " + sandbox.StatePath, output.Trim());
-        Assert.False(Directory.Exists(sandbox.StatePath));
+        Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
     [Fact]

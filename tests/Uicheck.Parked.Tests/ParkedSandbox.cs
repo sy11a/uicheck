@@ -22,7 +22,8 @@ internal sealed class ParkedSandbox : IDisposable
     {
         Root = Directory.CreateTempSubdirectory("uct-site-").FullName;
         Config = Path.Combine(Root, "cfg-" + DirectorySecret);
-        State = Path.Combine(Root, "state-" + DirectorySecret);
+        StateRoot = Path.Combine(Root, "state-" + DirectorySecret);
+        State = StateOf("lab");
         _ = Directory.CreateDirectory(Config);
     }
 
@@ -30,7 +31,14 @@ internal sealed class ParkedSandbox : IDisposable
 
     public string Config { get; }
 
+    // The root of the state of the sites (UICHECK_STATE_DIR, #32).
+    public string StateRoot { get; }
+
+    // The state directory of the site lab: the directory of its name below the root.
     public string State { get; }
+
+    // The state directory of a site below the root.
+    public string StateOf(string site) => Path.Combine(StateRoot, SitePaths.SafeName(site));
 
     public string SitesFile => Path.Combine(Config, "sites.json");
 
@@ -56,10 +64,10 @@ internal sealed class ParkedSandbox : IDisposable
         return "{ \"sites\": { \"lab\": { " + plain + " }, \"alt\": { " + plain + " }" + layered + " } }";
     }
 
-    // The variables of the process: the config directory and the state directory of the site itself.
+    // The variables of the process: the config directory and the root of the state of the sites.
     public ParkedEnv Env()
     {
-        return _env.Set("UICHECK_CONFIG_DIR", Config).Set("UICHECK_STATE_DIR", State).Set("UICHECK_SITE", value: null)
+        return _env.Set("UICHECK_CONFIG_DIR", Config).Set("UICHECK_STATE_DIR", StateRoot).Set("UICHECK_SITE", value: null)
             .Set("UICHECK_TRACE_DIR", value: null);
     }
 

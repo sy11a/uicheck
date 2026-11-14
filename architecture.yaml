@@ -121,6 +121,11 @@ rules:
   - from: "Uicheck-Core"
     to: ["N:System.Security.Cryptography.*"]
     principle: "the-host-names-its-pipe-after-its-state"
+  # On Windows the login state of a site gets a protected DACL that grants only the
+  # current user, with the in-box ACL types (#32).
+  - from: "Uicheck-Core"
+    to: ["N:System.Security.AccessControl", "N:System.Security.Principal", "N:System.Runtime.Versioning"]
+    principle: "the-login-state-is-the-users-only"
   # The frames of the wire are little-endian (decision 0002 B1).
   - from: "Uicheck-Core"
     to: ["N:System.Buffers.Binary"]

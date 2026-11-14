@@ -36,8 +36,8 @@ public sealed class ParkCommandTests
     // The journal of the session "s": three steps and a shot whose picture is in the out directory of the state.
     private static string WriteJournal(CliSandbox sandbox)
     {
-        sandbox.MakeStateDirectory();
-        string picture = Path.Combine(sandbox.StatePath, "out", "s", "shot-4.png");
+        sandbox.MakeStateDirectory("lab");
+        string picture = Path.Combine(sandbox.StateOf("lab"), "out", "s", "shot-4.png");
         _ = Directory.CreateDirectory(Path.GetDirectoryName(picture)!);
         File.WriteAllBytes(picture, [0x89, 0x50, 0x4E, 0x47]);
         string[] lines =
@@ -47,7 +47,7 @@ public sealed class ParkCommandTests
             JournalLine("act", ["save"], "save", "ok"),
             JournalLine("shot", ["Order.OrderNbr"], "Order.OrderNbr", picture + " 100x50 tokens=12"),
         ];
-        string path = Path.Combine(sandbox.StatePath, "journal", "s.jsonl");
+        string path = Path.Combine(sandbox.StateOf("lab"), "journal", "s.jsonl");
         _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, string.Join('\n', lines) + "\n");
         return path;
@@ -109,11 +109,11 @@ public sealed class ParkCommandTests
         string inside = WriteJournal(sandbox);
         string outside = Path.Combine(sandbox.Root, "forged.jsonl");
         File.Copy(inside, outside);
-        string nested = Path.Combine(sandbox.StatePath, "journal", "sub", "s.jsonl");
+        string nested = Path.Combine(sandbox.StateOf("lab"), "journal", "sub", "s.jsonl");
         _ = Directory.CreateDirectory(Path.GetDirectoryName(nested)!);
         File.Copy(inside, nested);
-        string dotted = Path.Combine(sandbox.StatePath, "journal", "..", "journal", "..", "s.jsonl");
-        File.Copy(inside, Path.Combine(sandbox.StatePath, "s.jsonl"));
+        string dotted = Path.Combine(sandbox.StateOf("lab"), "journal", "..", "journal", "..", "s.jsonl");
+        File.Copy(inside, Path.Combine(sandbox.StateOf("lab"), "s.jsonl"));
 
         foreach (string path in new[] { outside, nested, dotted })
         {
@@ -249,7 +249,7 @@ public sealed class ParkCommandTests
     {
         using CliSandbox sandbox = new();
         sandbox.WriteSites(Sites(ParkDirOf(sandbox)));
-        sandbox.MakeStateDirectory();
+        sandbox.MakeStateDirectory("lab");
 
         (int exitCode, string output, string _) = sandbox.Run("--site", "lab", "park", "nosuch", "--name", "A");
 

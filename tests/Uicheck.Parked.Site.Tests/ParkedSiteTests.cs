@@ -12,7 +12,10 @@ public sealed class ParkedSiteTests
 {
     private const string RefusedLine = "login state refused: run uicheck login ";
 
-    private const string OtherSiteLine = "state directory holds another site: set UICHECK_STATE_DIR per site";
+    private const string OtherSiteLine = "state directory holds another site";
+
+    private const string OldLayoutLine =
+        "UICHECK_STATE_DIR is now a root: move storage-state.json into UICHECK_STATE_DIR/<site>/";
 
     private static string Failure(LabParked test) =>
         Assert.Throws<NUnit.Framework.AssertionException>(() => test.ContextOptions()).Message;
@@ -241,11 +244,12 @@ public sealed class ParkedSiteTests
         AssertNoLeak(message, box);
     }
 
-    // ---- one overridden state directory, one site (fix #45 item 1) ----
+    // ---- one UICHECK_STATE_DIR, a directory per site below it (#32; was fix #45 item 1) ----
 
-    // Fails on 848a290: the login of lab went into the context of alt.
+    // The login of lab never goes into the context of alt (848a290): alt reads its own directory below the root, which
+    // has no login, so alt is the expired line and lab keeps loading its own.
     [Fact]
-    public async Task State_ASecondSiteFromOneOverriddenStateDirectory_FailsWithTheLineThatNamesNeitherAsync()
+    public async Task State_ASecondSiteUnderOneRootWithoutALogin_IsTheExpiredLineNotTheLoginOfTheFirstAsync()
     {
         using ParkedSandbox box = new();
         await box.WriteSitesAsync(ParkedSandbox.SitesJson());
@@ -256,19 +260,44 @@ public sealed class ParkedSiteTests
         string bySite = Failure(new LabParked("alt"));
         object again = new LabParked("lab").ContextOptions();
 
-        Assert.Equal(OtherSiteLine, bySite);
+        Assert.Equal(LoginProbe.Expired(box.Profile("alt")).Line, bySite);
         AssertNoLeak(bySite, box);
-        Assert.DoesNotContain("alt", bySite, StringComparison.Ordinal);
-        Assert.DoesNotContain("lab", bySite, StringComparison.Ordinal);
-        Assert.DoesNotContain(box.State, bySite, StringComparison.Ordinal);
-        // The first site keeps the directory.
         Assert.Equal(ParkedSandbox.StateJson, ParkedSandbox.Property(again, "StorageState"));
+        Assert.False(Directory.Exists(box.StateOf("alt")));
     }
 
-    // The second site named by UICHECK_SITE instead of by the test: the same line. (One failure per test: the NUnit
-    // context outside NUnit gathers a second one into a "multiple failures" message.)
+    // Two sites under one UICHECK_STATE_DIR: two directories, each with its own login, both load in either order.
     [Fact]
-    public async Task State_ASecondSiteByTheVariableFromOneOverriddenStateDirectory_FailsWithTheSameLineAsync()
+    public async Task State_TwoSitesUnderOneRoot_EachLoadsTheLoginOfItsOwnDirectoryAsync()
+    {
+        using ParkedSandbox box = new();
+        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await ParkedSandbox.WriteStateAsync(box.State);
+        string altJson = ParkedSandbox.StateJson.Replace("lab_session", "alt_session", StringComparison.Ordinal);
+        _ = Directory.CreateDirectory(box.StateOf("alt"));
+        string altFile = Path.Combine(box.StateOf("alt"), "storage-state.json");
+        await File.WriteAllTextAsync(altFile, altJson, TestContext.Current.CancellationToken);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(altFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        using ParkedEnv env = box.Env();
+
+        object alt = new LabParked("alt").ContextOptions();
+        object lab = new LabParked("lab").ContextOptions();
+        object altAgain = new LabParked("alt").ContextOptions();
+
+        Assert.Equal(altJson, ParkedSandbox.Property(alt, "StorageState"));
+        Assert.Equal(ParkedSandbox.StateJson, ParkedSandbox.Property(lab, "StorageState"));
+        Assert.Equal(altJson, ParkedSandbox.Property(altAgain, "StorageState"));
+        Assert.Equal(box.StateRoot, Path.GetDirectoryName(box.State));
+    }
+
+    // The second site named by UICHECK_SITE instead of by the test: its own directory too. (One failure per test: the
+    // NUnit context outside NUnit gathers a second one into a "multiple failures" message.)
+    [Fact]
+    public async Task State_ASecondSiteByTheVariableUnderOneRoot_ReadsItsOwnDirectoryAsync()
     {
         using ParkedSandbox box = new();
         await box.WriteSitesAsync(ParkedSandbox.SitesJson());
@@ -279,9 +308,52 @@ public sealed class ParkedSiteTests
 
         string message = Failure(new LabParked("lab"));
 
-        Assert.Equal(OtherSiteLine, message);
+        Assert.Equal(LoginProbe.Expired(box.Profile("alt")).Line, message);
         AssertNoLeak(message, box);
     }
+
+    // ---- the old layout: a login state right in UICHECK_STATE_DIR (#32) ----
+
+    // The variable still names the directory of one site: the test fails on the line that says to move the file, with
+    // neither the directory nor the file nor a cookie in it, and the file is left where it is.
+    [Fact]
+    public async Task State_ALoginStateRightInTheRoot_IsTheOldLayoutLineAsync()
+    {
+        using ParkedSandbox box = new();
+        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await ParkedSandbox.WriteStateAsync(box.StateRoot);
+        using ParkedEnv env = box.Env();
+        string[] before = ParkedSandbox.Listing(box.Root);
+
+        string message = Failure(new LabParked("lab"));
+
+        Assert.Equal(OldLayoutLine, message);
+        AssertNoLeak(WithoutTheMoveInstruction(message), box);
+        Assert.DoesNotContain(box.StateRoot, message, StringComparison.Ordinal);
+        Assert.Equal(before, ParkedSandbox.Listing(box.Root));
+    }
+
+    // The old layout is said before anything else of the site: a site the file does not have gets the same line, even
+    // with a login in the directory of a site beside the old one.
+    [Fact]
+    public async Task State_ALoginStateRightInTheRoot_IsTheOldLayoutLineBeforeTheSiteIsLookedUpAsync()
+    {
+        using ParkedSandbox box = new();
+        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await ParkedSandbox.WriteStateAsync(box.StateRoot);
+        await ParkedSandbox.WriteStateAsync(box.State);
+        using ParkedEnv env = box.Env();
+
+        string message = Failure(new LabParked("ghost"));
+
+        Assert.Equal(OldLayoutLine, message);
+        AssertNoLeak(WithoutTheMoveInstruction(message), box);
+    }
+
+    // The line of the old layout names the file to move by its bare name, on purpose: that one instruction is taken
+    // out before the look for a leak, so that any other mention of the file or a path is still seen.
+    private static string WithoutTheMoveInstruction(string message) =>
+        message.Replace("move storage-state.json into", "move into", StringComparison.Ordinal);
 
     [Fact]
     public async Task State_TheSameSiteTwiceFromOneOverriddenStateDirectory_LoadsBothTimesAsync()
@@ -382,7 +454,7 @@ public sealed class ParkedSiteTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using ParkedSandbox box = new();
         await box.WriteSitesAsync(ParkedSandbox.SitesJson());
-        await ParkedSandbox.WriteStateAsync(box.State, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+        await ParkedSandbox.WriteStateAsync(box.StateOf("alt"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
         using ParkedEnv env = box.Env().Set("UICHECK_SITE", "alt");
 
         string message = Failure(new LabParked("lab"));
@@ -486,35 +558,36 @@ public sealed class ParkedSiteTests
         AssertNoLeak(message, box);
     }
 
-    // The overridden directory reached by a path in another case: one directory where the file system ignores the
-    // case, two on Linux; the claim ignores the case, so the second site is refused either way.
+    // The root reached by a path in another case: a second site gets a directory of its own below it, so it is never
+    // refused for the first (on Linux the root in upper case has no state: expired; where the file system ignores the
+    // case alt has no login either).
     [Fact]
-    public async Task State_TheOverriddenDirectoryInAnotherCaseForASecondSite_IsRefusedAsync()
+    public async Task State_TheRootInAnotherCaseForASecondSite_IsNotTheOtherSiteLineAsync()
     {
         using ParkedSandbox box = new();
         await box.WriteSitesAsync(ParkedSandbox.SitesJson());
         await ParkedSandbox.WriteStateAsync(box.State);
-        string otherCase = Path.Combine(box.Root, Path.GetFileName(box.State).ToUpperInvariant());
+        string otherCase = Path.Combine(box.Root, Path.GetFileName(box.StateRoot).ToUpperInvariant());
         using ParkedEnv env = box.Env();
         _ = new LabParked("lab").ContextOptions();
         _ = env.Set("UICHECK_STATE_DIR", otherCase);
 
         string message = Failure(new LabParked("alt"));
 
-        Assert.Equal(OtherSiteLine, message);
+        Assert.Equal(LoginProbe.Expired(box.Profile("alt")).Line, message);
         AssertNoLeak(message, box);
         Assert.DoesNotContain(otherCase, message, StringComparison.Ordinal);
     }
 
-    // The same site from the directory in another case: still its own claim, so it is not refused for another site
-    // (it loads where the file system ignores case; on Linux the directory in upper case has no state: expired).
+    // The same site from the root in another case: still its own claim, so it is not refused for another site
+    // (it loads where the file system ignores case; on Linux the root in upper case has no state: expired).
     [Fact]
-    public async Task State_TheOverriddenDirectoryInAnotherCaseForTheSameSite_IsNotTheOtherSiteLineAsync()
+    public async Task State_TheRootInAnotherCaseForTheSameSite_IsNotTheOtherSiteLineAsync()
     {
         using ParkedSandbox box = new();
         await box.WriteSitesAsync(ParkedSandbox.SitesJson());
         await ParkedSandbox.WriteStateAsync(box.State);
-        string otherCase = Path.Combine(box.Root, Path.GetFileName(box.State).ToUpperInvariant());
+        string otherCase = Path.Combine(box.Root, Path.GetFileName(box.StateRoot).ToUpperInvariant());
         using ParkedEnv env = box.Env();
         _ = new LabParked("lab").ContextOptions();
         _ = env.Set("UICHECK_STATE_DIR", otherCase);
@@ -576,7 +649,7 @@ public sealed class ParkedSiteTests
     {
         using ParkedSandbox box = new();
         await box.WriteSitesAsync(HostSitesJson());
-        await WriteRawStateAsync(box.State, json);
+        await WriteRawStateAsync(box.StateOf(site), json);
         using ParkedEnv env = box.Env();
         try
         {
@@ -682,8 +755,8 @@ public sealed class ParkedSiteTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using ParkedSandbox box = new();
         await box.WriteSitesAsync(HostSitesJson());
-        await WriteRawStateAsync(box.State, CookieState(OtherDomain));
-        File.SetUnixFileMode(box.StateFile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+        await WriteRawStateAsync(box.StateOf("web"), CookieState(OtherDomain));
+        File.SetUnixFileMode(Path.Combine(box.StateOf("web"), "storage-state.json"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
         using ParkedEnv env = box.Env();
 
         string message = Failure(new LabParked("web"));

@@ -32,7 +32,7 @@ internal sealed class ParkedWorld : IAsyncDisposable
     {
         return new ParkedEnv()
             .Set("UICHECK_CONFIG_DIR", ConfigDirectory)
-            .Set("UICHECK_STATE_DIR", Lab.StatePath)
+            .Set("UICHECK_STATE_DIR", Lab.StateRoot)
             .Set("UICHECK_SITE", value: null)
             .Set("UICHECK_TRACE_DIR", value: null);
     }

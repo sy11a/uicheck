@@ -129,7 +129,7 @@ public sealed partial class DesktopShotProbeTests(LoggedInAcuuiLab fixture, ITes
         Dictionary<string, string?> environment = new(StringComparer.Ordinal)
         {
             ["UICHECK_CONFIG_DIR"] = config,
-            ["UICHECK_STATE_DIR"] = _lab.StatePath,
+            ["UICHECK_STATE_DIR"] = _lab.StateRoot,
             ["UICHECK_SITE"] = null,
             ["PLAYWRIGHT_BROWSERS_PATH"] = ParkedPackage.BrowsersPath(),
             ["MSBUILDDISABLENODEREUSE"] = "1",

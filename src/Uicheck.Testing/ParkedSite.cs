@@ -13,8 +13,14 @@ namespace Uicheck.Testing;
 // No line of it holds the path of the state directory or of the state of the login.
 internal sealed class ParkedSite
 {
-    // The line of a load of a second site from one overridden state directory.
-    private const string OtherSite = "state directory holds another site: set UICHECK_STATE_DIR per site";
+    // The line of a load of a second site from one state directory: names that differ in
+    // case only, on a file system that ignores the case.
+    private const string OtherSite = "state directory holds another site";
+
+    // The line of the old layout, where UICHECK_STATE_DIR named the state directory of one
+    // site: the state of the login lies right in what is now the root.
+    private const string OldLayout =
+        "UICHECK_STATE_DIR is now a root: move storage-state.json into UICHECK_STATE_DIR/<site>/";
 
     // The layers compiled into the library; the profile of the site picks one. A layer serves
     // the origin of the profile it starts with, so each site gets a layer of its own.
@@ -59,6 +65,12 @@ internal sealed class ParkedSite
             throw Failed(SitePaths.NoHomeDirectory);
         }
 
+        if (File.Exists(StateDirectoryCheck.OldStorageState(state)))
+        {
+            // The line holds neither the directory nor the file.
+            throw Failed(OldLayout);
+        }
+
         SiteProfile profile = Find(name) ?? throw Failed("no site: " + name);
         HostPaths paths = new(state, name);
         Claim(paths);
@@ -84,9 +96,9 @@ internal sealed class ParkedSite
         return new ParkedSite(profile, layer, paths);
     }
 
-    // Claims the state directory for the site, overridden or not: the variable names one
-    // directory whatever the site, and two names that differ in case only may name one
-    // directory, so the login of one site would go into the context of another. The first
+    // Claims the state directory for the site: every site has a directory of its own below
+    // the root, but two names that differ in case only may name one directory, so the login
+    // of one site would go into the context of another. The claim stays as a guard: the first
     // site loaded from a directory keeps it for the process.
     private static void Claim(HostPaths paths)
     {

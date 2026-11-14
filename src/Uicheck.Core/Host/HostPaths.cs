@@ -28,7 +28,7 @@ public sealed class HostPaths : IStatePaths
     private const string LogFileName = "host.log";
 
     // The name of the file with the state of the login of the site.
-    private const string StorageStateFileName = "storage-state.json";
+    internal const string StorageStateFileName = "storage-state.json";
 
     // The number of bytes of the hash of the state directory that the pipe name carries.
     private const int HashLength = 8;

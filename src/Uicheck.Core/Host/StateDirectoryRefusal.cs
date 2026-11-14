@@ -50,4 +50,16 @@ public enum StateDirectoryRefusal
     /// The directory could not be looked at: the host does not run on it.
     /// </summary>
     Unexpected,
+
+    /// <summary>
+    /// The parent of the directory holds the state of a login: UICHECK_STATE_DIR named the
+    /// state directory of one site before it became the root of the state of the sites.
+    /// </summary>
+    OldLayout,
+
+    /// <summary>
+    /// The system is neither Linux nor Windows: the owner of a path cannot be read, so the
+    /// directory cannot be proven to belong to the user.
+    /// </summary>
+    UnsupportedSystem,
 }

@@ -1,4 +1,5 @@
 using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
 
 namespace Uicheck.Cli.Tests;
 
@@ -15,7 +16,8 @@ internal sealed class CliSandbox : IDisposable
     public CliSandbox()
     {
         Root = Path.Combine(Path.GetTempPath(), "uicheck-cli-tests-" + Guid.NewGuid().ToString("N"));
-        StatePath = Path.Combine(Root, "state");
+        StateRoot = Path.Combine(Root, "state");
+        StatePath = StateOf("default");
         ConfigPath = Path.Combine(Root, "config");
         MakeOwnerOnly(Root);
     }
@@ -23,7 +25,10 @@ internal sealed class CliSandbox : IDisposable
     // The root of the sandbox: it belongs to the user alone.
     public string Root { get; }
 
-    // The state directory of the site (UICHECK_STATE_DIR): not created until a test asks for it.
+    // The root of the state of the sites (UICHECK_STATE_DIR): not created until a test asks for it.
+    public string StateRoot { get; }
+
+    // The state directory of the site "default" (a command without --site): not created until a test asks for it.
     public string StatePath { get; }
 
     // The config directory (UICHECK_CONFIG_DIR): not created until a test writes a sites.json.
@@ -45,14 +50,30 @@ internal sealed class CliSandbox : IDisposable
         File.WriteAllText(SitesFile, json);
     }
 
-    // Makes the state directory (owner-only).
-    public void MakeStateDirectory() => MakeOwnerOnly(StatePath);
+    // The state directory of a site: the directory of its name below the root.
+    public string StateOf(string site) => Path.Combine(StateRoot, SitePaths.SafeName(site));
+
+    // Makes the root of the state (owner-only).
+    public void MakeStateRoot() => MakeOwnerOnly(StateRoot);
+
+    // Makes the state directory of the site "default" (owner-only), and the root above it.
+    public void MakeStateDirectory() => MakeStateDirectory("default");
+
+    // Makes the state directory of a site (owner-only), and the root above it.
+    public void MakeStateDirectory(string site)
+    {
+        MakeStateRoot();
+        MakeOwnerOnly(StateOf(site));
+    }
 
     // Prepares spill 1 of a session through the writer, in an owner-only state directory.
-    public void Spill(string session, IReadOnlyList<string> items)
+    public void Spill(string session, IReadOnlyList<string> items) => SpillFor("default", session, items);
+
+    // Prepares spill 1 of a session of a site through the writer, in the owner-only state directory of the site.
+    public void SpillFor(string site, string session, IReadOnlyList<string> items)
     {
-        MakeStateDirectory();
-        _ = new AnswerWriter(Path.Combine(StatePath, "out", session)).List("tree", "nodes", items);
+        MakeStateDirectory(site);
+        _ = new AnswerWriter(Path.Combine(StateOf(site), "out", session)).List("tree", "nodes", items);
     }
 
     // Runs the entry point; the result is the exit code and what went to stdout and stderr.
@@ -71,7 +92,7 @@ internal sealed class CliSandbox : IDisposable
         {
             Console.SetOut(capturedOut);
             Console.SetError(capturedError);
-            Environment.SetEnvironmentVariable(StateVariable, StatePath);
+            Environment.SetEnvironmentVariable(StateVariable, StateRoot);
             Environment.SetEnvironmentVariable(ConfigVariable, ConfigPath);
             Environment.SetEnvironmentVariable(HeadlessVariable, AllowHeadless ? "1" : null);
             foreach ((string name, string? value) in Variables)

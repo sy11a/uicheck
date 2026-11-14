@@ -70,9 +70,10 @@ public sealed partial class HostProcessTests
         string target = state.Path + "-target";
         try
         {
+            state.CreateRootOwnerOnly();
             _ = Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             _ = Directory.CreateSymbolicLink(state.Path, target);
-            using ProcessState slashed = new(state.Path + "/");
+            using ProcessState slashed = new(state.Root + "/");
 
             (int code, string line) = await slashed.RunAsync("ping");
             await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, TestContext.Current.CancellationToken);
@@ -110,7 +111,7 @@ public sealed partial class HostProcessTests
             await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, TestContext.Current.CancellationToken);
 
             Assert.Equal(2, code);
-            Assert.Equal("state directory is inside a git work tree: " + state, line);
+            Assert.Equal("state directory is inside a git work tree: " + inside.Path, line);
             Assert.False(File.Exists(inside.SocketPath));
             Assert.False(File.Exists(inside.PidPath));
             Assert.False(Directory.Exists(state));
@@ -133,6 +134,7 @@ public sealed partial class HostProcessTests
         string target = state.Path + "-target";
         try
         {
+            state.CreateRootOwnerOnly();
             _ = Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             _ = Directory.CreateSymbolicLink(state.Path, target);
 
@@ -164,7 +166,8 @@ public sealed partial class HostProcessTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix owners");
         Assert.SkipWhen(Environment.UserName is "root", "root owns /tmp: the guard refuses root first");
-        using ProcessState state = new("/tmp");
+        // The root is "/", the site "tmp": the state directory of the site is /tmp, which root owns.
+        using ProcessState state = new("/", "tmp");
 
         (int code, string line) = await state.RunAsync("ping");
         await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, TestContext.Current.CancellationToken);
@@ -582,21 +585,34 @@ public sealed partial class HostProcessTests
         private readonly List<Process> _started = [];
         private readonly bool _borrowed;
 
+        // A short root of the state (UICHECK_STATE_DIR) and the state directory of the site "default" below it (#32).
         public ProcessState()
         {
             string name = "uct-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
-            Path = OperatingSystem.IsWindows()
+            Root = OperatingSystem.IsWindows()
                 ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), name)
                 : System.IO.Path.Combine("/tmp", name);
+            Site = "default";
+            Path = System.IO.Path.Combine(Root, Site);
         }
 
-        // A directory that exists already and is not the test's to clean: dispose leaves it alone.
-        public ProcessState(string existingPath)
+        // A root that exists already and is not the test's to clean: dispose leaves it alone. The client is given the
+        // root as it is written and the site (by --site when it is not the default one).
+        public ProcessState(string existingRoot, string site = "default")
         {
-            Path = existingPath;
+            Root = existingRoot;
+            Site = site;
+            Path = System.IO.Path.Combine(existingRoot, site);
             _borrowed = true;
         }
 
+        // The root of the state of the sites: what UICHECK_STATE_DIR names.
+        public string Root { get; }
+
+        // The site of the client.
+        public string Site { get; }
+
+        // The state directory of the site: the directory of its name below the root.
         public string Path { get; }
 
         public string SocketPath => System.IO.Path.Combine(Path, "host.sock");
@@ -605,10 +621,18 @@ public sealed partial class HostProcessTests
 
         public string LogPath => System.IO.Path.Combine(Path, "host.log");
 
-        // Makes the state directory ahead of the client, owner-only.
+        // Makes the root ahead of the client, owner-only.
         [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-        public void CreateOwnerOnly() =>
+        public void CreateRootOwnerOnly() =>
+            _ = Directory.CreateDirectory(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        // Makes the state directory ahead of the client, owner-only, and the root above it.
+        [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+        public void CreateOwnerOnly()
+        {
+            CreateRootOwnerOnly();
             _ = Directory.CreateDirectory(Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
 
         public static int PidOf(string pingLine)
         {
@@ -723,9 +747,9 @@ public sealed partial class HostProcessTests
 
             try
             {
-                if (Directory.Exists(Path))
+                if (Directory.Exists(Root))
                 {
-                    Directory.Delete(Path, recursive: true);
+                    Directory.Delete(Root, recursive: true);
                 }
             }
             catch (IOException)
@@ -771,8 +795,14 @@ public sealed partial class HostProcessTests
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
-            info.Environment["UICHECK_STATE_DIR"] = Path;
+            info.Environment["UICHECK_STATE_DIR"] = Root;
             info.ArgumentList.Add(System.IO.Path.Combine(UicheckOutputDir(), "uicheck.dll"));
+            if (Site is not "default")
+            {
+                info.ArgumentList.Add("--site");
+                info.ArgumentList.Add(Site);
+            }
+
             foreach (string argument in arguments)
             {
                 info.ArgumentList.Add(argument);

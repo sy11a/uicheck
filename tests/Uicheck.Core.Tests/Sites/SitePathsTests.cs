@@ -120,13 +120,47 @@ public sealed class SitePathsTests : IDisposable
     // ---- StateDirectory and StateRoot ----
 
     [Fact]
-    public void StateDirectory_TheVariable_IsTheStateDirectoryOfTheSiteItselfWithNoSiteName()
+    public void StateDirectory_TheVariable_IsTheRootAndEachSiteGetsItsOwnDirectoryBelowIt()
     {
-        string configured = Rooted("state", "lab-direct");
+        string configured = Rooted("state", "lab-root");
         FakeEnvironment environment = new() { [SitePaths.StateDirectoryVariable] = configured, ["HOME"] = Rooted("home") };
 
-        Assert.Equal(configured, SitePaths.StateDirectory(environment, "anything"));
-        Assert.Equal(configured, SitePaths.StateDirectory(environment, "other"));
+        Assert.Equal(configured, SitePaths.StateRoot(environment));
+        Assert.Equal(Path.Combine(configured, "anything"), SitePaths.StateDirectory(environment, "anything"));
+        Assert.Equal(Path.Combine(configured, "other"), SitePaths.StateDirectory(environment, "other"));
+        Assert.Equal(Path.Combine(configured, "a-b"), SitePaths.StateDirectory(environment, "a/b"));
+    }
+
+    [Fact]
+    public void StateDirectory_TwoSitesUnderOneVariable_KeepTheirLoginLockAndSocketApart()
+    {
+        string configured = Rooted("state", "shared-root");
+        FakeEnvironment environment = new() { [SitePaths.StateDirectoryVariable] = configured, ["HOME"] = Rooted("home") };
+
+        HostPaths lab = new(SitePaths.StateDirectory(environment, "lab")!, "lab");
+        HostPaths prod = new(SitePaths.StateDirectory(environment, "prod")!, "prod");
+
+        Assert.Equal(Path.Combine(configured, "lab"), lab.StateDirectory);
+        Assert.Equal(Path.Combine(configured, "prod"), prod.StateDirectory);
+        Assert.Equal(Path.Combine(configured, "lab", "storage-state.json"), lab.StorageStatePath);
+        Assert.Equal(Path.Combine(configured, "prod", "storage-state.json"), prod.StorageStatePath);
+        Assert.False(string.Equals(lab.LockPath, prod.LockPath, StringComparison.Ordinal));
+        Assert.False(string.Equals(lab.SocketPath, prod.SocketPath, StringComparison.Ordinal));
+        Assert.False(string.Equals(lab.PipeName, prod.PipeName, StringComparison.Ordinal));
+        Assert.StartsWith(lab.StateDirectory + Path.DirectorySeparatorChar, lab.StorageStatePath, StringComparison.Ordinal);
+        Assert.StartsWith(prod.StateDirectory + Path.DirectorySeparatorChar, prod.StorageStatePath, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void StateRoot_ABlankVariable_FallsBackToTheHome(string blank)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the Unix fallbacks");
+        string home = Rooted("home", "me");
+        FakeEnvironment environment = new() { [SitePaths.StateDirectoryVariable] = blank, ["HOME"] = home };
+
+        Assert.Equal(Path.Combine(home, ".local", "state", "uicheck"), SitePaths.StateRoot(environment));
     }
 
     [Fact]
@@ -295,6 +329,31 @@ public sealed class SitePathsTests : IDisposable
     {
         Assert.Equal("default", SitePaths.SafeName(null!));
         Assert.Equal(SitePaths.SafeName(null!), HostPaths.SafeName(null!));
+    }
+
+    // Off Windows the case of a name is kept: the logins saved under a mixed-case name stay where they are (#32).
+    [Theory]
+    [InlineData("Prod", "Prod")]
+    [InlineData("LAB", "LAB")]
+    [InlineData("My.Site/Main", "My.Site-Main")]
+    public void SafeName_MixedCase_KeepsTheCaseOffWindows(string name, string expected)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the case is kept off Windows only");
+
+        Assert.Equal(expected, SitePaths.SafeName(name));
+        Assert.Equal(expected, HostPaths.SafeName(name));
+    }
+
+    // On Windows the name is in lower case: "Prod" and "prod" are one directory there (#32).
+    [Theory]
+    [InlineData("Prod", "prod")]
+    [InlineData("My.Site/Main", "my.site-main")]
+    public void SafeName_MixedCase_IsLowerCaseOnWindows(string name, string expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the Windows branch");
+
+        Assert.Equal(expected, SitePaths.SafeName(name));
+        Assert.Equal(expected, HostPaths.SafeName(name));
     }
 
     [Fact]

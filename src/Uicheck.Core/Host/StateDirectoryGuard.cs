@@ -1,3 +1,7 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+
 namespace Uicheck.Core.Host;
 
 /// <summary>
@@ -21,25 +25,10 @@ public static class StateDirectoryGuard
         UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
         UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
-    // The number of links the guard follows among the ancestors of the state
-    // directory: a chain of links that never ends is no proof at all.
-    private const int MaxLinkHops = 8;
-
-    /// <summary>
-    /// Prepares the state directory: it creates it with owner-only permissions when it is
-    /// missing, and it refuses it when it is not the directory of the user alone.
-    /// </summary>
-    /// <param name="path">The state directory of the site.</param>
-    /// <param name="isPrivileged">
-    /// Tells whether the process runs as root: a privileged process writes everywhere, so
-    /// the owner of the directory cannot be proven. The caller of the core says it: the
-    /// core does not ask the process about itself.
-    /// </param>
-    /// <returns>
-    /// The answer of the guard: the directory is ready, or the line the caller prints.
-    /// </returns>
-    public static StateDirectoryCheck Prepare(string path, bool isPrivileged) =>
-        Prepare(path, isPrivileged, owner: null);
+    // The number of links the real path of a linked ancestor follows in all, the way Linux
+    // follows them in one lookup (MAXSYMLINKS): a chain of links that never ends is no
+    // proof at all.
+    private const int MaxLinks = 40;
 
     /// <summary>
     /// Prepares the state directory: it creates it with owner-only permissions when it is
@@ -57,9 +46,10 @@ public static class StateDirectoryGuard
     /// </param>
     /// <param name="owner">
     /// The proof that the directory belongs to the user that runs now: the layer that owns
-    /// the process gives it. Without the proof the core falls back on the mode of the
-    /// directory, which only its owner may change. A proof that fails in any way is no
-    /// proof: the directory is refused.
+    /// the process gives it. Without the proof (null) the core falls back on the mode of the
+    /// directory, which only its owner may change, and the ancestors are looked at by their
+    /// mode alone: the products of uicheck always give the proof. A proof that fails in any
+    /// way is no proof: the directory is refused.
     /// </param>
     /// <returns>
     /// The answer of the guard: the directory is ready, or the line the caller prints.
@@ -90,16 +80,18 @@ public static class StateDirectoryGuard
                 return StateDirectoryCheck.Refused(StateDirectoryRefusal.InsideGitWorkTree, full);
             }
 
+            // UICHECK_STATE_DIR is the root of the state of the sites, and the state
+            // directory of a site is a directory below it: a state of a login right in the
+            // root is the old layout, where the variable named the directory of one site.
+            // The command stops on one line rather than run without the login.
+            if (File.Exists(StateDirectoryCheck.OldStorageState(full)))
+            {
+                return StateDirectoryCheck.Refused(StateDirectoryRefusal.OldLayout, full);
+            }
+
             if (OperatingSystem.IsWindows())
             {
-                // Windows keeps the mode of the directory to its own security model: the
-                // directory is made when it is missing, and it is ready.
-                if (!Directory.Exists(full))
-                {
-                    Directory.CreateDirectory(full);
-                }
-
-                return StateDirectoryCheck.Ready;
+                return PrepareWindows(full);
             }
 
             // The rest of the guard is Unix only.
@@ -115,6 +107,113 @@ public static class StateDirectoryGuard
         }
     }
 
+    // The guard on a Windows state directory: Windows keeps the mode of the directory to its
+    // own security model. The directory is made when it is missing, with a protected DACL
+    // for the user alone. uicheck owns the state directory of a site: one that is there
+    // already gets the same DACL, whatever DACL it had, and one that cannot get it is
+    // refused. A link (or a junction) is refused before the DACL is set: the DACL would go
+    // to the target, a directory uicheck does not own. The owner of the directory is looked
+    // at after the DACL is set: the owner may always set the DACL again, so a directory of
+    // another user is refused, whatever its DACL says.
+    //
+    // A race is left: another user who may write in the parent may swap the directory for
+    // a link or a junction between the look at the link and the set of the DACL, and the
+    // DACL then goes to the target. The look after the set sees a swap that stays, not one
+    // that is swapped back. The fix is a handle: open the directory with
+    // FILE_FLAG_OPEN_REPARSE_POINT and set the DACL on the handle; it is not done. The
+    // default root is not exposed to the race: it is below the local application data of
+    // the user, which no other user may write to; only a UICHECK_STATE_DIR in a place others
+    // may write to is.
+    [SupportedOSPlatform("windows")]
+    private static StateDirectoryCheck PrepareWindows(string path)
+    {
+        DirectoryInfo directory = new(path);
+        if (directory.LinkTarget is not null)
+        {
+            return StateDirectoryCheck.Refused(StateDirectoryRefusal.SymbolicLink, path);
+        }
+
+        if (!directory.Exists)
+        {
+            // A directory that appears after the look is not one uicheck made: the DACL and
+            // the owner are looked at below all the same.
+            directory.Create(UserOnlyDirectorySecurity());
+        }
+
+        try
+        {
+            directory.SetAccessControl(UserOnlyDirectorySecurity());
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException)
+        {
+            // The DACL of the user alone cannot be set: the directory is not the directory
+            // of the user alone.
+            return StateDirectoryCheck.Refused(StateDirectoryRefusal.NotOwnerOnly, path);
+        }
+
+        // The path is looked at once more: a link or a junction put in its place took the
+        // DACL to its target.
+        directory.Refresh();
+        if (directory.LinkTarget is not null)
+        {
+            return StateDirectoryCheck.Refused(StateDirectoryRefusal.SymbolicLink, path);
+        }
+
+        if (!BelongsToCurrentUserOnWindows(directory))
+        {
+            return StateDirectoryCheck.Refused(StateDirectoryRefusal.ForeignOwner, path);
+        }
+
+        return StateDirectoryCheck.Ready;
+    }
+
+    // Tells whether the directory belongs to the user that runs now on Windows: its owner is
+    // the user, or the Administrators group when the process runs elevated, the owner
+    // Windows gives a new object of an elevated process.
+    [SupportedOSPlatform("windows")]
+    private static bool BelongsToCurrentUserOnWindows(DirectoryInfo directory)
+    {
+        IdentityReference? ownerOfDirectory = directory
+            .GetAccessControl(AccessControlSections.Owner)
+            .GetOwner(typeof(SecurityIdentifier));
+        if (ownerOfDirectory is not SecurityIdentifier sid)
+        {
+            return false;
+        }
+
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        if (identity.User is { } user && sid == user)
+        {
+            return true;
+        }
+
+        SecurityIdentifier administrators = new(WellKnownSidType.BuiltinAdministratorsSid, domainSid: null);
+        return sid == administrators && new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    // The security of the state directory on Windows: a protected DACL, with no
+    // inheritance from above, and one rule, full control for the user that runs now, which
+    // the files and the directories in it inherit.
+    [SupportedOSPlatform("windows")]
+    private static DirectorySecurity UserOnlyDirectorySecurity()
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        SecurityIdentifier user = identity.User
+            ?? throw new UnauthorizedAccessException("the current user has no security identifier");
+
+        DirectorySecurity security = new();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(
+            user,
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        return security;
+    }
+
     // The guard on a Unix state directory: root, link, ancestors, making, owner, mode.
     private static StateDirectoryCheck PrepareUnix(
         string path,
@@ -126,6 +225,14 @@ public static class StateDirectoryGuard
         if (isPrivileged)
         {
             return StateDirectoryCheck.Refused(StateDirectoryRefusal.Privileged, path);
+        }
+
+        // Only Linux has the call that reads the owner of a path without following a link:
+        // on the other Unix systems (macOS) the owner cannot be read, and every directory
+        // would be refused as foreign. The line says why instead.
+        if (!OperatingSystem.IsLinux())
+        {
+            return StateDirectoryCheck.Refused(StateDirectoryRefusal.UnsupportedSystem, path);
         }
 
         // A link is refused before the directory is looked at: the look follows the link,
@@ -262,34 +369,35 @@ public static class StateDirectoryGuard
         string path,
         IStateDirectoryOwner? owner)
     {
+        // A link is looked at before the mode: the look at the mode follows the link, and
+        // a link that points nowhere would be refused for a reason it does not have.
+        if (IsSymbolicLink(ancestor))
+        {
+            return CheckLinkAncestor(ancestor, path, owner);
+        }
+
         if (!ParentIsSafe(ancestor))
         {
             return StateDirectoryCheck.Refused(StateDirectoryRefusal.ForeignParent, path);
         }
 
-        if (!BelongsToUserOrRoot(ancestor, owner))
-        {
-            return StateDirectoryCheck.Refused(StateDirectoryRefusal.ForeignParentOwner, path);
-        }
-
-        // A link among the ancestors is allowed when the link itself belongs to the
-        // root or to the user that runs now, which the look above proved without
-        // following it, and when the directory it points at belongs to them as well:
-        // that directory is the real parent of the state directory.
-        return CheckLinkAncestor(ancestor, path, owner);
+        return BelongsToUserOrRoot(ancestor, owner)
+            ? null
+            : StateDirectoryCheck.Refused(StateDirectoryRefusal.ForeignParentOwner, path);
     }
 
-    // The look at an ancestor of the state directory that is a link: the directory it
-    // points at is the real parent of the state directory.
+    // The look at an ancestor of the state directory that is a link. It is allowed when
+    // the link itself belongs to the root or to the user that runs now, which the proof
+    // reads without following it, and when the directory it points at belongs to them as
+    // well: that directory is the real parent of the state directory.
     private static StateDirectoryCheck? CheckLinkAncestor(
         string ancestor,
         string path,
         IStateDirectoryOwner? owner)
     {
-        if (!IsSymbolicLink(ancestor))
+        if (!BelongsToUserOrRoot(ancestor, owner))
         {
-            // The ancestor is a directory of its own: the look above is enough.
-            return null;
+            return StateDirectoryCheck.Refused(StateDirectoryRefusal.ForeignParentOwner, path);
         }
 
         StateDirectoryRefusal? refusal = LinkRefusal(ancestor, owner);
@@ -303,38 +411,69 @@ public static class StateDirectoryGuard
 
     // The link among the ancestors: the directory at the end of it is the real parent
     // of the state directory, so it must belong to the root or to the user that runs
-    // now, and it must not let other users in. A link that points nowhere is no proof
-    // at all: another user may fill the hole it leaves in the path.
+    // now, and it must not let other users in. The link is resolved on disk, the way the
+    // system resolves it: a ".." in a target leaves the real directory the link is in,
+    // not the directory its text names. A link that points nowhere is no proof at all:
+    // another user may fill the hole it leaves in the path. Every link on the way is
+    // looked at too: another user must not be able to put a link of their own in its
+    // place.
     private static StateDirectoryRefusal? LinkRefusal(string link, IStateDirectoryOwner? owner)
     {
-        string current = link;
-        for (int hop = 0; hop < MaxLinkHops; hop++)
+        List<string> followed = [];
+        string? real;
+        try
         {
-            string? target;
-            try
+            real = RealPath(link, followed);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A link on the way cannot be read: it is no proof at all.
+            return StateDirectoryRefusal.ForeignParentOwner;
+        }
+
+        if (real is null || !Directory.Exists(real))
+        {
+            // The chain of the links never ends, or the link points nowhere.
+            return StateDirectoryRefusal.ForeignParentOwner;
+        }
+
+        foreach (string hop in followed)
+        {
+            if (!BelongsToUserOrRoot(hop, owner))
             {
-                target = new DirectoryInfo(current).LinkTarget;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                // The link cannot be read: it is no proof at all.
                 return StateDirectoryRefusal.ForeignParentOwner;
             }
 
-            if (target is null)
+            StateDirectoryRefusal? around = RealAncestorsRefusal(hop, owner);
+            if (around is not null)
             {
-                // The path is a directory of its own: it was looked at already.
-                return null;
+                return around;
             }
+        }
 
-            current = TargetOf(current, target);
-            if (!Directory.Exists(current))
-            {
-                // The link points nowhere: the hole it leaves in the path may be filled
-                // by another user.
-                return StateDirectoryRefusal.ForeignParentOwner;
-            }
+        if (!BelongsToUserOrRoot(real, owner))
+        {
+            return StateDirectoryRefusal.ForeignParentOwner;
+        }
 
+        if (!ParentIsSafe(real))
+        {
+            return StateDirectoryRefusal.ForeignParent;
+        }
+
+        // The way to the real directory is looked at too: the ancestors of its real path,
+        // with no link left in it, are the real way to the state directory.
+        return RealAncestorsRefusal(real, owner);
+    }
+
+    // The ancestors of a real path, a path with no link among its ancestors: the target of
+    // a link may lie below a directory of another user, or one that others may write to,
+    // and the lexical walk never sees it.
+    private static StateDirectoryRefusal? RealAncestorsRefusal(string real, IStateDirectoryOwner? owner)
+    {
+        string? current = Path.GetDirectoryName(real);
+        while (!string.IsNullOrEmpty(current))
+        {
             if (!BelongsToUserOrRoot(current, owner))
             {
                 return StateDirectoryRefusal.ForeignParentOwner;
@@ -344,22 +483,81 @@ public static class StateDirectoryGuard
             {
                 return StateDirectoryRefusal.ForeignParent;
             }
+
+            string? parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            current = parent;
         }
 
-        // The chain of the links never ends.
-        return StateDirectoryRefusal.ForeignParentOwner;
+        return null;
     }
 
-    // The path the target of a link stands for: the target of a link may be relative
-    // to the directory of the link.
-    private static string TargetOf(string link, string target)
+    // The real path of a directory, the way realpath(3) gives it: every link in it is
+    // followed, from the root down, and a step up leaves the real directory it is in. The
+    // target of a link is taken as text and walked part by part on disk, never made whole
+    // first. Every link it follows is added to the list, by its real path. A chain of links
+    // longer than the guard follows gives no path at all.
+    private static string? RealPath(string path, List<string> followed)
     {
-        if (Path.IsPathRooted(target))
+        string full = Path.GetFullPath(path);
+        string root = Path.GetPathRoot(full) ?? "/";
+        Stack<string> pending = new();
+        PushParts(pending, full);
+        string real = root;
+        int hops = 0;
+        while (pending.Count > 0)
         {
-            return target;
+            string part = pending.Pop();
+            if (part is ".")
+            {
+                continue;
+            }
+
+            if (part is "..")
+            {
+                real = Path.GetDirectoryName(real) ?? root;
+                continue;
+            }
+
+            string next = Path.Combine(real, part);
+            string? target = new FileInfo(next).LinkTarget;
+            if (target is null)
+            {
+                real = next;
+                continue;
+            }
+
+            if (++hops > MaxLinks)
+            {
+                return null;
+            }
+
+            followed.Add(next);
+
+            if (Path.IsPathRooted(target))
+            {
+                real = root;
+            }
+
+            PushParts(pending, target);
         }
 
-        return Path.Combine(Path.GetDirectoryName(link) ?? "/", target);
+        return real;
+    }
+
+    // Pushes the parts of a path from the last to the first, so that the stack gives the
+    // first one first.
+    private static void PushParts(Stack<string> pending, string path)
+    {
+        string[] parts = path.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (int index = parts.Length - 1; index >= 0; index--)
+        {
+            pending.Push(parts[index]);
+        }
     }
 
     // The components of the path of the state directory that are missing, from the top
@@ -485,13 +683,14 @@ public static class StateDirectoryGuard
         }
         catch (FileNotFoundException)
         {
-            // The parent is made with the directory: it belongs to the user.
-            return true;
+            // A parent that is not there is no proof: the callers look only at parents
+            // that are there, and the missing ones are made and looked at on their own.
+            return false;
         }
         catch (DirectoryNotFoundException)
         {
-            // The parent is made with the directory: it belongs to the user.
-            return true;
+            // A parent that is not there is no proof.
+            return false;
         }
 
         bool writable = mode.HasFlag(UnixFileMode.GroupWrite) || mode.HasFlag(UnixFileMode.OtherWrite);

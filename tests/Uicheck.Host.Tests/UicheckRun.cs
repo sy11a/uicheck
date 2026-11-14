@@ -100,7 +100,9 @@ internal static class UicheckRun
             }
         }
 
-        start.Environment["UICHECK_STATE_DIR"] = stateDirectory;
+        // UICHECK_STATE_DIR is the root of the state of the sites (#32): the state directory of the site is the
+        // directory of its name below it, so the root is its parent.
+        start.Environment["UICHECK_STATE_DIR"] = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(stateDirectory))!;
         start.Environment["UICHECK_CONFIG_DIR"] = configDirectory;
         _ = start.Environment.Remove("UICHECK_SITE");
         start.Environment[RunEnvironment.BrowsersPathVariable] = ParkedPackage.BrowsersPath();

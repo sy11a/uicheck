@@ -25,7 +25,12 @@ internal sealed class LabHost : IAsyncDisposable
 
     public HostPaths Paths { get; private set; } = null!;
 
+    // The state directory of the site lab: the directory "lab" below a root of its own, the layout of
+    // UICHECK_STATE_DIR (#32), so a child given StateRoot finds this directory again for the site lab.
     public string StatePath => Paths.StateDirectory;
+
+    // The root of the state of the sites (what UICHECK_STATE_DIR names): the parent of StatePath.
+    public string StateRoot => Path.GetDirectoryName(Paths.StateDirectory)!;
 
     // The browser of the host with its count of contexts (made and still open).
     public CountingBrowser? Counting { get; private set; }
@@ -104,20 +109,24 @@ internal sealed class LabHost : IAsyncDisposable
         _server?.Dispose();
         _cancel.Dispose();
         await Fixture.DisposeAsync();
-        if (Directory.Exists(Paths.StateDirectory))
+        if (Directory.Exists(StateRoot))
         {
-            Directory.Delete(Paths.StateDirectory, recursive: true);
+            Directory.Delete(StateRoot, recursive: true);
         }
     }
 
-    // A short state directory (a Unix socket path is limited to 107 bytes), owner-only.
+    // A short state directory (a Unix socket path is limited to 107 bytes), owner-only: the directory of the site
+    // lab below a root of its own.
     private static string MakeStateDirectory()
     {
         string name = "uct-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
         return OperatingSystem.IsWindows()
-            ? Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), name)).FullName
-            : MakeOwnerOnly(Path.Combine("/tmp", name));
+            ? Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), name, "lab")).FullName
+            : MakeOwnerOnly(MakeOwnerOnly(Path.Combine("/tmp", name)), "lab");
     }
+
+    [UnsupportedOSPlatform("windows")]
+    private static string MakeOwnerOnly(string parent, string name) => MakeOwnerOnly(Path.Combine(parent, name));
 
     [UnsupportedOSPlatform("windows")]
     private static string MakeOwnerOnly(string dir)

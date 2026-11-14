@@ -188,7 +188,9 @@ public static class RunEnvironment
         }
 
         variables[SitePaths.ConfigDirectoryVariable] = request.ConfigDirectory;
-        variables[SitePaths.StateDirectoryVariable] = request.StateDirectory;
+        // The variable is the root of the state of the sites: the state directory of the site
+        // is the directory of its name below it, so the parked tests find this one again.
+        variables[SitePaths.StateDirectoryVariable] = Path.GetDirectoryName(request.StateDirectory) ?? request.StateDirectory;
         variables[SiteVariable] = request.Site;
         variables[TraceDirectoryVariable] = RunDirectory.TracesDirectory(runDirectory);
         string? browsers = BrowsersPath(environment, request.WorkingDirectory);

@@ -33,9 +33,9 @@ public sealed class LoginTests : IAsyncLifetime
 
         Assert.Equal(0, exitCode);
         Assert.Equal("login saved: lab", output.Trim());
-        string file = Path.Combine(sandbox.StatePath, "storage-state.json");
+        string file = Path.Combine(sandbox.StateOf("lab"), "storage-state.json");
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
-        Assert.Equal([file], Directory.GetFileSystemEntries(sandbox.StatePath));
+        Assert.Equal([file], Directory.GetFileSystemEntries(sandbox.StateOf("lab")));
         string[] cookies = CookieValues(file);
         Assert.NotEmpty(cookies);
         foreach (string value in cookies)
@@ -56,7 +56,7 @@ public sealed class LoginTests : IAsyncLifetime
         sandbox.WriteSites(Sites(_server.BaseAddress));
         (int savedCode, string _, string _) = sandbox.Run("login", "lab", "--headless");
         Assert.Equal(0, savedCode);
-        string file = Path.Combine(sandbox.StatePath, "storage-state.json");
+        string file = Path.Combine(sandbox.StateOf("lab"), "storage-state.json");
         string[] cookies = CookieValues(file);
 
         (int okCode, string okOutput, string okError) = sandbox.Run("login", "lab", "--check");
@@ -97,8 +97,8 @@ public sealed class LoginTests : IAsyncLifetime
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using CliSandbox sandbox = new();
         sandbox.WriteSites(Sites(_server.BaseAddress));
-        sandbox.MakeStateDirectory();
-        string file = Path.Combine(sandbox.StatePath, "storage-state.json");
+        sandbox.MakeStateDirectory("lab");
+        string file = Path.Combine(sandbox.StateOf("lab"), "storage-state.json");
         File.WriteAllText(file, "{\"cookies\":[],\"origins\":[]}");
         File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
 
@@ -121,7 +121,7 @@ public sealed class LoginTests : IAsyncLifetime
         Assert.Equal(3, exitCode);
         Assert.Equal("site unavailable: http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture), output.Trim());
         AssertNoStackTrace(output + error);
-        Assert.False(File.Exists(Path.Combine(sandbox.StatePath, "storage-state.json")));
+        Assert.False(File.Exists(Path.Combine(sandbox.StateOf("lab"), "storage-state.json")));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class LoginTests : IAsyncLifetime
 
         Assert.Equal(2, exitCode);
         Assert.Contains("--headless is for tests only", output + error, StringComparison.Ordinal);
-        Assert.False(File.Exists(Path.Combine(sandbox.StatePath, "storage-state.json")));
+        Assert.False(File.Exists(Path.Combine(sandbox.StateOf("lab"), "storage-state.json")));
     }
 
     [Fact]

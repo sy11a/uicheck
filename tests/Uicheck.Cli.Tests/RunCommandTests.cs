@@ -88,7 +88,7 @@ public sealed class RunCommandTests
     private static (CliSandbox Sandbox, string Park) World(bool parked = true, bool pending = true, string name = ParkName)
     {
         CliSandbox sandbox = new();
-        sandbox.MakeStateDirectory();
+        sandbox.MakeStateDirectory("lab");
         string park = MakeParkDir(sandbox, parked, pending, name);
         WriteSites(sandbox, park);
         sandbox.Variables[DotnetLocator.PathVariable] = Directory.CreateDirectory(Path.Combine(sandbox.Root, "nobin")).FullName;
@@ -107,19 +107,27 @@ public sealed class RunCommandTests
     private static string[] Checked(params string[] screens) =>
         [Clear, .. screens.SelectMany(screen => new[] { "run-check open " + screen, "run-check cache expect " + screen })];
 
-    // Nothing of a run was made in the state directory: no runs/, no run lock (the run ended before it took one).
+    // Nothing of a run was made in the state directory of any site: no runs/, no run lock (the run ended before it took
+    // one).
     private static void AssertNothingBuilt(CliSandbox sandbox)
     {
-        Assert.False(Directory.Exists(RunDirectory.RunsDirectory(sandbox.StatePath)), "a run directory was made");
-        Assert.False(File.Exists(Path.Combine(sandbox.StatePath, RunLock.FileName)), "the run lock was taken");
+        foreach (string state in Directory.EnumerateDirectories(sandbox.StateRoot))
+        {
+            Assert.False(Directory.Exists(RunDirectory.RunsDirectory(state)), "a run directory was made");
+            Assert.False(File.Exists(Path.Combine(state, RunLock.FileName)), "the run lock was taken");
+        }
     }
 
     // A run that ended under its lock (in or right after the stale check) made nothing either: no runs/, and the lock
-    // it took is free again.
+    // it took (in the state directory of lab) is free again.
     private static void AssertNothingBuiltLockFree(CliSandbox sandbox)
     {
-        Assert.False(Directory.Exists(RunDirectory.RunsDirectory(sandbox.StatePath)), "a run directory was made");
-        using RunLock? again = RunLock.TryAcquire(sandbox.StatePath, TimeProvider.System);
+        foreach (string state in Directory.EnumerateDirectories(sandbox.StateRoot))
+        {
+            Assert.False(Directory.Exists(RunDirectory.RunsDirectory(state)), "a run directory was made");
+        }
+
+        using RunLock? again = RunLock.TryAcquire(sandbox.StateOf("lab"), TimeProvider.System);
         Assert.NotNull(again);
     }
 
@@ -159,7 +167,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
 
             (int code, string line) = Run(sandbox, ["--site", "lab", .. arguments]);
 
@@ -179,7 +187,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000", "--timeout-seconds", seconds);
 
@@ -250,7 +258,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             string before = Snapshot(park);
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             string bad = screens.Split(',').Select(item => item.Trim()).First(item => item is not "SO301000" and not "SO302000");
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", screens);
@@ -281,7 +289,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             string screens = string.Join(',', Enumerable.Range(1, 21).Select(index => string.Create(CultureInfo.InvariantCulture, $"SO3{index:00}000")));
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", screens);
@@ -297,7 +305,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "plain");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("plain"), "plain");
 
             (int code, string line) = Run(sandbox, "--site", "plain", "--screens", "SO301000");
 
@@ -316,7 +324,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             await File.WriteAllTextAsync(Path.Combine(sandbox.Root, "afile"), "x", TestContext.Current.CancellationToken);
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, site);
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf(site), site);
 
             (int code, string line) = Run(sandbox, "--site", site, "--screens", "SO301000");
 
@@ -334,7 +342,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, string park) = World(parked: false);
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--all");
 
@@ -353,7 +361,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             File.Delete(Path.Combine(park, "Parked.csproj"));
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000");
 
@@ -373,7 +381,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             string before = Snapshot(park);
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000, SO302000,SO301000");
 
@@ -391,7 +399,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World(name: "park@run");
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000");
 
@@ -410,7 +418,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             string before = Snapshot(park);
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             _ = host.Left.Add("SO301000");
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000,SO302000");
@@ -429,7 +437,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             host.Clear = new Answer("cache clear needs chromium", ExitCode.Unavailable);
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000");
@@ -448,7 +456,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             List<(int Code, string Out, string Error)> seconds = [];
             host.DuringOpen = _ => seconds.Add(sandbox.Run("run", "--site", "lab", "--screens", "SO302000"));
 
@@ -473,7 +481,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             string before = Snapshot(park);
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             host.Delay = TimeSpan.FromSeconds(33);
             System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
 
@@ -496,7 +504,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             host.Caches["SO302000"] = new Answer(Stale1, ExitCode.CheckFalse);
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000,SO302000", "--allow-stale");
@@ -518,7 +526,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             string[] rest = command switch
             {
                 "open" => ["SO301000"],
@@ -542,7 +550,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
 
             (int code, string output, string error) = sandbox.Run("open", "SO301000", "--site", "lab", "--session", "run-check2");
 
@@ -559,7 +567,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--all");
 
@@ -576,7 +584,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             string before = Snapshot(park);
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             host.Caches["SO302000"] = new Answer(Stale1, ExitCode.CheckFalse);
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000,SO302000");
@@ -585,7 +593,7 @@ public sealed class RunCommandTests
             Assert.Equal("stale 1 of 2 screens: SO302000 " + Stale1 + "; nothing ran (--allow-stale runs anyway)", line);
             Assert.Equal(Checked("SO301000", "SO302000"), host.Requests);
             AssertNothingBuiltLockFree(sandbox);
-            Assert.False(Directory.Exists(Path.Combine(sandbox.StatePath, "out", RunAnswer.Session)), "a run answer spilled");
+            Assert.False(Directory.Exists(Path.Combine(sandbox.StateOf("lab"), "out", RunAnswer.Session)), "a run answer spilled");
             Assert.Equal(before, Snapshot(park));
         }
     }
@@ -596,7 +604,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             host.Caches["SO301000"] = new Answer("build=unknown page=unknown stale=unknown from_cache=unknown transfer=unknown delivery=unknown", ExitCode.Ok);
 
             (int code, string line) = Run(sandbox, "--site", "lab", "--screens", "SO301000");
@@ -614,7 +622,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             string before = Snapshot(park);
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             Answer expired = new("login expired: run uicheck login lab", ExitCode.Unavailable);
             (at is "open" ? host.Opens : host.Caches)["SO301000"] = expired;
 
@@ -634,7 +642,7 @@ public sealed class RunCommandTests
         (CliSandbox sandbox, _) = World();
         using (sandbox)
         {
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             const string Quoted = "build=p\"8 stale=no\" page=p\"7 stale=no\" stale=yes from_cache=no transfer=1 delivery=network";
             host.Caches["SO301000"] = new Answer(Quoted, ExitCode.CheckFalse);
 
@@ -657,7 +665,7 @@ public sealed class RunCommandTests
         using (sandbox)
         {
             string before = Snapshot(park);
-            await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "lab");
+            await using FakeHost host = await FakeHost.StartAsync(sandbox.StateOf("lab"), "lab");
             List<string> lines = [];
 
             lines.Add(Run(sandbox, "--site", "lab", "--screens", "SO301000").Line);

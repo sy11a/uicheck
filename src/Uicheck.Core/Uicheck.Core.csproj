@@ -5,6 +5,9 @@
     <RootNamespace>Uicheck.Core</RootNamespace>
     <AssemblyName>Uicheck.Core</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The sync of the state directory after the save of the state of a login goes
+         through LibraryImport (open, fsync, close), and the stub of the generator needs it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

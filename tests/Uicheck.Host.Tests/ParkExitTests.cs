@@ -234,7 +234,7 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
         return new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["UICHECK_CONFIG_DIR"] = config,
-            ["UICHECK_STATE_DIR"] = _lab.StatePath,
+            ["UICHECK_STATE_DIR"] = _lab.StateRoot,
             ["UICHECK_SITE"] = null,
             ["PLAYWRIGHT_BROWSERS_PATH"] = browsers,
             ["MSBUILDDISABLENODEREUSE"] = "1",

@@ -75,7 +75,22 @@ public sealed record StateDirectoryCheck
                 "state directory parent belongs to another user: " + path,
             StateDirectoryRefusal.InsideGitWorkTree =>
                 "state directory is inside a git work tree: " + path,
+            StateDirectoryRefusal.OldLayout =>
+                "UICHECK_STATE_DIR is now a root: move " + OldStorageState(path) + " into " + path + Path.DirectorySeparatorChar,
+            StateDirectoryRefusal.UnsupportedSystem => "state directory checks need Linux or Windows",
             _ => "state directory refused: " + path,
         };
+    }
+
+    /// <summary>
+    /// The state of a login in the old layout: directly in the parent of the state
+    /// directory of the site, where UICHECK_STATE_DIR named the state directory of one site.
+    /// </summary>
+    /// <param name="path">The state directory of the site.</param>
+    /// <returns>The path the state of the login of the old layout is at.</returns>
+    public static string OldStorageState(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return Path.Combine(Path.GetDirectoryName(path) ?? path, HostPaths.StorageStateFileName);
     }
 }

@@ -1,4 +1,5 @@
 using Uicheck.Core.Run;
+using Uicheck.Core.Sites;
 using Uicheck.Core.Tests.Output;
 using Xunit;
 
@@ -65,7 +66,8 @@ public sealed class RunEnvironmentTests
             ["DOTNET_CLI_HOME"] = Run + "/home",
             ["DOTNET_ROOT"] = "/opt/located",
             ["UICHECK_CONFIG_DIR"] = "/c",
-            ["UICHECK_STATE_DIR"] = "/s",
+            // The root of the state of the sites: the state directory of the site (/s) is below it.
+            ["UICHECK_STATE_DIR"] = "/",
             ["UICHECK_SITE"] = "lab",
             ["UICHECK_TRACE_DIR"] = Run + "/traces",
             ["PLAYWRIGHT_BROWSERS_PATH"] = "/home/u/.cache/ms-playwright",
@@ -89,6 +91,22 @@ public sealed class RunEnvironmentTests
 
         Assert.DoesNotContain(variables.Keys, name => name.StartsWith("XDG_", StringComparison.Ordinal));
         Assert.DoesNotContain(variables.Values, value => value.Contains("/evil/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void For_TheStateDirectoryOfTheSite_GivesTheChildTheRootSoTheSiteDirectoryIsFoundAgain()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a Unix path");
+        RunRequest request = new("lab", "/p", "/state/root/lab", "/c", "/w", ["SO301000"], 900);
+
+        IReadOnlyDictionary<string, string> variables = RunEnvironment.For(Parent(), request, Run, Located);
+
+        Assert.Equal("/state/root", variables["UICHECK_STATE_DIR"]);
+        Assert.Equal("lab", variables["UICHECK_SITE"]);
+        Assert.Equal(
+            request.StateDirectory,
+            Path.Combine(variables["UICHECK_STATE_DIR"], SitePaths.SafeName(variables["UICHECK_SITE"])));
+        Assert.Equal("/state/root/lab/packages", variables["NUGET_PACKAGES"]);
     }
 
     [Theory]
