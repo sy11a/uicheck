@@ -104,7 +104,11 @@ PRs named.
   left in the old layout stops the command with one line naming the move.
 - **Release:** tag `v0.1.0` and the GitHub release only after the operator's Windows run passes (checklist:
   [windows-run](../cases/0001-uicheck/windows-run.md)).
-- **#31, plan/spec mismatches:** the session lists them; the operator rules on each before the documents change.
+- **#31 (S7), the six plan/spec mismatches: the code wins**, the spec now says so: B5's label fallback is
+  `GetByLabel` exact (not role+name); B3's layer commands sit on `IHostLayer : ISiteLayer` in `Uicheck.Core.Host`;
+  `act` and `open <ScreenID>` answer the target as typed; a profile's `build.page` overrides the layer's build marker
+  (B7); Acuui may also use Playwright, `Uicheck.Core.Host/.Sites/.Output`, `System.Text.Json.*` and `System.IO.*`
+  (`architecture.yaml`).
 - **#45, splitting `Uicheck.Parked.Tests`:** deferred until it nears ~200 s of the 300 s medium tier.
 
 ## Open

@@ -41,13 +41,4 @@
    `Uicheck.Parked.Tests` when it nears ~200 s of the 300 s medium tier (134 s on 2026-11-14).
 
 ## Open questions (operator; none blocks the next step)
-- #31 (the S7 PR) names six plan/spec mismatches, all still open; in each the code is the better choice, so the
-  recommendation is to change the documents: (1) the label fallback is `GetByLabel` exact, not role+name (spec:63,
-  B5); (2) `IHostLayer : ISiteLayer` in `Uicheck.Core.Host` carries the layer commands (B3, spec:18); (3) `act`
-  answers the address as typed (`clicked save`; spec:72); (4) `open <ScreenID>` answers the target as typed (spec:69);
-  (5) a profile's `build.page` overrides the layer's build marker (spec:82 or B7); (6) Acuui may also use Playwright,
-  `Uicheck.Core.Host/Sites/Output`, JSON and IO (spec:18).
-- Windows, found while writing the checklist: parkDir is not checked for owner or write access on Windows (Linux
-  refuses another user's or a world-writable parkDir), and `run` runs what is in it: file an issue to close it?
-  An elevated prompt is accepted (Linux refuses root), and a state folder made elevated is then refused from a
-  normal prompt: refuse elevation as on Linux?
+- None open: #31 ruled (docs follow the code), the Windows parkDir and elevation gaps filed as an issue (2026-11-14).

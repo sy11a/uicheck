@@ -15,7 +15,7 @@ verdict, one element shot) costs about 300 chars of answers or fewer.
 | Component | Content | Depends on |
 |---|---|---|
 | `Uicheck.Core` | CLI (System.CommandLine), host (B1, B14), output contract (B2), site profiles and state (B4), addressing (B5), the core commands (B6), net and stale (B7), journal (B8), skill install (B9) | Microsoft.Playwright |
-| `Uicheck.Acuui` | `ISiteLayer` implementation: `map`, `view.field` from `/ui/wrappers`, Modern UI build marker, cache hints | Core |
+| `Uicheck.Acuui` | `IHostLayer` implementation (`IHostLayer : ISiteLayer`, in `Uicheck.Core.Host`, carries the layer's commands; `ISiteLayer` has the resolver, the open URL, the build marker and the cache hints): `map`, `view.field` from `/ui/wrappers`, Modern UI build marker, cache hints | Core and Microsoft.Playwright; of Core the namespaces `Uicheck.Core.Host`, `.Sites` and `.Output`; `System.Text.Json.*` (the wrappers) and `System.IO.*` (the map's spill), as `architecture.yaml` lists |
 | `uicheck` (exe) | Composes Core + the compiled-in layers | Core, Acuui |
 | `Uicheck.Testing` (M2) | Runtime helpers for parked tests: one helper per journal step, the login state, baselines | Core, Acuui, Microsoft.Playwright.NUnit, NUnit |
 | `Uicheck.Fixture` | ERP-shaped test site plus a fake `/ui/wrappers` (B12) | ASP.NET Core (in-box) |
@@ -60,16 +60,16 @@ verdict, one element shot) costs about 300 chars of answers or fewer.
 - `tree <region> [--depth n]`: an aria snapshot of the region, depth 3 by default, within the cap. Refused without
   a region.
 - Acuui: `View.Field` and `View[row].Field`, resolved through `/ui/wrappers/<ScreenID>` (cached per ScreenID and
-  build) to the element id. When the id is missing it falls back to the field label through role+name.
+  build) to the element id. When the id is missing it falls back to the field's label (`GetByLabel`, exact).
 
 ### Commands, M1 (B6, B7)
 
 | Command | Answer (example) |
 |---|---|
-| `open <url\|ScreenID>` | `opened <url> build=<b>` |
+| `open <url\|ScreenID>` | `opened <url\|ScreenID> build=<b>` (the target as typed; a URL as the site shows it) |
 | `map <ScreenID>` (acuui) | `SO301000: 12 views, 214 fields; top: Document(38) Transactions(61) ...` + spill |
 | `get <addr>` / `set <addr> <value>` | `"value"` / `set Document.Description="lab check"` |
-| `act <addr\|action>` | `clicked role:button[name="Save"]` |
+| `act <addr\|action>` | `clicked role:button[name="Save"]`; an action as typed: `act save` -> `clicked save` (the address as typed, never the concrete locator, which can hold page text) |
 | `mark` | `mark 3` (resets net, errors and the journal step marker) |
 | `net <glob> [json path]` | `1 match: POST /api/save 200 78,026 B status=Saved` |
 | `errors` | `0 console, 0 page errors since mark 3` |
@@ -80,7 +80,8 @@ verdict, one element shot) costs about 300 chars of answers or fewer.
 | `login`, `stop`, `more` | as above |
 
 The stale verdict compares the profile's build marker (JS expression or meta tag) with a no-store fetch of the
-server's build URL, plus the main bundle's Resource Timing (`transferSize`, `deliveryType`).
+server's build URL (a profile's `build.page` overrides the layer's marker; the layer's is used only when the profile
+has none), plus the main bundle's Resource Timing (`transferSize`, `deliveryType`).
 
 ### Journal (B8)
 
