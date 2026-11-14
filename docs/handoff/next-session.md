@@ -1,20 +1,19 @@
-# Next session: handoff (2026-11-13, M2 in progress)
+# Next session: handoff (2026-11-14 ~10:30, #32/#47/#45 slices merged; no open branch)
 
 ## Position
-- master is at `5ec463f`. M2 (#11) and M3 (#12) are complete in code; both issues stay open only for the operator's
-  rulings in decision 0002 ("As built in M2", "As built in M3"). M3: #49 `Uicheck.Core.Run`, #55 the project guard
-  and the private copy, #57 the trace switch, #60 the process part, #62 the `run` command with the M3 exit test
-  (`Uicheck.Host.Tests.RunExitTests`, the real executable). Backlog closed this run: #25 (#61), #33 (#59), #34 (#54);
-  partly: #45 (#50), #47 (#53, #58).
+- master is at `9d1e602`. M2 (#11) and M3 (#12) are complete in code; both issues stay open only for the operator's
+  rulings in decision 0002 ("As built in M2", "As built in M3"). Backlog closed: #25 (#61), #33 (#59), #34 (#54),
+  #39 (#64), #32 (#66: `UICHECK_STATE_DIR` is a ROOT `<root>/<site>`, links resolved on disk, a user-only DACL and
+  owner check on Windows, fsync after the rename); partly: #45 (#50, #66, #67: one-label and host-only cookie domains, a pre-read size guard, a step-failure
+  seam, the Testing rules in one form), #47 (#53, #58, #65: an aborted `open` no
+  longer leaves element waits hanging).
 - Operator, 2026-11-13 evening: EVERYTHING on Opus - this session, every successor session (launch with `claude
   --model opus`), and every worker: code (`code-opus --effort high`), tests (`code --model opus --effort high`),
   plans and REVIEWS (`review --model opus --effort high`). Fable is no longer used. Standing until the operator
   says otherwise.
-- Open branch: `fix/delivery-minors` (worktree `../sy11a_uicheck-s8-fix39`, issue #39, SECURITY): the zip allow-list,
-  the copy hashed before it is read, release only from a pushed master, skill install by one open, install-browsers
-  with an allow-list environment (the real install was run: it works). Reviews: first 1 MAJOR, follow-ups until
-  "MAJOR fixed". Gates and the release run started as `uic-s8-fix39-gates` (logs `.lean-worker/gates/s8-fix39/`,
-  `release.txt`). Then: PR ("Closes #39" if every item is done or noted), evidence with the three reviews, merge.
+- No open branch.
+- A worktree made by hand (not `lwx.sh`) needs the launcher's config: copy `.lean-worker/{profiles.json,project.md,
+  code-*.md,system}` into it, or the launch fails with "profiles.json does not exist".
 - Session tools (ignored dir, main checkout): `.lean-worker/lwx.sh <name> <profile> <budget> <timeout> <scope|->
   [launcher args]` starts a worker in a NEW worktree (`--worktree <branch> --worktree-base origin/master`);
   `.lean-worker/lwt.sh <worktree-dir> <name> ...` runs one in an EXISTING worktree; `.lean-worker/gatesw.sh
@@ -28,17 +27,17 @@
   can hold all build slots for a while); memory 2-6 GB free. The medium tier kills a test project after 300 s:
   `Uicheck.Parked.Tests` ~90-130 s, `Uicheck.Browser.Tests` ~100-110 s. Known flakes:
   `HostLifecycleTests.Queue_WithNoWait_*`; once `CacheClearTests.Clear_WithNoWait_*`.
+- The heavy queue stalled 04:20-05:55 on 2026-11-14 (another repository's CI job plus an exclusive nightly): workers
+  that ran builds in the background lost them to a 10-minute limit. Every brief now says: builds in the FOREGROUND
+  with a long timeout; when a worker times out, its edits stay in the worktree and the session runs `gatesw.sh`.
 - This file is rewritten by idle hooks in the working tree: never stage it in a code PR (stage explicit paths).
 - This session saves no transcript (it inherited `CLAUDE_CODE_CHILD_SESSION`): see the memory note before launching
   a successor, and close the old session when the successor runs.
 
 ## Next step
-1. Finish `fix/delivery-minors` (above).
-2. Backlog, in this order: #45 leftovers (cookie domain = bare public suffix; architecture.yaml form; a seam for a
-   non-Playwright exception), #47 leftovers (aborted navigation leaves the page off its URL; `IsConnected` on a
-   driver death), #32 (sites/login: `UICHECK_STATE_DIR` per site - `RunEnvironment` sets it for the child; Windows
-   DACL; macOS owner read), then whatever the operator files.
-3. A Windows run is the operator's: `run` (the job object, console signals), `install-browsers` (stderr swap),
+1. Backlog: the rest of #45 (split `Uicheck.Parked.Tests` before the 300 s tier limit; find its ~50 s test), the
+   rest of #47 (cache clear minors), #15, then whatever the operator files.
+2. A Windows run is the operator's: `run` (the job object, console signals), `install-browsers` (stderr swap),
    the named pipe.
 
 ## Open questions (operator; none blocks the next step)
@@ -49,5 +48,5 @@
 - NUnit 4.6.1 instead of 5.0.0; the parked test calls one helper per step instead of inline `Assert.That`: accept?
 - A parked test finds its baselines through the compile-time source path (`[CallerFilePath]`), so it runs on the
   machine it was built on: accept, or a `UICHECK_PARK_DIR`-style override?
-- `UICHECK_STATE_DIR` is not per site: two sites on one host share cookies in one test run (#45): refuse or key it?
+- #66 changed the meaning of `UICHECK_STATE_DIR` (now a root; an old-layout file stops with one line): accept?
 - Tag `v0.1.0` and the GitHub release; the plan/spec mismatches from #31; the Windows run; the census may revise B6.
