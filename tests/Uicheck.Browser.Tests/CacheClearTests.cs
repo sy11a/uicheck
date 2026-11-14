@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
+using Uicheck.Core.Output;
 using Xunit;
 
 namespace Uicheck.Browser.Tests;
@@ -659,5 +661,125 @@ public sealed partial class CacheClearTests
         Assert.Equal(1, lab.Fixture.RequestedPaths.Count(path => path is "/__login/home"));
         Assert.Equal(0, signedIn.Code);
         Assert.Contains("signed in", signedIn.Line, StringComparison.Ordinal);
+    }
+
+    // The seam of the clear (#47): the step holds the clear once the session of the protocol is attached, before any
+    // call of the clear goes out. The deadline is short but leaves the attach time to reach the step, and it must
+    // expire: the step never ends. The step tells that it was reached, so the timeout is the one of the held clear.
+    [Fact]
+    public async Task Clear_DeadlineReachedWhileHeld_AnswersTimeoutClearsNothingAndTheSessionGoesOnAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        lab.Counting!.RecordsClears = true;
+        await WarmAsync(lab, "to");
+        int requestsBefore = BundleRequests(lab);
+        TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lab.Probe = async (session, cancellationToken) => await CacheClear.RunAsync(
+            session,
+            lab.Counting,
+            session.Context.Options.Profile!,
+            blank: false,
+            TimeSpan.FromSeconds(5),
+            async token =>
+            {
+                _ = reached.TrySetResult();
+                await Task.Delay(Timeout.Infinite, token);
+            },
+            cancellationToken);
+
+        HostReply clear = await lab.AskAsync("to", "__probe");
+
+        // the step was reached before the deadline expired: the timeout comes from the held clear, not the attach
+        Assert.True(reached.Task.IsCompletedSuccessfully, "the clear answered without reaching the step");
+        Assert.Equal(new HostReply("timeout: cache", 4), clear);
+        await AssertUntouchedAndGoesOnAsync(lab, "to", requestsBefore);
+    }
+
+    // The seam of the clear (#47): the step tells that the clear holds there, then the token of the command is
+    // cancelled. The deadline is long: only the cancel stops the clear.
+    [Fact]
+    public async Task Clear_CancelledWhileHeld_ThrowsOperationCanceledClearsNothingAndTheSessionGoesOnAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true);
+        lab.Counting!.RecordsClears = true;
+        await WarmAsync(lab, "ca");
+        int requestsBefore = BundleRequests(lab);
+        Exception? thrown = null;
+        lab.Probe = async (session, cancellationToken) =>
+        {
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<Answer> held = CacheClear.RunAsync(
+                session,
+                lab.Counting,
+                session.Context.Options.Profile!,
+                blank: false,
+                TimeSpan.FromMinutes(10),
+                async token =>
+                {
+                    _ = reached.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, token);
+                },
+                stop.Token);
+
+            // A clear that answers without reaching the step answers here, and the test fails on its line.
+#pragma warning disable VSTHRD003 // the task of the step of this test, completed when the clear holds there
+            if (await Task.WhenAny(reached.Task, held) == held)
+#pragma warning restore VSTHRD003
+            {
+                return await held;
+            }
+
+            await stop.CancelAsync();
+#pragma warning disable VSTHRD003 // the clear this probe started above
+            thrown = await Record.ExceptionAsync(async () => await held);
+#pragma warning restore VSTHRD003
+            return new Answer("held and cancelled", ExitCode.Ok);
+        };
+
+        HostReply probe = await lab.AskAsync("ca", "__probe");
+
+        Assert.Equal(new HostReply("held and cancelled", 0), probe);
+        _ = Assert.IsType<OperationCanceledException>(thrown, exactMatch: false);
+        await AssertUntouchedAndGoesOnAsync(lab, "ca", requestsBefore);
+    }
+
+    // After a clear stopped before its calls went out: nothing was cleared and no context was opened, the old page
+    // answers, no mark was taken, an open works, a real clear works, and the host stops cleanly.
+    private static async Task AssertUntouchedAndGoesOnAsync(LabHost lab, string session, int requestsBefore)
+    {
+        HostReply old = await lab.AskAsync(session, "cache");
+        HostReply get = await lab.AskAsync(session, "get", "css:#desc");
+        HostReply mark = await lab.AskAsync(session, "mark");
+        HostReply open = await lab.AskAsync(session, Open, "/__login/home");
+        HostReply signedIn = await lab.AskAsync(session, "get", "css:#signed-in");
+        string[] clearedBefore = [.. lab.Counting!.ClearedOrigins];
+        int contextsBefore = lab.Counting.OpenedContexts;
+        int requestsAfterStop = BundleRequests(lab);
+
+        HostReply retry = await lab.AskAsync(session, "cache", "clear");
+        _ = await lab.AskAsync(session, Open, "/");
+        HostReply after = await lab.AskAsync(session, "cache");
+
+        // no call of the clear went out, and the old page still has its bundle from the cache
+        Assert.Empty(clearedBefore);
+        Assert.Matches(FromCache, old.Line);
+        Assert.Equal(requestsBefore, requestsAfterStop);
+        Assert.Equal(0, get.Code);
+        Assert.DoesNotContain("restarted", get.Line, StringComparison.Ordinal);
+        // the stopped clear took no mark and left the context of the session alone: no fresh one was opened
+        Assert.Equal("mark 1", mark.Line);
+        Assert.Equal(1, contextsBefore);
+        Assert.Equal(0, open.Code);
+        Assert.Equal(0, signedIn.Code);
+        Assert.Contains("signed in", signedIn.Line, StringComparison.Ordinal);
+        // a clear after it works as any clear: one fresh context, the bundle fetched again
+        Assert.Equal(Cleared(lab), retry.Line);
+        Assert.Equal([Origin(lab)], lab.Counting.ClearedOrigins);
+        Assert.Equal(2, lab.Counting.OpenedContexts);
+        Assert.Matches(Refetched, after.Line);
+
+        // a context or a session of the protocol left behind would hold the stop (its wait is 30 s)
+        await lab.StopAsync();
     }
 }

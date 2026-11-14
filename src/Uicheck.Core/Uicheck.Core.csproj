@@ -14,6 +14,13 @@
     <PackageReference Include="Microsoft.Playwright" />
   </ItemGroup>
 
+  <!-- The test seams of the clear of the cache (CacheClear.RunAsync with a deadline and a step, HandOver) are
+       internal: their tests reach them. Nothing public changes. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Uicheck.Core.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Browser.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="Skill\SKILL.md" LogicalName="Uicheck.Core.SKILL.md" />
   </ItemGroup>

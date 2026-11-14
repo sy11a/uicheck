@@ -68,6 +68,33 @@ internal static class CacheClear
         IHostBrowser host,
         SiteProfile profile,
         bool blank,
+        CancellationToken cancellationToken) =>
+        await RunAsync(session, host, profile, blank, _deadline, step: null, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Clears the cache of the browser for the session with the deadline given: the one path
+    /// of the clear. Production passes the deadline of 45 seconds and no step; a test passes
+    /// a short deadline, and a step that holds the clear, to reach a timeout or a cancellation.
+    /// </summary>
+    /// <param name="session">The session whose context is replaced.</param>
+    /// <param name="host">The browser of the host.</param>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="blank">True for a blank clear (see <see cref="BlankArgument"/>).</param>
+    /// <param name="deadline">The deadline of the whole clear.</param>
+    /// <param name="step">
+    /// Null in production. A test hook awaited with the token of the deadline once the session
+    /// of the protocol is attached and before the clear calls go out, so nothing of the
+    /// session has changed yet.
+    /// </param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    internal static async Task<Answer> RunAsync(
+        HostSession session,
+        IHostBrowser host,
+        SiteProfile profile,
+        bool blank,
+        TimeSpan deadline,
+        Func<CancellationToken, Task>? step,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -95,9 +122,9 @@ internal static class CacheClear
         // The origin of the site with its host in the ASCII (punycode) form: the form the
         // protocol of the browser takes, and the one the answer shows, as every other line.
         string origin = SiteOrigin.Of(profile.BaseUrl);
-        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(_deadline);
-        CancellationToken token = deadline.Token;
+        using CancellationTokenSource clock = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        clock.CancelAfter(deadline);
+        CancellationToken token = clock.Token;
 
         // The fresh browser belongs to this method until the swap hands it to the session.
         SessionBrowser? pending = new(session, host);
@@ -105,7 +132,7 @@ internal static class CacheClear
         {
             // On the old context: nothing of the session changes until the swap. The state
             // of the login of the old context is read right before the fresh one opens.
-            await ClearAsync(context, page, origin, blank, token).ConfigureAwait(false);
+            await ClearAsync(context, page, origin, blank, step, token).ConfigureAwait(false);
 
             Answer? refusal = await OpenFreshAsync(pending, session, profile, context, token).ConfigureAwait(false);
             if (refusal is not null)
@@ -343,7 +370,12 @@ internal static class CacheClear
     // page loads nothing during the clear. The session of the protocol is detached in every
     // case.
     private static async Task ClearAsync(
-        IBrowserContext context, IPage page, string origin, bool blank, CancellationToken token)
+        IBrowserContext context,
+        IPage page,
+        string origin,
+        bool blank,
+        Func<CancellationToken, Task>? step,
+        CancellationToken token)
     {
         if (blank)
         {
@@ -358,6 +390,12 @@ internal static class CacheClear
         try
         {
             cdp = await made.WaitAsync(token).ConfigureAwait(false);
+            if (step is not null)
+            {
+                // A test holds the clear here (null in production).
+                await step(token).ConfigureAwait(false);
+            }
+
             await SendAsync(cdp, origin, token).ConfigureAwait(false);
         }
         finally
@@ -407,17 +445,26 @@ internal static class CacheClear
     }
 
     // Detaches the session of the protocol; the detach goes on without a waiter when the
-    // token stops the wait.
+    // token stops the wait, and its failure is read when it comes.
     private static async Task DetachAsync(ICDPSession cdp, CancellationToken token)
     {
+        Task? detach = null;
         try
         {
-            await cdp.DetachAsync().WaitAsync(token).ConfigureAwait(false);
+            detach = cdp.DetachAsync();
+            await detach.WaitAsync(token).ConfigureAwait(false);
         }
-        catch (Exception exception) when (
-            exception is PlaywrightException or TimeoutException or OperationCanceledException)
+        catch (OperationCanceledException)
         {
-            // The session is gone already, or the detach goes on without a waiter.
+            // The detach goes on without a waiter.
+            if (detach is not null)
+            {
+                HandOver.Observe(detach);
+            }
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            // The session is gone already.
         }
     }
 

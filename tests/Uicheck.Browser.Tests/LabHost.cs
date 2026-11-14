@@ -35,6 +35,10 @@ internal sealed class LabHost : IAsyncDisposable
     // The browser of the host with its count of contexts (made and still open).
     public CountingBrowser? Counting { get; private set; }
 
+    // The work the command "__probe" runs on the queue of the host with the session it is asked in: a test reaches the
+    // internal seams of the core with a live session this way (e.g. the clear of the cache with its deadline and step).
+    public Func<HostSession, CancellationToken, Task<Answer>>? Probe { get; set; }
+
     // The host gets the profile of the fixture; shape changes it after the login (the login always signs in on the
     // fixture), e.g. to give the site another base URL. Its browser is launched as the host of the executable launches
     // it: with the environment of this process given, so without the variables of the desktop (BrowserDesktop). There
@@ -188,7 +192,7 @@ internal sealed class LabHost : IAsyncDisposable
                 CountingBrowser counting = new(browser);
                 Counting = counting;
                 _browser = counting;
-                return (counting, [.. BrowserRegistration.Commands(counting), new PageGoneCommand(), new ThrowCommand(counting)]);
+                return (counting, [.. BrowserRegistration.Commands(counting), new PageGoneCommand(), new ThrowCommand(counting), new ProbeCommand(this)]);
             },
         };
         if (busyWait is { } wait)
@@ -221,6 +225,20 @@ internal sealed class LabHost : IAsyncDisposable
 
             browser.MarkDead();
             return Task.FromResult(new Answer("page gone", ExitCode.Ok));
+        }
+    }
+
+    // A command of the tests only: runs the probe the test set, in the session it is asked in, on the queue of the
+    // host like any other command (a session that never opened a page has no browser yet).
+    private sealed class ProbeCommand(LabHost lab) : IHostCommand
+    {
+        public string Name => "__probe";
+
+        public async Task<Answer> RunAsync(HostSession session, string[] args, CancellationToken cancellationToken)
+        {
+            Func<HostSession, CancellationToken, Task<Answer>> probe =
+                lab.Probe ?? throw new InvalidOperationException("no probe set");
+            return await probe(session, cancellationToken);
         }
     }
 
