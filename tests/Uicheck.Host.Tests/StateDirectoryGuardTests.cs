@@ -960,7 +960,7 @@ public sealed class StateDirectoryGuardTests : IDisposable
         StateDirectoryCheck check = StateDirectoryGuard.Prepare(dir, isPrivileged: true, owner: null);
 
         Assert.Equal(StateDirectoryRefusal.Privileged, check.Refusal);
-        Assert.Equal("refusing to run as root: " + dir, check.Message);
+        Assert.Equal("refusing to run as root or elevated: " + dir, check.Message);
     }
 
     [Fact]

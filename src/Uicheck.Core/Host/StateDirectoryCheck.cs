@@ -68,7 +68,7 @@ public sealed record StateDirectoryCheck
             StateDirectoryRefusal.SymbolicLink => "state directory is a symbolic link: " + path,
             StateDirectoryRefusal.ForeignOwner =>
                 "state directory does not belong to the current user: " + path,
-            StateDirectoryRefusal.Privileged => "refusing to run as root: " + path,
+            StateDirectoryRefusal.Privileged => "refusing to run as root or elevated: " + path,
             StateDirectoryRefusal.ForeignParent =>
                 "state directory parent is writable by others: " + path,
             StateDirectoryRefusal.ForeignParentOwner =>

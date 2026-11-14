@@ -1,5 +1,7 @@
+using System.Runtime.Versioning;
 using System.Text;
 using Uicheck.Core.Host;
+using Uicheck.Core.Sites;
 
 namespace Uicheck.Core.Park;
 
@@ -313,24 +315,98 @@ public static class ParkDirGuard
             return ParkedOutside;
         }
 
-        if (!BelongsToUser(directory, owner))
-        {
-            return ParkedForeign;
-        }
-
-        return IsWritableByOthers(directory) ? ParkedWritable : null;
+        return UserRefusal(directory, owner, WindowsDacl.Scope.Parked);
     }
 
     // The directory of the park must belong to the user that runs now, and no other may
     // write in it: another user could swap what the park writes.
-    private static string? OwnerRefusal(string full, IStateDirectoryOwner? owner)
+    private static string? OwnerRefusal(string full, IStateDirectoryOwner? owner) =>
+        UserRefusal(full, owner, WindowsDacl.Scope.Park);
+
+    // The directory of the park, or one of its directories, belongs to the user that runs
+    // now, and neither the group nor the others may write in it, on Unix; on Windows its
+    // owner and its DACL tell it (see WindowsDacl.Decide).
+    private static string? UserRefusal(string directory, IStateDirectoryOwner? owner, WindowsDacl.Scope scope)
     {
-        if (!BelongsToUser(full, owner))
+        if (OperatingSystem.IsWindows())
         {
-            return Foreign;
+            return WindowsRefusal(directory, scope);
         }
 
-        return IsWritableByOthers(full) ? Writable : null;
+        bool parked = scope is WindowsDacl.Scope.Parked;
+        if (!StateDirectoryGuard.BelongsToCurrentUser(directory, owner))
+        {
+            return parked ? ParkedForeign : Foreign;
+        }
+
+        UnixFileMode mode = File.GetUnixFileMode(directory);
+        bool writable = mode.HasFlag(UnixFileMode.GroupWrite) || mode.HasFlag(UnixFileMode.OtherWrite);
+        if (!writable)
+        {
+            return null;
+        }
+
+        return parked ? ParkedWritable : Writable;
+    }
+
+    // The rule of a directory on Windows: its owner and its DACL are read into plain values,
+    // and the decision is taken on them.
+    [SupportedOSPlatform("windows")]
+    private static string? WindowsRefusal(string directory, WindowsDacl.Scope scope) =>
+        Reason(WindowsDacl.Check(directory, scope), scope);
+
+    /// <summary>
+    /// The decision of the rule of a directory of the park on Windows, on plain values (see
+    /// <see cref="WindowsDacl.Decide"/>), said in the line of the park.
+    /// </summary>
+    /// <param name="entries">
+    /// The entries of the DACL: the security identifier of the account as text, the access
+    /// mask (the generic bits too), whether it is inherited, whether it is inherit-only and
+    /// whether it allows.
+    /// </param>
+    /// <param name="userSid">The security identifier of the user that runs now, or null.</param>
+    /// <param name="ownerSid">The security identifier of the owner of the directory, or null.</param>
+    /// <param name="scope">Which rule applies.</param>
+    /// <returns>The reason of the refusal, or null when the directory passes.</returns>
+    internal static string? WindowsDaclRefusal(
+        IReadOnlyList<(string Sid, int Rights, bool IsInherited, bool InheritOnly, bool IsAllow)> entries,
+        string? userSid,
+        string? ownerSid,
+        WindowsDacl.Scope scope) =>
+        Reason(WindowsDacl.Decide(entries, userSid, ownerSid, scope), scope);
+
+    // The line of the park for the answer of the rule: the owner or a grant to another
+    // account, by the directory it was about; on an ancestor both are one line.
+    private static string? Reason(WindowsDacl.Refusal? refusal, WindowsDacl.Scope scope)
+    {
+        return refusal switch
+        {
+            null => null,
+            WindowsDacl.Refusal.ForeignOwner => ForeignReason(scope),
+            _ => WritableReason(scope),
+        };
+    }
+
+    // The reason of a refusal for the owner of a directory of the rule.
+    private static string ForeignReason(WindowsDacl.Scope scope)
+    {
+        return scope switch
+        {
+            WindowsDacl.Scope.Park or WindowsDacl.Scope.File => Foreign,
+            WindowsDacl.Scope.Parked => ParkedForeign,
+            _ => ForeignAncestor,
+        };
+    }
+
+    // The reason of a refusal for a grant to another account on a directory of the rule.
+    private static string WritableReason(WindowsDacl.Scope scope)
+    {
+        return scope switch
+        {
+            WindowsDacl.Scope.Park or WindowsDacl.Scope.File => Writable,
+            WindowsDacl.Scope.Parked => ParkedWritable,
+            _ => ForeignAncestor,
+        };
     }
 
     // Every ancestor of the directory of the park, up to the root, takes the rule of the
@@ -338,21 +414,18 @@ public static class ParkDirGuard
     // in it. An ancestor that the group or the others may write to is refused unless it is
     // sticky, the way /tmp is; with the proof of the layer, an ancestor that belongs neither
     // to the user nor to the root is refused too, and so is one whose owner cannot be read.
-    // Windows keeps the mode to its own security model: the state directory skips the walk
-    // there, and so does the park. No ancestor is a link: the look at the directory refused
-    // a link on the way already. Nothing is written here.
+    // On Windows the DACL tells it: an ancestor is refused when it grants another account a
+    // right that replaces the park (see WindowsDacl.Decide: deleting what is in it,
+    // deleting it, setting its DACL or taking it; adding to it is no replacing), and when
+    // it belongs neither to the user nor to the system. No ancestor is
+    // a link: the look at the directory refused a link on the way already. Nothing is
+    // written here.
     private static string? AncestorRefusal(string full, IStateDirectoryOwner? owner)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return null;
-        }
-
         string? current = Path.GetDirectoryName(full);
         while (!string.IsNullOrEmpty(current))
         {
-            if (!StateDirectoryGuard.ParentIsSafe(current) ||
-                !StateDirectoryGuard.BelongsToUserOrRoot(current, owner))
+            if (!IsSafeAncestor(current, owner))
             {
                 return ForeignAncestor;
             }
@@ -369,35 +442,49 @@ public static class ParkDirGuard
         return null;
     }
 
+    // One ancestor of the directory of the park: no other account may replace the park in
+    // it, and it belongs to the user or to the root (to the system on Windows).
+    private static bool IsSafeAncestor(string ancestor, IStateDirectoryOwner? owner)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsRefusal(ancestor, WindowsDacl.Scope.Ancestor) is null;
+        }
+
+        return StateDirectoryGuard.ParentIsSafe(ancestor) &&
+            StateDirectoryGuard.BelongsToUserOrRoot(ancestor, owner);
+    }
+
+    // Tells whether a directory of the park belongs to the user that runs now: on Windows
+    // its owner is the user, read from its security descriptor (the proof of the layer is a
+    // number of a Unix system); elsewhere by the rule of the state directory.
+    private static bool IsUsersOwn(string directory, IStateDirectoryOwner? owner)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsDacl.BelongsToCurrentUser(directory);
+        }
+
+        return StateDirectoryGuard.BelongsToCurrentUser(directory, owner);
+    }
+
     /// <summary>
-    /// Tells whether the directory belongs to the user that runs now, by the rule of the
-    /// state directory. Windows keeps the owner to its own security model: the state
-    /// directory skips the look there, and so does the park.
+    /// Tells whether the directory, or the file, belongs to the user that runs now: on
+    /// Windows its owner is the user that runs now, read from its security descriptor, the
+    /// rule of the directory of the park; elsewhere by the rule of the state directory.
     /// </summary>
-    /// <param name="directory">The directory.</param>
+    /// <param name="directory">The directory, or the file.</param>
     /// <param name="owner">
     /// The proof that a directory belongs to the user that runs now; without it the mode of
-    /// the directory, which only its owner may change, is the proof.
+    /// the directory, which only its owner may change, is the proof. Windows does not take
+    /// it: the proof is a number of a Unix system.
     /// </param>
     /// <returns>True when the directory belongs to the user that runs now.</returns>
     [CLSCompliant(false)]
     public static bool BelongsToUser(string directory, IStateDirectoryOwner? owner)
     {
         ArgumentNullException.ThrowIfNull(directory);
-        return OperatingSystem.IsWindows() || StateDirectoryGuard.BelongsToCurrentUser(directory, owner);
-    }
-
-    // Tells whether the group or the others may write in the directory, on Unix.
-    private static bool IsWritableByOthers(string directory)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            // Windows keeps the mode of the directory to its own security model.
-            return false;
-        }
-
-        UnixFileMode mode = File.GetUnixFileMode(directory);
-        return mode.HasFlag(UnixFileMode.GroupWrite) || mode.HasFlag(UnixFileMode.OtherWrite);
+        return IsUsersOwn(directory, owner);
     }
 
     // The whole path, without the separator at the end: the look at a link follows the
@@ -485,17 +572,18 @@ public static class ParkDirGuard
         }
 
         // Another user may have made the directory between the look and the making.
-        return BelongsToUser(directory, owner) ? null : ParkedForeign;
+        return IsUsersOwn(directory, owner) ? null : ParkedForeign;
     }
 
     // Makes the directory with the mode of the user alone. The mode is set again after the
-    // making, because the mode of a new directory comes out of the umask of the shell.
+    // making, because the mode of a new directory comes out of the umask of the shell. On
+    // Windows the directory is made with the protected DACL of the user alone, the one of
+    // the state directory.
     private static void CreateOwnerOnly(string directory)
     {
         if (OperatingSystem.IsWindows())
         {
-            // Windows keeps the mode of the directory to its own security model.
-            Directory.CreateDirectory(directory);
+            StateDirectoryGuard.CreateUserOnlyOnWindows(directory);
             return;
         }
 

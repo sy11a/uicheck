@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Uicheck.Core.Sites;
 
 namespace Uicheck.Core.Host;
 
@@ -40,9 +41,10 @@ public static class StateDirectoryGuard
     /// seen as a link.
     /// </param>
     /// <param name="isPrivileged">
-    /// Tells whether the process runs as root: a privileged process writes everywhere, so
-    /// the owner of the directory cannot be proven. The caller of the core says it: the
-    /// core does not ask the process about itself.
+    /// Tells whether the process runs as root, or elevated on Windows: a privileged process
+    /// writes everywhere, so the owner of the directory cannot be proven, and the host
+    /// refuses to run on every system. The caller of the core says it: the core does not ask
+    /// the process about itself.
     /// </param>
     /// <param name="owner">
     /// The proof that the directory belongs to the user that runs now: the layer that owns
@@ -91,7 +93,7 @@ public static class StateDirectoryGuard
 
             if (OperatingSystem.IsWindows())
             {
-                return PrepareWindows(full);
+                return PrepareWindows(full, isPrivileged);
             }
 
             // The rest of the guard is Unix only.
@@ -125,8 +127,16 @@ public static class StateDirectoryGuard
     // the user, which no other user may write to; only a UICHECK_STATE_DIR in a place others
     // may write to is.
     [SupportedOSPlatform("windows")]
-    private static StateDirectoryCheck PrepareWindows(string path)
+    private static StateDirectoryCheck PrepareWindows(string path, bool isPrivileged)
     {
+        // An elevated process writes everywhere, the way root does on Unix: the owner of the
+        // directory cannot be proven, so the host refuses to run at all, before anything is
+        // made or set.
+        if (isPrivileged)
+        {
+            return StateDirectoryCheck.Refused(StateDirectoryRefusal.Privileged, path);
+        }
+
         DirectoryInfo directory = new(path);
         if (directory.LinkTarget is not null)
         {
@@ -161,7 +171,7 @@ public static class StateDirectoryGuard
             return StateDirectoryCheck.Refused(StateDirectoryRefusal.SymbolicLink, path);
         }
 
-        if (!BelongsToCurrentUserOnWindows(directory))
+        if (!WindowsDacl.BelongsToCurrentUser(path))
         {
             return StateDirectoryCheck.Refused(StateDirectoryRefusal.ForeignOwner, path);
         }
@@ -169,29 +179,11 @@ public static class StateDirectoryGuard
         return StateDirectoryCheck.Ready;
     }
 
-    // Tells whether the directory belongs to the user that runs now on Windows: its owner is
-    // the user, or the Administrators group when the process runs elevated, the owner
-    // Windows gives a new object of an elevated process.
+    // Makes the directory on Windows with the protected DACL of the user alone, the one the
+    // state directory gets. The directory of the park makes its directories this way.
     [SupportedOSPlatform("windows")]
-    private static bool BelongsToCurrentUserOnWindows(DirectoryInfo directory)
-    {
-        IdentityReference? ownerOfDirectory = directory
-            .GetAccessControl(AccessControlSections.Owner)
-            .GetOwner(typeof(SecurityIdentifier));
-        if (ownerOfDirectory is not SecurityIdentifier sid)
-        {
-            return false;
-        }
-
-        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-        if (identity.User is { } user && sid == user)
-        {
-            return true;
-        }
-
-        SecurityIdentifier administrators = new(WellKnownSidType.BuiltinAdministratorsSid, domainSid: null);
-        return sid == administrators && new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-    }
+    internal static void CreateUserOnlyOnWindows(string path) =>
+        new DirectoryInfo(path).Create(UserOnlyDirectorySecurity());
 
     // The security of the state directory on Windows: a protected DACL, with no
     // inheritance from above, and one rule, full control for the user that runs now, which

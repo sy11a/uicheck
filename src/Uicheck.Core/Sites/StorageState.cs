@@ -119,7 +119,12 @@ public static partial class StorageState
                 return StorageStateUse.None;
             }
 
-            if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(path) & ForeignBits) is not UnixFileMode.None)
+            if (OperatingSystem.IsWindows())
+            {
+                return ReadUserOnlyOnWindows(path);
+            }
+
+            if ((File.GetUnixFileMode(path) & ForeignBits) is not UnixFileMode.None)
             {
                 // The file has bits for the group or for others.
                 return StorageStateUse.Refused(path);
@@ -134,6 +139,36 @@ public static partial class StorageState
             // The file cannot be read: there is no login to use.
             return StorageStateUse.None;
         }
+    }
+
+    // Reads the state of the login on Windows: the file is opened, and its owner and its
+    // DACL are read on the handle before a byte of it is: the owner must be the user that
+    // runs now, and no other account may change it, by the rule of a file of the park (see
+    // WindowsDacl.Decide). What the path showed may have been swapped since the look at the
+    // link: the handle is the file that is read. A DACL that cannot be read, or holds an
+    // entry the rule cannot weigh, is refused.
+    [SupportedOSPlatform("windows")]
+    private static StorageStateUse ReadUserOnlyOnWindows(string path)
+    {
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        bool refused;
+        try
+        {
+            refused = WindowsDacl.Check(stream) is not null;
+        }
+        catch (Exception exception) when (exception is not null)
+        {
+            // A rule that fails in any way is no proof: the file is refused.
+            refused = true;
+        }
+
+        if (refused)
+        {
+            return StorageStateUse.Refused(path);
+        }
+
+        using StreamReader reader = new(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return StorageStateUse.Ready(reader.ReadToEnd());
     }
 
     // The security of the file of the login on Windows: a protected DACL, with no

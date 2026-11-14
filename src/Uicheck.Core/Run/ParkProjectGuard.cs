@@ -2,6 +2,7 @@ using System.Xml;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Park;
+using Uicheck.Core.Sites;
 
 namespace Uicheck.Core.Run;
 
@@ -432,13 +433,22 @@ public static class ParkProjectGuard
     // of the layer the owner of the open file is read on its handle, a read alone: nothing of
     // the directory of the park changes, its metadata included (a run writes nothing there).
     // Without it (the dry check of park and of a test, which pass no proof) only the owner
-    // of a file may change its mode, so the mode it has is set again on the handle. Windows
-    // keeps the owner to its own security model.
+    // of a file may change its mode, so the mode it has is set again on the handle. On
+    // Windows the owner of the open file is read on its handle and must be the user that
+    // runs now; an owner that cannot be read is refused.
     private static bool HandleBelongsToUser(FileStream stream, string path, IStateDirectoryOwner? owner)
     {
         if (OperatingSystem.IsWindows())
         {
-            return true;
+            try
+            {
+                return WindowsDacl.BelongsToCurrentUser(stream);
+            }
+            catch (Exception exception) when (exception is not null)
+            {
+                // A proof that fails in any way is no proof: the file is refused.
+                return false;
+            }
         }
 
         if (owner is not null)
@@ -467,13 +477,22 @@ public static class ParkProjectGuard
         }
     }
 
-    // Tells whether the group or the others may write the file of the stream, on Unix.
+    // Tells whether the group or the others may write the file of the stream, on Unix; on
+    // Windows whether its DACL, read on the handle, lets another account change it, or its
+    // owner is not the user (an owner may always set the DACL), by the rule of a file of the
+    // park (see WindowsDacl.Decide). A DACL that cannot be read is refused.
     private static bool IsWritableByOthers(FileStream stream)
     {
         if (OperatingSystem.IsWindows())
         {
-            // Windows keeps the mode of the file to its own security model.
-            return false;
+            try
+            {
+                return WindowsDacl.Check(stream) is not null;
+            }
+            catch (Exception exception) when (exception is not null)
+            {
+                return true;
+            }
         }
 
         UnixFileMode mode = File.GetUnixFileMode(stream.SafeFileHandle);
@@ -488,13 +507,21 @@ public static class ParkProjectGuard
         return names;
     }
 
-    // Tells whether the group or the others may write the file, on Unix.
+    // Tells whether the group or the others may write the file, on Unix; on Windows whether
+    // its DACL lets another account change it, or its owner is not the user, by the rule of
+    // a file of the park (see WindowsDacl.Decide). A DACL that cannot be read is refused.
     private static bool IsWritableByOthers(string path)
     {
         if (OperatingSystem.IsWindows())
         {
-            // Windows keeps the mode of the file to its own security model.
-            return false;
+            try
+            {
+                return WindowsDacl.Check(path, WindowsDacl.Scope.File) is not null;
+            }
+            catch (Exception exception) when (exception is not null)
+            {
+                return true;
+            }
         }
 
         UnixFileMode mode = File.GetUnixFileMode(path);
