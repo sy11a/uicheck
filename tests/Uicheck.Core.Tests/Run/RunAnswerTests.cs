@@ -60,6 +60,12 @@ public sealed class RunAnswerTests
         Assert.Equal("no parked test in: parked", RunAnswer.NoParkedFile);
         Assert.Equal("no parkDir for site lab", RunAnswer.NoParkDir("lab"));
         Assert.Equal("parkDir refused: is a link", RunAnswer.ParkDirRefused("is a link"));
+        Assert.Equal("parkDir refused: is a link", RunAnswer.ParkDirRefused("is a link", path: null));
+
+        // The refusal for an ancestor names it: the user cannot tell which one it is otherwise.
+        Assert.Equal(
+            "parkDir refused: has an ancestor others can change: /srv/top",
+            RunAnswer.ParkDirRefused("has an ancestor others can change", "/srv/top"));
         Assert.Equal("test project refused: is a link", RunAnswer.TestProjectRefused("is a link"));
         Assert.Equal("bad screen: p\"x;y\"", RunAnswer.BadScreen("x;y"));
         Assert.Equal("bad screen: p\"\"", RunAnswer.BadScreen(item: null));

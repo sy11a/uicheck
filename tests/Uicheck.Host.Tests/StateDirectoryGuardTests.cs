@@ -791,6 +791,7 @@ public sealed class StateDirectoryGuardTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public void Prepare_GitDirectoryInAnAncestor_IsRefusedWithUsageCode()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         string repo = MakeDirectory("repo", OwnerOnly);
         _ = Directory.CreateDirectory(Path.Combine(repo, ".git"));
         string dir = Path.Combine(repo, "deep", "state");
@@ -808,6 +809,7 @@ public sealed class StateDirectoryGuardTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public void Prepare_GitFileInAnAncestor_IsRefusedWithUsageCode()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         string worktree = MakeDirectory("worktree", OwnerOnly);
         File.WriteAllText(Path.Combine(worktree, ".git"), "gitdir: /elsewhere");
         string dir = Path.Combine(worktree, "state");

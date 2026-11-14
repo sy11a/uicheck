@@ -640,6 +640,10 @@ public sealed class ParkDirGuardTests : IDisposable
     [InlineData("SalesOrderSave.d")]
     public void StaleEntry_ACsFileOrAnythingThatStartsWithTheNameAndADot_IsFoundWithItsOwnName(string entry)
     {
+        // Win32 strips a trailing dot of a name: the file is made as SalesOrderSave, which is no such entry.
+        Assert.SkipWhen(
+            OperatingSystem.IsWindows() && entry.EndsWith('.'),
+            "a name with a trailing dot (Win32 strips it)");
         _ = Directory.CreateDirectory(_world.Pending);
         File.WriteAllText(Path.Combine(_world.Pending, entry), "x");
 
@@ -861,6 +865,7 @@ public sealed class ParkDirGuardTests : IDisposable
 
             Assert.False(check.IsAccepted);
             Assert.Equal(ForeignAncestor, check.Refusal);
+            Assert.Equal(ancestor, check.RefusedPath);
             Assert.Null(check.Accepted);
             Assert.Equal(before, _world.Snapshot());
             Assert.False(Directory.Exists(Path.Combine(deep.Park, "parked")));
@@ -914,6 +919,7 @@ public sealed class ParkDirGuardTests : IDisposable
 
         Assert.False(check.IsAccepted);
         Assert.Equal(ForeignAncestor, check.Refusal);
+        Assert.Equal(Ancestor(grandparent, deep), check.RefusedPath);
         Assert.Equal(before, _world.Snapshot());
     }
 
@@ -947,8 +953,8 @@ public sealed class ParkDirGuardTests : IDisposable
         ParkDirCheck unknown = Check(deep.Park, _world.State, new FakeOwner().Owning(ancestor, owner: null));
         ParkDirCheck throwing = Check(deep.Park, _world.State, new FakeOwner().Throwing(ancestor, new InvalidOperationException("x")));
 
-        Assert.Equal(ForeignAncestor, unknown.Refusal);
-        Assert.Equal(ForeignAncestor, throwing.Refusal);
+        Assert.Equal((ForeignAncestor, ancestor), (unknown.Refusal, unknown.RefusedPath));
+        Assert.Equal((ForeignAncestor, ancestor), (throwing.Refusal, throwing.RefusedPath));
         Assert.Equal(before, _world.Snapshot());
     }
 

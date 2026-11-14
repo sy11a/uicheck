@@ -314,7 +314,7 @@ internal sealed class RunCommand
         ParkDirCheck park = ParkDirGuard.Look(parkDir, paths.StateDirectory, StateDirectoryOwner.Instance);
         if (park.Refusal is { } reason)
         {
-            refused = Usage(RunAnswer.ParkDirRefused(reason));
+            refused = Usage(RunAnswer.ParkDirRefused(reason, park.RefusedPath));
             return false;
         }
 

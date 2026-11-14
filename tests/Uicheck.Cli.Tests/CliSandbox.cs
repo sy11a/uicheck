@@ -86,8 +86,10 @@ internal sealed class CliSandbox : IDisposable
         string? originalHeadless = Environment.GetEnvironmentVariable(HeadlessVariable);
         Dictionary<string, string?> originalMore = Variables.Keys.ToDictionary(
             name => name, name => Environment.GetEnvironmentVariable(name), StringComparer.Ordinal);
-        using StringWriter capturedOut = new();
-        using StringWriter capturedError = new();
+        // The product ends its lines with WriteLine: the captured lines end with "\n" on every OS (Windows writes
+        // "\r\n" otherwise), which is what the tests compare.
+        using StringWriter capturedOut = new() { NewLine = "\n" };
+        using StringWriter capturedError = new() { NewLine = "\n" };
         try
         {
             Console.SetOut(capturedOut);

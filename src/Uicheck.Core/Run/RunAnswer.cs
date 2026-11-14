@@ -97,6 +97,9 @@ public static class RunAnswer
     // The number of characters a line may hold.
     private const int Cap = 8000;
 
+    // The longest path a line shows, the one of park.
+    private const int MaxShownPath = 4096;
+
     // The tail of the stale refusal.
     private const string NothingRan = "; nothing ran (--allow-stale runs anyway)";
 
@@ -123,6 +126,16 @@ public static class RunAnswer
     /// <param name="reason">The fixed phrase of the guard.</param>
     /// <returns>The line.</returns>
     public static string ParkDirRefused(string reason) => "parkDir refused: " + reason;
+
+    /// <summary>
+    /// The line when the guard of the directory of the park refuses it for a path on its way
+    /// (the ancestor others can change), which the line names.
+    /// </summary>
+    /// <param name="reason">The fixed phrase of the guard.</param>
+    /// <param name="path">The path the refusal is about, or null when it is the directory of the park.</param>
+    /// <returns>The line.</returns>
+    public static string ParkDirRefused(string reason, string? path) =>
+        path is null ? ParkDirRefused(reason) : ParkDirRefused(reason) + ": " + PageText.LocalPath(path, MaxShownPath);
 
     /// <summary>
     /// The line when the guard of the test project refuses it.

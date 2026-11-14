@@ -19,12 +19,13 @@ public sealed record ParkDirCheck
     /// </summary>
     public const string LocalRepository = "local";
 
-    private ParkDirCheck(string? accepted, string? pending, string? repository, string? refusal)
+    private ParkDirCheck(string? accepted, string? pending, string? repository, string? refusal, string? refusedPath)
     {
         Accepted = accepted;
         Pending = pending;
         Repository = repository;
         Refusal = refusal;
+        RefusedPath = refusedPath;
     }
 
     /// <summary>
@@ -51,6 +52,13 @@ public sealed record ParkDirCheck
     public string? Refusal { get; }
 
     /// <summary>
+    /// The path the refusal is about when it is not the directory of the park itself (the
+    /// ancestor others can change); null otherwise. The caller prints it in place of the
+    /// directory of the park.
+    /// </summary>
+    public string? RefusedPath { get; }
+
+    /// <summary>
     /// Tells whether the directory of the park was accepted.
     /// </summary>
     public bool IsAccepted => Refusal is null;
@@ -67,7 +75,7 @@ public sealed record ParkDirCheck
         ArgumentNullException.ThrowIfNull(accepted);
         ArgumentNullException.ThrowIfNull(pending);
         ArgumentNullException.ThrowIfNull(repository);
-        return new ParkDirCheck(accepted, pending, repository, refusal: null);
+        return new ParkDirCheck(accepted, pending, repository, refusal: null, refusedPath: null);
     }
 
     /// <summary>
@@ -78,6 +86,19 @@ public sealed record ParkDirCheck
     public static ParkDirCheck Refused(string reason)
     {
         ArgumentNullException.ThrowIfNull(reason);
-        return new ParkDirCheck(accepted: null, pending: null, repository: null, refusal: reason);
+        return new ParkDirCheck(accepted: null, pending: null, repository: null, refusal: reason, refusedPath: null);
+    }
+
+    /// <summary>
+    /// The answer when the directory of the park is refused for another path on its way.
+    /// </summary>
+    /// <param name="reason">The fixed short phrase that says why.</param>
+    /// <param name="path">The path the refusal is about (an ancestor of the directory of the park).</param>
+    /// <returns>The answer of the guard.</returns>
+    public static ParkDirCheck Refused(string reason, string path)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        ArgumentNullException.ThrowIfNull(path);
+        return new ParkDirCheck(accepted: null, pending: null, repository: null, refusal: reason, refusedPath: path);
     }
 }

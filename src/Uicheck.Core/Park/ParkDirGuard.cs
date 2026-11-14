@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using Uicheck.Core.Host;
@@ -10,8 +11,15 @@ namespace Uicheck.Core.Park;
 /// in it, so the guard fails closed (decision 0002 B8). No git process is ever started, so
 /// nothing can be pushed; nothing here deletes or overwrites a file.
 /// </summary>
-public static class ParkDirGuard
+public static partial class ParkDirGuard
 {
+    // The kinds of drive GetDriveTypeW tells that hold a local volume of the machine.
+    private const uint DriveRemovable = 2;
+    private const uint DriveFixed = 3;
+
+    // The room for the answer of GetVolumePathNameW and QueryDosDeviceW, in characters.
+    private const int NativePathLength = 1024;
+
     // The reasons of a refusal: fixed short phrases, never the text of a journal or a page.
     private const string NotRooted = "not a rooted path";
     private const string Missing = "does not exist";
@@ -259,10 +267,19 @@ public static class ParkDirGuard
         string pending = Path.Combine(accepted, PendingName);
         string? refusal = DirectoryRefusal(full)
             ?? StateRefusal(full, FullPath(stateDirectory))
-            ?? OwnerRefusal(full, owner)
-            ?? AncestorRefusal(full, owner)
-            ?? ExistingRefusal(full, accepted, owner)
-            ?? ExistingRefusal(full, pending, owner);
+            ?? OwnerRefusal(full, owner);
+        if (refusal is not null)
+        {
+            return ParkDirCheck.Refused(refusal);
+        }
+
+        // The line names the ancestor: the user cannot tell which one it is otherwise.
+        if (RefusedAncestor(full, owner) is { } ancestor)
+        {
+            return ParkDirCheck.Refused(ForeignAncestor, ancestor);
+        }
+
+        refusal = ExistingRefusal(full, accepted, owner) ?? ExistingRefusal(full, pending, owner);
         if (refusal is not null)
         {
             return ParkDirCheck.Refused(refusal);
@@ -417,21 +434,24 @@ public static class ParkDirGuard
     // On Windows the DACL tells it: an ancestor is refused when it grants another account a
     // right that replaces the park (see WindowsDacl.Decide: deleting what is in it,
     // deleting it, setting its DACL or taking it; adding to it is no replacing), and when
-    // it belongs neither to the user nor to the system. No ancestor is
-    // a link: the look at the directory refused a link on the way already. Nothing is
-    // written here.
-    private static string? AncestorRefusal(string full, IStateDirectoryOwner? owner)
+    // it belongs neither to the user nor to the system. On the root of a local volume the
+    // right to delete it does not count: such a root cannot be deleted or renamed (see
+    // WindowsDacl.Scope.RootAncestor). No ancestor is a link: the look at the directory
+    // refused a link on the way already. Nothing is written here. The answer is the first
+    // ancestor refused, or null when every one passes.
+    private static string? RefusedAncestor(string full, IStateDirectoryOwner? owner)
     {
         string? current = Path.GetDirectoryName(full);
         while (!string.IsNullOrEmpty(current))
         {
-            if (!IsSafeAncestor(current, owner))
+            string? parent = Path.GetDirectoryName(current);
+            bool root = string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal);
+            if (!IsSafeAncestor(current, root, owner))
             {
-                return ForeignAncestor;
+                return current;
             }
 
-            string? parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
+            if (root)
             {
                 break;
             }
@@ -443,16 +463,201 @@ public static class ParkDirGuard
     }
 
     // One ancestor of the directory of the park: no other account may replace the park in
-    // it, and it belongs to the user or to the root (to the system on Windows).
-    private static bool IsSafeAncestor(string ancestor, IStateDirectoryOwner? owner)
+    // it, and it belongs to the user or to the root (to the system on Windows). The root of
+    // the path takes the rule of the root of a volume on Windows only when Windows confirms it
+    // as the root of a local volume (see IsLocalVolumeRoot).
+    private static bool IsSafeAncestor(string ancestor, bool root, IStateDirectoryOwner? owner)
     {
         if (OperatingSystem.IsWindows())
         {
-            return WindowsRefusal(ancestor, WindowsDacl.Scope.Ancestor) is null;
+            WindowsDacl.Scope scope = root && IsLocalVolumeRoot(ancestor)
+                ? WindowsDacl.Scope.RootAncestor
+                : WindowsDacl.Scope.Ancestor;
+            return WindowsRefusal(ancestor, scope) is null;
         }
 
         return StateDirectoryGuard.ParentIsSafe(ancestor) &&
             StateDirectoryGuard.BelongsToUserOrRoot(ancestor, owner);
+    }
+
+    // Tells whether Windows confirms the root of a whole path as the root of a local volume:
+    // the text must have the shape of one (see IsConfirmedVolumeRoot), and the three answers
+    // of Windows are asked for it: the volume path of the root, the kind of its drive and,
+    // for a drive letter, the device the letter names. A subst drive (Z:\ on C:\folder) is an
+    // ordinary folder, a mapped drive lies on another machine: neither is confirmed. Any call
+    // that fails is no proof: the root keeps the rule of every ancestor. A subst or remapped
+    // letter keeps that strict rule on its root only: the real ancestors of the folder behind
+    // it (C:\ and C:\folder for Z:\ on C:\folder) are not walked.
+    [SupportedOSPlatform("windows")]
+    private static bool IsLocalVolumeRoot(string root)
+    {
+        string normal = root.Replace('/', '\\');
+        if (VolumeRootShape(normal) is VolumeRootKind.None)
+        {
+            return false;
+        }
+
+        try
+        {
+            string? volumePath = VolumePathName(normal);
+            uint driveType = NativeMethods.GetDriveType(normal);
+            string? letter = DriveLetter(normal);
+            string? dosDevice = letter is null ? null : DosDeviceTarget(letter);
+            return IsConfirmedVolumeRoot(normal, volumePath, driveType, dosDevice);
+        }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The decision whether the root of a whole path on Windows is confirmed as the root of a
+    /// local volume, on the answers of Windows. The root must have the shape of one: a drive
+    /// (C:\), the same through a device path (\\?\C:\, \\.\C:\), or a volume by its name
+    /// (\\?\Volume{...}\), with the separator at the end. The volume path of the root must be
+    /// the root itself (case-insensitive), its drive fixed or removable, and for a drive letter
+    /// the letter must name a device itself (\Device\HarddiskVolume3), never a path (\??\...,
+    /// a subst drive) nor a folder on a device (\Device\HarddiskVolume3\some\folder).
+    /// A missing answer is no proof.
+    /// </summary>
+    /// <param name="root">The root of the path.</param>
+    /// <param name="volumePath">The answer of GetVolumePathNameW for the root, or null when it failed.</param>
+    /// <param name="driveType">The answer of GetDriveTypeW for the root.</param>
+    /// <param name="dosDevice">
+    /// The first target of QueryDosDeviceW for the drive letter (X:), or null when it failed
+    /// or the root names no drive letter.
+    /// </param>
+    /// <returns>True when the root is confirmed as the root of a local volume.</returns>
+    internal static bool IsConfirmedVolumeRoot(string root, string? volumePath, uint driveType, string? dosDevice)
+    {
+        string normal = root.Replace('/', '\\');
+        VolumeRootKind kind = VolumeRootShape(normal);
+        if (kind is VolumeRootKind.None ||
+            volumePath is null ||
+            !string.Equals(volumePath.Replace('/', '\\'), normal, StringComparison.OrdinalIgnoreCase) ||
+            driveType is not (DriveFixed or DriveRemovable))
+        {
+            return false;
+        }
+
+        return kind is VolumeRootKind.Volume || IsDeviceTarget(dosDevice);
+    }
+
+    // The target of a drive letter names a device itself (\Device\HarddiskVolume3, a trailing
+    // separator aside): a raw target (DefineDosDevice with DDD_RAW_TARGET_PATH) may name a
+    // folder on a device (\Device\HarddiskVolume3\some\folder), which is no root of a volume.
+    private static bool IsDeviceTarget(string? dosDevice)
+    {
+        const string Prefix = @"\Device\";
+        if (dosDevice?.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) is not true)
+        {
+            return false;
+        }
+
+        string name = dosDevice[Prefix.Length..];
+        if (name.EndsWith('\\'))
+        {
+            name = name[..^1];
+        }
+
+        return name.Length > 0 && !name.Contains('\\', StringComparison.Ordinal);
+    }
+
+    // The shape of the root of a whole path: a drive letter, directly or through a device
+    // path, or a volume by its name, always with the separator at the end. The root of a
+    // share on the network (\\server\share, \\?\UNC\server\share) is a directory of the
+    // server, and any other device path is no proof: neither has the shape.
+    private static VolumeRootKind VolumeRootShape(string normal)
+    {
+        if (!normal.StartsWith(@"\\?\", StringComparison.Ordinal) &&
+            !normal.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            return IsDriveRoot(normal) ? VolumeRootKind.Drive : VolumeRootKind.None;
+        }
+
+        string device = normal[4..];
+        if (IsDriveRoot(device))
+        {
+            return VolumeRootKind.Drive;
+        }
+
+        int close = device.IndexOf('}', StringComparison.Ordinal);
+        return device.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase) &&
+            close > 0 &&
+            device[(close + 1)..] is @"\"
+            ? VolumeRootKind.Volume
+            : VolumeRootKind.None;
+    }
+
+    // The drive letter of a root of the shape of a drive, with its colon (C:), or null.
+    private static string? DriveLetter(string normal)
+    {
+        if (IsDriveRoot(normal))
+        {
+            return normal[..2];
+        }
+
+        return normal.Length is 7 && IsDriveRoot(normal[4..]) ? normal[4..6] : null;
+    }
+
+    // Tells whether the text is the root of a drive: a letter, a colon and a separator.
+    private static bool IsDriveRoot(string root) =>
+        root.Length is 3 && char.IsAsciiLetter(root[0]) && root[1] is ':' && root[2] is '\\';
+
+    // The volume path of a path on Windows, or null when the call fails.
+    [SupportedOSPlatform("windows")]
+    private static string? VolumePathName(string path)
+    {
+        char[] buffer = new char[NativePathLength];
+        if (!NativeMethods.GetVolumePathName(path, buffer, (uint)buffer.Length))
+        {
+            return null;
+        }
+
+        int end = Array.IndexOf(buffer, '\0');
+        return end < 0 ? null : new string(buffer, 0, end);
+    }
+
+    // The first target of a name of a device on Windows (C: gives \Device\HarddiskVolume3,
+    // a subst drive \??\C:\folder), or null when the call fails.
+    [SupportedOSPlatform("windows")]
+    private static string? DosDeviceTarget(string name)
+    {
+        char[] buffer = new char[NativePathLength];
+        uint length = NativeMethods.QueryDosDevice(name, buffer, (uint)buffer.Length);
+        if (length is 0 || length > buffer.Length)
+        {
+            return null;
+        }
+
+        int end = Array.IndexOf(buffer, '\0', 0, (int)length);
+        return end <= 0 ? null : new string(buffer, 0, end);
+    }
+
+    // The shapes of the root of a whole path that may name a local volume.
+    private enum VolumeRootKind
+    {
+        None,
+        Drive,
+        Volume,
+    }
+
+    // The calls that tell Windows' answer about the root of a volume.
+    private static partial class NativeMethods
+    {
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("kernel32", EntryPoint = "GetVolumePathNameW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetVolumePathName(string fileName, [Out] char[] volumePathName, uint bufferLength);
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("kernel32", EntryPoint = "GetDriveTypeW", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial uint GetDriveType(string rootPathName);
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("kernel32", EntryPoint = "QueryDosDeviceW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial uint QueryDosDevice(string deviceName, [Out] char[] targetPath, uint maxLength);
     }
 
     // Tells whether a directory of the park belongs to the user that runs now: on Windows

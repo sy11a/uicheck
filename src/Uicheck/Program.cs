@@ -814,5 +814,17 @@ internal static partial class Program
         [LibraryImport("kernel32", EntryPoint = "SetStdHandle", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool SetStdHandle(int handle, nint value);
+
+        // The inherit flag of a handle on Windows: the host a client starts must not inherit
+        // the standard handles of the client (HostClient.StartHost).
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("kernel32", EntryPoint = "GetHandleInformation", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetHandleInformation(nint handle, out uint flags);
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("kernel32", EntryPoint = "SetHandleInformation", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetHandleInformation(nint handle, uint mask, uint flags);
     }
 }

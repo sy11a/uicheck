@@ -11,6 +11,12 @@ public sealed class SkillInstallTests : IDisposable
 {
     private const string Skill = "---\nname: uicheck\ndescription: x\n---\n# uicheck\nline\nuicheck 1.0.0\n";
 
+    // Fully qualified roots on every OS (a path like /home/u is not one on Windows); nothing is made there.
+    private static readonly string _home = Path.Combine(Path.GetTempPath(), "home", "u");
+    private static readonly string _claudeConfig = Path.Combine(Path.GetTempPath(), "cfg", "claude");
+    private static readonly string _xdg = Path.Combine(Path.GetTempPath(), "xdg");
+    private static readonly string _profile = Path.Combine(Path.GetTempPath(), "profile");
+
     private readonly string _root =
         Path.Combine(Path.GetTempPath(), "uicheck-skill-tests-" + Guid.NewGuid().ToString("N"));
 
@@ -47,42 +53,42 @@ public sealed class SkillInstallTests : IDisposable
     public void TargetPath_Claude_UsesTheConfigVariableWhenRooted()
     {
         string? path = SkillInstall.TargetPath(
-            SkillAgent.Claude, Env(("CLAUDE_CONFIG_DIR", "/cfg/claude"), ("HOME", "/home/u")), isWindows: false);
+            SkillAgent.Claude, Env(("CLAUDE_CONFIG_DIR", _claudeConfig), ("HOME", _home)), isWindows: false);
 
-        Assert.Equal(Path.Combine("/cfg/claude", "skills", "uicheck", "SKILL.md"), path);
+        Assert.Equal(Path.Combine(_claudeConfig, "skills", "uicheck", "SKILL.md"), path);
     }
 
     [Fact]
     public void TargetPath_Claude_FallsBackToTheHomeWhenTheVariableIsRelativeOrMissing()
     {
-        string expected = Path.Combine("/home/u", ".claude", "skills", "uicheck", "SKILL.md");
+        string expected = Path.Combine(_home, ".claude", "skills", "uicheck", "SKILL.md");
 
-        Assert.Equal(expected, SkillInstall.TargetPath(SkillAgent.Claude, Env(("HOME", "/home/u")), isWindows: false));
+        Assert.Equal(expected, SkillInstall.TargetPath(SkillAgent.Claude, Env(("HOME", _home)), isWindows: false));
         Assert.Equal(
             expected,
             SkillInstall.TargetPath(
-                SkillAgent.Claude, Env(("CLAUDE_CONFIG_DIR", "relative/dir"), ("HOME", "/home/u")), isWindows: false));
+                SkillAgent.Claude, Env(("CLAUDE_CONFIG_DIR", "relative/dir"), ("HOME", _home)), isWindows: false));
     }
 
     [Fact]
     public void TargetPath_OpenCode_UsesXdgWhenRooted_ElseHomeDotConfig()
     {
         Assert.Equal(
-            Path.Combine("/xdg", "opencode", "skills", "uicheck", "SKILL.md"),
+            Path.Combine(_xdg, "opencode", "skills", "uicheck", "SKILL.md"),
             SkillInstall.TargetPath(
-                SkillAgent.OpenCode, Env(("XDG_CONFIG_HOME", "/xdg"), ("HOME", "/home/u")), isWindows: false));
+                SkillAgent.OpenCode, Env(("XDG_CONFIG_HOME", _xdg), ("HOME", _home)), isWindows: false));
         Assert.Equal(
-            Path.Combine("/home/u", ".config", "opencode", "skills", "uicheck", "SKILL.md"),
-            SkillInstall.TargetPath(SkillAgent.OpenCode, Env(("HOME", "/home/u")), isWindows: false));
+            Path.Combine(_home, ".config", "opencode", "skills", "uicheck", "SKILL.md"),
+            SkillInstall.TargetPath(SkillAgent.OpenCode, Env(("HOME", _home)), isWindows: false));
     }
 
     [Fact]
     public void TargetPath_Windows_ReadsUserProfileNotHome()
     {
         string? path = SkillInstall.TargetPath(
-            SkillAgent.Claude, Env(("HOME", "/home/u"), ("USERPROFILE", "/profile")), isWindows: true);
+            SkillAgent.Claude, Env(("HOME", _home), ("USERPROFILE", _profile)), isWindows: true);
 
-        Assert.Equal(Path.Combine("/profile", ".claude", "skills", "uicheck", "SKILL.md"), path);
+        Assert.Equal(Path.Combine(_profile, ".claude", "skills", "uicheck", "SKILL.md"), path);
     }
 
     [Theory]
@@ -203,13 +209,13 @@ public sealed class SkillInstallTests : IDisposable
     public void TargetPath_RelativeConfigRoots_AreIgnoredForBothAgents()
     {
         Assert.Equal(
-            Path.Combine("/home/u", ".claude", "skills", "uicheck", "SKILL.md"),
+            Path.Combine(_home, ".claude", "skills", "uicheck", "SKILL.md"),
             SkillInstall.TargetPath(
-                SkillAgent.Claude, Env(("CLAUDE_CONFIG_DIR", "relative/dir"), ("HOME", "/home/u")), isWindows: false));
+                SkillAgent.Claude, Env(("CLAUDE_CONFIG_DIR", "relative/dir"), ("HOME", _home)), isWindows: false));
         Assert.Equal(
-            Path.Combine("/home/u", ".config", "opencode", "skills", "uicheck", "SKILL.md"),
+            Path.Combine(_home, ".config", "opencode", "skills", "uicheck", "SKILL.md"),
             SkillInstall.TargetPath(
-                SkillAgent.OpenCode, Env(("XDG_CONFIG_HOME", "rel"), ("HOME", "/home/u")), isWindows: false));
+                SkillAgent.OpenCode, Env(("XDG_CONFIG_HOME", "rel"), ("HOME", _home)), isWindows: false));
     }
 
     [Theory]

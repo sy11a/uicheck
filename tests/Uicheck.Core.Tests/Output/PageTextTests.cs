@@ -296,4 +296,67 @@ public sealed class PageTextTests
     [Fact]
     public void QuoteOwn_Null_Throws() =>
         Assert.Throws<ArgumentNullException>(() => PageText.QuoteOwn(null!));
+
+    // ---- the local file path: the agent's own, never page content ----
+
+    [Fact]
+    public void LocalPath_Null_IsEmpty() =>
+        Assert.Equal(string.Empty, PageText.LocalPath(path: null));
+
+    [Theory]
+    [InlineData("C:\\Users\\lab\\AppData\\Local\\Temp\\x-1_y.cs~")]
+    [InlineData("/home/u/park/parked/pending/SalesOrderSave.cs")]
+    [InlineData("~/a.b")]
+    public void LocalPath_AWindowsOrALinuxPath_IsShownRaw(string path) =>
+        Assert.Equal(path, PageText.LocalPath(path));
+
+    [Theory]
+    [InlineData("/a b", "\"/a b\"")]
+    [InlineData("C:\\a b", "\"C:\\\\a b\"")]
+    [InlineData("/a\"b", "\"/a\\\"b\"")]
+    [InlineData("/a;jsessionid=x", "\"/a;jsessionid=x\"")]
+    [InlineData("/a\nb", "\"/a\\nb\"")]
+    [InlineData("/a\u0001b", "\"/a\\u0001b\"")]
+    [InlineData("/a\u202eb", "\"/a\\u202eb\"")]
+    [InlineData("/caf\u00e9", "\"/caf\u00e9\"")]
+    [InlineData("/a%20b", "\"/a%20b\"")]
+    public void LocalPath_ACharacterNotOfAPath_IsQuotedAsTheAgentsOwnValue(string path, string expected)
+    {
+        string shown = PageText.LocalPath(path);
+
+        Assert.Equal(expected, shown);
+        Assert.Equal(PageText.QuoteOwn(path), shown);
+        Assert.False(shown.StartsWith('p'), shown);
+        Assert.DoesNotContain('\n', shown);
+        Assert.DoesNotContain('\u0001', shown);
+        Assert.DoesNotContain('\u202e', shown);
+    }
+
+    [Fact]
+    public void LocalPath_ARawPathOverTheLimit_IsCutWithAnEllipsis()
+    {
+        string path = "C:\\" + new string('a', 200);
+
+        Assert.Equal("C:\\" + new string('a', 76) + "…", PageText.LocalPath(path));
+        Assert.Equal("C:\\a…", PageText.LocalPath(path, max: 5));
+        Assert.Equal("C:\\aa", PageText.LocalPath("C:\\aa", max: 5));
+    }
+
+    [Fact]
+    public void LocalPath_AQuotedPathOverTheLimit_IsCutBetweenEscapesAndPairsWithTheCountOfTheRest()
+    {
+        string emoji = char.ConvertFromUtf32(0x1F600);
+
+        // The escape \n is two characters: it is kept whole or dropped whole.
+        Assert.Equal("\"/a…(+3)\"", PageText.LocalPath("/a\nb", max: 3));
+        Assert.Equal("\"/a\\n…(+1)\"", PageText.LocalPath("/a\nb", max: 4));
+
+        // The escape of U+202E is six characters: it is kept whole or dropped whole.
+        Assert.Equal("\"/a…(+7)\"", PageText.LocalPath("/a\u202eb", max: 7));
+        Assert.Equal("\"/a\\u202e…(+1)\"", PageText.LocalPath("/a\u202eb", max: 8));
+
+        // The emoji is a pair of surrogates: the cut never falls between its halves.
+        Assert.Equal("\"/a…(+3)\"", PageText.LocalPath("/a" + emoji + "b", max: 3));
+        Assert.Equal("\"/a" + emoji + "…(+1)\"", PageText.LocalPath("/a" + emoji + "b", max: 4));
+    }
 }

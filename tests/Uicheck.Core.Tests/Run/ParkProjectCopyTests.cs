@@ -13,6 +13,10 @@ public sealed class ParkProjectCopyTests : IDisposable
 
     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
+    // The reason of the skip of a test whose change comes from the proof of the owner of Unix (OwnerHook): Windows
+    // reads the owner through WindowsDacl and never asks the proof, so the change is never made.
+    private const string UnixOwnerHook = "the Unix proof of the owner (Windows reads the owner through WindowsDacl)";
+
     // What the copy of the good parkDir holds, relative, with '/'.
     private static readonly string[] _expected =
     [
@@ -61,6 +65,7 @@ public sealed class ParkProjectCopyTests : IDisposable
     [Fact]
     public void Copy_ABaselineOverItsLimitAsTheLastFileRead_LeavesNothing()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), UnixOwnerHook);
         // Z sorts after every other baseline, and the packages are read after the baselines: the tests, the other
         // baselines and the root files are written when Z is refused on its open file.
         _park.Write("parked/Z.verified.png", "x");
@@ -77,6 +82,7 @@ public sealed class ParkProjectCopyTests : IDisposable
     [Fact]
     public void Copy_APackageOverItsLimitAsTheLastFileRead_LeavesNothing()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), UnixOwnerHook);
         OwnerHook hook = new(_park.PathOf(GoodParkDir.Package), 2, () => _park.WriteSparse(GoodParkDir.Package, (64 * MB) + 1));
 
         ParkProjectCopyResult result = ParkProjectCopy.Copy(_park.ParkDir, Target, hook);
@@ -89,6 +95,7 @@ public sealed class ParkProjectCopyTests : IDisposable
     [Fact]
     public void Copy_TestsAndBaselinesThatPassTwoHundredMegabytesAtTheCopy_LeaveNothing()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), UnixOwnerHook);
         // The check sees 6 x 32 MB and a baseline of one byte; at the copy the last baseline has 32 MB: the copy sums
         // what it reads on its own. The copy writes about 192 MB before it refuses.
         for (int index = 0; index < 6; index++)
@@ -511,6 +518,7 @@ public sealed class ParkProjectCopyTests : IDisposable
     [Fact]
     public void Copy_AFolderWithAFilePlantedAtTheTargetBeforeTheMove_IsRefusedAndLeftAlone()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), UnixOwnerHook);
         OwnerHook hook = new(_park.PathOf(GoodParkDir.Package), 3, () =>
         {
             _ = Directory.CreateDirectory(Target);
@@ -528,6 +536,7 @@ public sealed class ParkProjectCopyTests : IDisposable
     [Fact]
     public void Copy_AnEmptyFolderPlantedAtTheTargetBeforeTheMove_IsRefusedAndLeftAlone()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), UnixOwnerHook);
         OwnerHook hook = new(_park.PathOf(GoodParkDir.Package), 3, () => _ = Directory.CreateDirectory(Target));
 
         ParkProjectCopyResult result = ParkProjectCopy.Copy(_park.ParkDir, Target, hook);
@@ -541,6 +550,7 @@ public sealed class ParkProjectCopyTests : IDisposable
     [Fact]
     public void Copy_AFilePlantedAtTheTargetBeforeTheMove_IsRefusedAndLeftAlone()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), UnixOwnerHook);
         OwnerHook hook = new(_park.PathOf(GoodParkDir.Package), 3, () => File.WriteAllText(Target, "keep"));
 
         ParkProjectCopyResult result = ParkProjectCopy.Copy(_park.ParkDir, Target, hook);

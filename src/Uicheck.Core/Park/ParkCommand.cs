@@ -73,19 +73,20 @@ public static class ParkCommand
         ParkDirCheck check = ParkDirGuard.Check(parkDir, stateDirectory, arguments.Owner);
         if (check.Refusal is { } refusal)
         {
-            return Usage("parkDir refused: " + refusal + ": " + PageText.Path(parkDir, MaxShownPath));
+            // The path the refusal is about: the ancestor others can change, else parkDir.
+            return Usage("parkDir refused: " + refusal + ": " + PageText.LocalPath(check.RefusedPath ?? parkDir, MaxShownPath));
         }
 
         // A file of the test or a baseline left from an earlier park would bind the new test
         // to it: nothing is written while either directory holds one.
         if (ParkDirGuard.StaleEntry(check.Accepted!, arguments.Name) is { } accepted)
         {
-            return Usage("exists: parked/" + PageText.Path(accepted, MaxShownPath));
+            return Usage("exists: parked/" + PageText.LocalPath(accepted, MaxShownPath));
         }
 
         if (ParkDirGuard.StaleEntry(check.Pending!, arguments.Name) is { } pending)
         {
-            return Usage("exists: parked/pending/" + PageText.Path(pending, MaxShownPath));
+            return Usage("exists: parked/pending/" + PageText.LocalPath(pending, MaxShownPath));
         }
 
         string fileName = arguments.Name + ".cs";
@@ -108,7 +109,7 @@ public static class ParkCommand
 
         string line = string.Create(
             CultureInfo.InvariantCulture,
-            $"parked {PageText.Path(target, MaxShownPath)} steps={result.Replayed} asserts={result.Asserts}"
+            $"parked {PageText.LocalPath(target, MaxShownPath)} steps={result.Replayed} asserts={result.Asserts}"
             + $" skipped={result.Skipped} baselines={baselines} category={ShownCategory(request)}"
             + $" repo={check.Repository}");
         return new Answer(line, ExitCode.Ok);
@@ -156,7 +157,7 @@ public static class ParkCommand
 
     // The answer when a directory of the park was swapped for a link after the look.
     private static Answer Swapped(string pending) =>
-        Usage("parkDir refused: parked is a symbolic link: " + PageText.Path(pending, MaxShownPath));
+        Usage("parkDir refused: parked is a symbolic link: " + PageText.LocalPath(pending, MaxShownPath));
 
     // The steps of the range: every step when no range was given. Null when the range is
     // not "a-b" with 1 <= a <= b <= the number of the steps.
@@ -187,7 +188,7 @@ public static class ParkCommand
     {
         const string NoJournal = "no journal: ";
         return error?.StartsWith(NoJournal, StringComparison.Ordinal) is not false
-            ? NoJournal + PageText.Path(journal, MaxShownPath)
+            ? NoJournal + PageText.LocalPath(journal, MaxShownPath)
             : error;
     }
 

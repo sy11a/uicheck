@@ -27,15 +27,16 @@ public sealed class SkillCommandTests
 
     private static bool HasBom(byte[] bytes) => bytes is [0xEF, 0xBB, 0xBF, ..];
 
-    // Runs with HOME set to the given value (or unset) and the two configuration variables unset, for the
-    // run only.
+    // Runs with HOME and USERPROFILE (the home on Windows) set to the given value (or unset) and the two
+    // configuration variables unset, for the run only.
     private static T WithHome<T>(string? home, Func<T> body)
     {
-        string[] names = ["HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"];
+        string[] names = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"];
         string?[] original = [.. names.Select(name => Environment.GetEnvironmentVariable(name))];
         try
         {
             Environment.SetEnvironmentVariable("HOME", home);
+            Environment.SetEnvironmentVariable("USERPROFILE", home);
             Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", value: null);
             Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", value: null);
             return body();

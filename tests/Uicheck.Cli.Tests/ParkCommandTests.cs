@@ -120,7 +120,7 @@ public sealed class ParkCommandTests
             (int exitCode, string output, string _) = sandbox.Run("--site", "lab", "park", path, "--name", "Forged");
 
             Assert.Equal(2, exitCode);
-            Assert.Equal("no journal: " + PageText.Path(path, 4096), output.TrimEnd('\n'));
+            Assert.Equal("no journal: " + PageText.LocalPath(path, 4096), output.TrimEnd('\n'));
         }
 
         Assert.False(Directory.Exists(Path.Combine(park, "parked")));
@@ -163,7 +163,7 @@ public sealed class ParkCommandTests
         Assert.Equal(2, byName);
         Assert.Equal("no journal: linked", nameOutput.TrimEnd('\n'));
         Assert.Equal(2, byPath);
-        Assert.Equal("no journal: " + PageText.Path(link, 4096), pathOutput.TrimEnd('\n'));
+        Assert.Equal("no journal: " + PageText.LocalPath(link, 4096), pathOutput.TrimEnd('\n'));
         Assert.False(Directory.Exists(Path.Combine(park, "parked")));
     }
 
@@ -180,7 +180,7 @@ public sealed class ParkCommandTests
         (int exitCode, string output, string _) = sandbox.Run("--site", "lab", "park", directory, "--name", "Dir");
 
         Assert.Equal(2, exitCode);
-        Assert.Equal("no journal: " + PageText.Path(directory, 4096), output.TrimEnd('\n'));
+        Assert.Equal("no journal: " + PageText.LocalPath(directory, 4096), output.TrimEnd('\n'));
     }
 
     [Fact]

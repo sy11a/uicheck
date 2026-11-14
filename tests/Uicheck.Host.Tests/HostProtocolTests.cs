@@ -209,7 +209,8 @@ public sealed partial class HostProtocolTests
         Assert.Equal(("mark 3", 0), (lowerWhenFull.Line, lowerWhenFull.Code));
         Assert.EndsWith("sessions=32", upperWhenFull.Line, StringComparison.Ordinal);
         Assert.Equal(("too many sessions (max 32)", 2), (other.Line, other.Code));
-        Assert.Equal("A.jsonl", Path.GetFileName(Assert.Single(journals)));
+        // On Windows SafeName gives the name in lower case by design (the file system does not tell the case apart).
+        Assert.Equal("A.jsonl", Path.GetFileName(Assert.Single(journals)), ignoreCase: OperatingSystem.IsWindows());
         Assert.Equal(3, lines.Count(line => line.Length > 0));
     }
 

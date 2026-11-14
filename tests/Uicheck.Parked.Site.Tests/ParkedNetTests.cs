@@ -274,7 +274,9 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     [InlineData("chunked", 17000000)]
     public async Task TheBigBodiesOfTheFixture_HaveTheirSizeAndTheirFramingAsync(string kind, int bytes)
     {
-        using HttpClient client = new();
+        // Straight to the loopback fixture: a system proxy (Windows) must not stand in between.
+        using SocketsHttpHandler direct = new() { UseProxy = false };
+        using HttpClient client = new(direct, disposeHandler: false);
         // The headers as they came: a buffered read would fill in the length.
         using HttpResponseMessage response = await client.GetAsync(
             _world.Lab.Url("/__big/" + kind + "/" + bytes.ToString(System.Globalization.CultureInfo.InvariantCulture)),
@@ -363,7 +365,9 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     [Fact]
     public async Task TheRawRouteOfTheFixture_SendsAContentLengthOfThirtyDigitsAsync()
     {
-        using HttpClient http = new();
+        // Straight to the loopback fixture: a system proxy (Windows) must not stand in between.
+        using SocketsHttpHandler direct = new() { UseProxy = false };
+        using HttpClient http = new(direct, disposeHandler: false);
         string page = await http.GetStringAsync(_world.Lab.Url("/__hugepage"), TestContext.Current.CancellationToken);
         Match raw = RawUrl.Match(page);
         Assert.True(raw.Success, "the page names no raw url");
@@ -396,7 +400,9 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     // The port of the raw route, from the page that fetches from it.
     private async Task<int> RawPortAsync()
     {
-        using HttpClient http = new();
+        // Straight to the loopback fixture: a system proxy (Windows) must not stand in between.
+        using SocketsHttpHandler direct = new() { UseProxy = false };
+        using HttpClient http = new(direct, disposeHandler: false);
         string page = await http.GetStringAsync(_world.Lab.Url("/__hugepage"), TestContext.Current.CancellationToken);
         Match raw = RawUrl.Match(page);
         Assert.True(raw.Success, "the page names no raw url");
@@ -449,7 +455,9 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task TheTinyChunksOfTheRawRoute_AreABodyUnderTheCapAndOverTheGuardOnTheWireAsync()
     {
         int port = await RawPortAsync();
-        using HttpClient http = new();
+        // Straight to the loopback fixture: a system proxy (Windows) must not stand in between.
+        using SocketsHttpHandler direct = new() { UseProxy = false };
+        using HttpClient http = new(direct, disposeHandler: false);
         using HttpResponseMessage response = await http.GetAsync(
             new Uri("http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/__huge/tiny"),
             HttpCompletionOption.ResponseHeadersRead,

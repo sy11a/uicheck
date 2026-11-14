@@ -629,7 +629,7 @@ public sealed partial class ParkCommandTests : IDisposable
 
         Assert.Equal(ExitCode.Usage, named.Code);
         Assert.Equal("no journal: nosuch", named.Line);
-        Assert.Equal("no journal: " + PageText.Path("a b\"c"), odd.Line);
+        Assert.Equal("no journal: \"a b\\\"c\"", odd.Line);
         Assert.Equal(before, _world.Snapshot());
     }
 
@@ -813,12 +813,40 @@ public sealed partial class ParkCommandTests : IDisposable
 
         Assert.Equal("parkDir refused: does not exist: " + missing, Run(_world.Arguments(parkDir: missing)).Line);
         Assert.Equal("parkDir refused: not a rooted path: rel", Run(_world.Arguments(parkDir: "rel")).Line);
-        Assert.Equal("parkDir refused: not a rooted path: " + PageText.Path("a b/c"), Run(_world.Arguments(parkDir: "a b/c")).Line);
+        Assert.Equal("parkDir refused: not a rooted path: \"a b/c\"", Run(_world.Arguments(parkDir: "a b/c")).Line);
+        Assert.Equal("parkDir refused: not a rooted path: \"a;b\"", Run(_world.Arguments(parkDir: "a;b")).Line);
+        Assert.Equal("parkDir refused: not a rooted path: a\\b", Run(_world.Arguments(parkDir: "a\\b")).Line);
         Assert.Equal("parkDir refused: overlaps the state directory: " + _world.State, Run(_world.Arguments(parkDir: _world.State)).Line);
         _world.MakeRepository("[remote \"o\"]\n\turl = x\n");
         Answer remote = Run(_world.Arguments());
         Assert.Equal(ExitCode.Usage, remote.Code);
         Assert.Equal("parkDir refused: repository has a remote: " + _world.ParkDir, remote.Line);
+    }
+
+    // The refusal for an ancestor names the ancestor, not the directory of the park: the user cannot tell which one
+    // it is otherwise.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void Run_AnAncestorOthersCanChange_IsParkDirRefusedWithThePathOfTheAncestor()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+        _world.SevenSteps();
+        string top = Path.Combine(_world.Root, "top");
+        string park = Path.Combine(top, "park");
+        _ = Directory.CreateDirectory(park);
+        UnixFileMode mode = File.GetUnixFileMode(top);
+        File.SetUnixFileMode(top, mode | UnixFileMode.OtherWrite);
+        try
+        {
+            Answer answer = Run(_world.Arguments(parkDir: park));
+
+            Assert.Equal(ExitCode.Usage, answer.Code);
+            Assert.Equal("parkDir refused: has an ancestor others can change: " + top, answer.Line);
+        }
+        finally
+        {
+            File.SetUnixFileMode(top, mode);
+        }
     }
 
     [Theory]
@@ -1157,7 +1185,8 @@ public sealed partial class ParkCommandTests : IDisposable
         Assert.True(from > Start.Length && to > from, "the last line of the journal is not the shot of the seven steps");
         string escaped = System.Text.Json.JsonSerializer.Serialize(picturePath)[1..^1];
         lines[^1] = shot[..from] + escaped + shot[to..];
-        File.WriteAllLines(_world.JournalPath, lines);
+        // The journal ends its lines with "\n" alone on every OS (WriteAllLines writes "\r\n" on Windows).
+        File.WriteAllText(_world.JournalPath, string.Join('\n', lines) + "\n");
     }
 
     // After a run the new entries are parked/, parked/pending/ and the files in it, and nothing else.

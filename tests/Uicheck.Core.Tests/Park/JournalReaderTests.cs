@@ -1,6 +1,5 @@
 using System.Text;
 using Uicheck.Core.Host;
-using Uicheck.Core.Output;
 using Uicheck.Core.Park;
 using Uicheck.Core.Tests.Output;
 using Xunit;
@@ -236,13 +235,13 @@ public sealed class JournalReaderTests : IDisposable
     }
 
     [Fact]
-    public void Read_AFileNameThatIsNotPlain_IsShownThroughPageText()
+    public void Read_AFileNameThatIsNotPlain_IsShownAsAQuotedLocalPath()
     {
         string path = Path.Combine(_temp.Path, "a \"b\"\n.jsonl");
 
         JournalResult result = JournalReader.Read(path);
 
-        Assert.Equal("no journal: " + PageText.Path("a \"b\"\n.jsonl"), result.Error);
+        Assert.Equal("no journal: \"a \\\"b\\\"\\n.jsonl\"", result.Error);
         Assert.DoesNotContain('\n', result.Error!);
     }
 

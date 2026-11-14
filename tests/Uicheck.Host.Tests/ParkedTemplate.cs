@@ -50,9 +50,11 @@ internal static class ParkedTemplate
     }
 
     // `sh scripts/parked-template.sh <arguments>`, the way verify-release.sh runs it (the script finds the
-    // repository from its own path, not from the working directory).
+    // repository from its own path, not from the working directory). Every test that needs the template skips where
+    // no sh is on the PATH (a stock Windows).
     public static async Task<ChildRun.Result> RunAsync(string repositoryRoot, params string[] arguments)
     {
+        ChildRun.SkipUnlessShell("sh");
         return await ChildRun.RunAsync(
             "sh",
             [Path.Combine(repositoryRoot, "scripts", "parked-template.sh"), .. arguments],

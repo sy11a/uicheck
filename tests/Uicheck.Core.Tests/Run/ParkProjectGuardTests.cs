@@ -804,6 +804,10 @@ public sealed class ParkProjectGuardTests : IDisposable
     [InlineData("Packages.Lock.Json", "packages.lock.json: second file in other case")]
     public void Check_ANameInTheRoot_IsRefused(string name, string reason)
     {
+        // On Windows a name in other case is the same file: the write replaces the first, no second file is made.
+        Assert.SkipWhen(
+            OperatingSystem.IsWindows() && reason.EndsWith("second file in other case", StringComparison.Ordinal),
+            "two files whose names differ in case only (Unix)");
         _park.Write(name, "<Project />");
 
         _park.AssertRefused(reason);
@@ -1136,6 +1140,7 @@ public sealed class ParkProjectGuardTests : IDisposable
     [InlineData(Lock)]
     public void Check_ARootFileThatGrowsBetweenTheLookAndTheOpen_IsRefusedOnTheOpenFile(string file)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the Unix proof of the owner (Windows reads the owner through WindowsDacl)");
         OwnerHook hook = new(_park.PathOf(file), 1, () => _park.WriteSparse(file, MB + 1));
 
         _park.AssertRefused(file + ": larger than 1 MB", hook);
@@ -1145,6 +1150,7 @@ public sealed class ParkProjectGuardTests : IDisposable
     [Fact]
     public void Check_ARootFileEmptiedBetweenTheLookAndTheOpen_IsRefusedOnTheOpenFile()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the Unix proof of the owner (Windows reads the owner through WindowsDacl)");
         OwnerHook hook = new(_park.PathOf(Csproj), 1, () => _park.Write(Csproj, string.Empty));
 
         _park.AssertRefused(Csproj + ": empty", hook);

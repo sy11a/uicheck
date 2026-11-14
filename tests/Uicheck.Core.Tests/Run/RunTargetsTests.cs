@@ -186,6 +186,8 @@ public sealed class RunTargetsTests
     [Fact]
     public void All_Files_AreTakenInOrdinalOrderOfTheirNames()
     {
+        // b.cs and B.cs are one file on Windows.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "two files whose names differ in case only (Unix)");
         using TempDirectory temp = new();
         Write(temp, "b.cs", ParkedSource("b", "[Category(\"Two\")]"));
         Write(temp, "B.cs", ParkedSource("B", "[Category(\"One\")]"));
@@ -444,6 +446,7 @@ public sealed class RunTargetsTests
     [UnsupportedOSPlatform("windows")]
     public void All_AnUnreadableFile_AddsNoCategory()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         Assert.SkipWhen(Environment.UserName is "root", "root reads anything");
         using TempDirectory temp = new();
         Write(temp, "A.cs", ParkedSource("A", "[Category(\"Hidden\")]"));
@@ -464,6 +467,7 @@ public sealed class RunTargetsTests
     [UnsupportedOSPlatform("windows")]
     public void All_AnUnlistableParkedDirectory_IsRefused()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         Assert.SkipWhen(Environment.UserName is "root", "root reads anything");
         using TempDirectory temp = new();
         Write(temp, "A.cs", ParkedSource("A", "[Category(\"X\")]"));

@@ -39,6 +39,32 @@ public static class PageText
     }
 
     /// <summary>
+    /// Shows a local file path as it may reach an answer: the path is the agent's own, never
+    /// page content. It is shown as is when it holds only the ASCII letters, the digits and
+    /// the marks of a path on Linux or Windows (<c>/ \ : . _ ~ -</c>), cut to
+    /// <paramref name="max"/> characters; otherwise it is quoted as a value of the agent
+    /// (<see cref="QuoteOwn"/>), escaped and cut without the marker of page content.
+    /// </summary>
+    /// <param name="path">The local file path.</param>
+    /// <param name="max">The number of characters the path may hold.</param>
+    /// <returns>The path, for example <c>C:\Users\lab\x</c> or <c>"/a b"</c>.</returns>
+    public static string LocalPath(string? path, int max = 80)
+    {
+        if (path is null)
+        {
+            return string.Empty;
+        }
+
+        if (!IsSafeLocal(path))
+        {
+            return QuoteOwn(path, max);
+        }
+
+        // The cut cannot split an escape or a pair of surrogates: a safe path holds only ASCII.
+        return path.Length <= max ? path : path[..Math.Max(max - 1, 0)] + "…";
+    }
+
+    /// <summary>
     /// Quotes the text of the page: trimmed, with the whitespace runs collapsed to one space,
     /// escaped the JSON way, cut to <paramref name="max"/> characters and marked as page content.
     /// The escape writes every code point that may not reach an answer as <c>\uXXXX</c>: the
@@ -161,6 +187,22 @@ public static class PageText
         {
             bool safe = char.IsAsciiLetterOrDigit(character)
                 || character is '/' or '.' or '_' or '~' or '-';
+            if (!safe)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Tells whether the local path holds only the characters that may reach an answer as is.
+    private static bool IsSafeLocal(string path)
+    {
+        foreach (char character in path)
+        {
+            bool safe = char.IsAsciiLetterOrDigit(character)
+                || character is '/' or '\\' or ':' or '.' or '_' or '~' or '-';
             if (!safe)
             {
                 return false;

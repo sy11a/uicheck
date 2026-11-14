@@ -25,6 +25,20 @@ public sealed class ReleaseScriptTests : IDisposable
             return;
         }
 
+        // git writes its objects read-only; Windows does not delete a read-only file.
+        string git = Path.Combine(_checkout, ".git");
+        if (OperatingSystem.IsWindows() && Directory.Exists(git))
+        {
+            foreach (string file in Directory.EnumerateFiles(git, "*", SearchOption.AllDirectories))
+            {
+                FileAttributes attributes = File.GetAttributes(file);
+                if (attributes.HasFlag(FileAttributes.ReadOnly))
+                {
+                    File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
+                }
+            }
+        }
+
         Directory.Delete(_scratch, recursive: true);
     }
 
@@ -270,6 +284,8 @@ public sealed class ReleaseScriptTests : IDisposable
     // that prints its argument.
     private async Task CheckoutAsync(bool fakeBuild = false)
     {
+        // Every test of the class makes its checkout first and then runs the script in bash: none runs without it.
+        ChildRun.SkipUnlessShell("bash");
         string scripts = Directory.CreateDirectory(Path.Combine(_checkout, "scripts")).FullName;
         File.Copy(Path.Combine(ParkedTemplate.FindRepositoryRoot(), "scripts", "release.sh"), Path.Combine(scripts, "release.sh"));
         if (fakeBuild)

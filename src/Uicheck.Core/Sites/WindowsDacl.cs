@@ -56,6 +56,13 @@ internal static class WindowsDacl
     private const int ReplaceRights =
         DeleteChildRight | DeleteRight | ChangePermissionsRight | TakeOwnershipRight | GenericAllRight;
 
+    // The rights on the root of a volume that let an account replace the park: those of
+    // any ancestor but the right to delete it. A root of a volume cannot be deleted or
+    // renamed, so that right replaces nothing; a stock system drive grants it every
+    // signed-in user (Modify). Deleting what is in it, setting its DACL or taking it still
+    // replace the park.
+    private const int RootReplaceRights = ReplaceRights & ~DeleteRight;
+
     // The well-known accounts of the rule on Windows, as the text of their security
     // identifiers: LocalSystem, the Administrators group, CREATOR OWNER and TrustedInstaller,
     // the service that owns the files of the system and the root of the system drive.
@@ -90,6 +97,13 @@ internal static class WindowsDacl
         /// An ancestor of the directory of the park.
         /// </summary>
         Ancestor,
+
+        /// <summary>
+        /// An ancestor of the directory of the park that is the root of a local volume
+        /// (<c>C:\</c>, <c>\\?\Volume{...}\</c>): the rule of an ancestor, but the right to
+        /// delete it does not count, since a root of a volume cannot be deleted or renamed.
+        /// </summary>
+        RootAncestor,
 
         /// <summary>
         /// A file: the write rights of a file, which has no "delete child" (the same bit on
@@ -127,8 +141,10 @@ internal static class WindowsDacl
     /// the right to execute it), and the owner must be the user. On an ancestor the rights
     /// are those that replace the park (delete what is in it, delete it, set its DACL, take
     /// it), and only the entries that apply to the ancestor itself count: adding to it only
-    /// adds a sibling, which the root of a stock system drive grants every signed-in user. A
-    /// deny entry is not weighed: the rule fails closed. Whether an entry is inherited is not
+    /// adds a sibling, which the root of a stock system drive grants every signed-in user. On
+    /// the root of a local volume the right to delete it does not count either: such a root
+    /// cannot be deleted or renamed, and a stock system drive grants that right every
+    /// signed-in user too (Modify). A deny entry is not weighed: the rule fails closed. Whether an entry is inherited is not
     /// weighed either: an inherited grant is a grant.
     /// </summary>
     /// <param name="entries">
@@ -148,7 +164,7 @@ internal static class WindowsDacl
     {
         ArgumentNullException.ThrowIfNull(entries);
 
-        bool ancestor = scope is Scope.Ancestor;
+        bool ancestor = scope is Scope.Ancestor or Scope.RootAncestor;
 
         // There is no user to tell from the others, or no owner: it is no proof.
         if (string.IsNullOrEmpty(userSid) || string.IsNullOrEmpty(ownerSid) ||
@@ -289,17 +305,18 @@ internal static class WindowsDacl
 
     // Tells whether an allow entry of the DACL grants a right of the rule to another
     // account: the write rights on the park and on parked, the write rights of a file on a
-    // file, the rights that replace the park on an ancestor, where an inherit-only entry
-    // does not apply.
+    // file, the rights that replace the park on an ancestor (on the root of a volume without
+    // the right to delete it), where an inherit-only entry does not apply.
     private static bool GrantsOthers(
         IReadOnlyList<(string Sid, int Rights, bool IsInherited, bool InheritOnly, bool IsAllow)> entries,
         string userSid,
         Scope scope)
     {
-        bool ancestor = scope is Scope.Ancestor;
+        bool ancestor = scope is Scope.Ancestor or Scope.RootAncestor;
         int rights = scope switch
         {
             Scope.Ancestor => ReplaceRights,
+            Scope.RootAncestor => RootReplaceRights,
             Scope.File => FileWriteRights,
             _ => WriteRights,
         };

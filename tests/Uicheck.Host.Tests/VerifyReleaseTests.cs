@@ -588,6 +588,8 @@ public sealed class VerifyReleaseTests : IDisposable
     // Uicheck.Testing.dll and the Uicheck.Core.dll and Uicheck.Acuui.dll of the zip.
     private async Task<Release> GoodAsync()
     {
+        // Every test of the class makes a release first and runs the script in bash: none runs without it.
+        ChildRun.SkipUnlessShell("bash");
         Release release = new();
         foreach (string file in AppFiles(_uicheck))
         {
@@ -749,6 +751,7 @@ public sealed class VerifyReleaseTests : IDisposable
             environment[name] = value;
         }
 
+        ChildRun.SkipUnlessShell("bash");
         ChildRun.Result result = await ChildRun.RunAsync("bash", [script, hashPath], _scratch, environment, _limit);
         return (result.Code, result.Output);
     }

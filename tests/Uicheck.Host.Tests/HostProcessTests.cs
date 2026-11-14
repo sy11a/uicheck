@@ -12,6 +12,9 @@ namespace Uicheck.Host.Tests;
 [Collection("host")]
 public sealed partial class HostProcessTests
 {
+    // On every OS. The first ping starts the host, and RunAsync reads the output of the client to its end: a host that
+    // held the write end of that output (the standard handles the client inherited, passed on to the host on Windows
+    // before 159b094) would keep the read waiting until its limit.
     [Fact]
     public async Task Ping_Twice_SameHost_StopThenNoHost_ThenANewHostAsync()
     {

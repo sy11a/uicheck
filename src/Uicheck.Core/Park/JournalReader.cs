@@ -62,7 +62,7 @@ public static class JournalReader
 
     // The answer of a journal that is not there or is no regular file.
     private static JournalResult NoJournal(string path) =>
-        JournalResult.Failed("no journal: " + PageText.Path(System.IO.Path.GetFileName(path)));
+        JournalResult.Failed("no journal: " + PageText.LocalPath(System.IO.Path.GetFileName(path)));
 
     // Tells whether the path is a regular file, looked at before it is opened: there, not a
     // directory, not a link or another reparse point. The size comes out with it.

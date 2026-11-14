@@ -10,6 +10,34 @@ internal static class ChildRun
 {
     internal sealed record Result(int Code, string Output, TimeSpan Elapsed);
 
+    // Skips the test when the shell that runs a script of scripts/ (sh, bash) is not on the PATH: a stock Windows
+    // has neither.
+    public static void SkipUnlessShell(string shell) =>
+        Assert.SkipUnless(IsOnPath(shell), shell + " is not on the PATH (the script runs in it)");
+
+    // Tells whether a program of that name is in a folder of the PATH (with .exe on Windows).
+    private static bool IsOnPath(string program)
+    {
+        string[] names = OperatingSystem.IsWindows() ? [program + ".exe", program] : [program];
+        foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator))
+        {
+            if (folder.Length is 0)
+            {
+                continue;
+            }
+
+            foreach (string name in names)
+            {
+                if (File.Exists(Path.Combine(folder, name)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     // The environment of the child is the one of this process, with the variables of the map set (null removes
     // one) and the variables that name the MSBuild of the test host removed, so a child dotnet finds its own SDK.
     public static async Task<Result> RunAsync(

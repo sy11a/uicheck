@@ -9,17 +9,21 @@ namespace Uicheck.Fixture.Tests;
 public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
 {
     private FixtureServer _server = null!;
+    private SocketsHttpHandler _handler = null!;
     private HttpClient _http = null!;
 
     public async ValueTask InitializeAsync()
     {
         _server = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
-        _http = new HttpClient { BaseAddress = _server.BaseAddress };
+        // Straight to the loopback server: a system proxy (Windows) must not stand in between.
+        _handler = new SocketsHttpHandler { UseProxy = false };
+        _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = _server.BaseAddress };
     }
 
     public async ValueTask DisposeAsync()
     {
         _http.Dispose();
+        _handler.Dispose();
         await _server.DisposeAsync();
     }
 

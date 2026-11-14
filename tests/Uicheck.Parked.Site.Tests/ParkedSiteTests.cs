@@ -17,6 +17,16 @@ public sealed class ParkedSiteTests
     private const string OldLayoutLine =
         "UICHECK_STATE_DIR is now a root: move storage-state.json into UICHECK_STATE_DIR/<site>/";
 
+    // The state root of the user below a folder of the test (<xdg>/uicheck): without UICHECK_STATE_DIR, through the
+    // XDG state root. On Windows that root is the local application data, which no variable of the test moves: the
+    // variable names the same root there.
+    private static ParkedEnv UserStateRoot(ParkedEnv env, string xdg)
+    {
+        return OperatingSystem.IsWindows()
+            ? env.Set("UICHECK_STATE_DIR", Path.Combine(xdg, "uicheck"))
+            : env.Set("UICHECK_STATE_DIR", value: null).Set("XDG_STATE_HOME", xdg);
+    }
+
     private static string Failure(LabParked test) =>
         Assert.Throws<NUnit.Framework.AssertionException>(() => test.ContextOptions()).Message;
 
@@ -96,9 +106,7 @@ public sealed class ParkedSiteTests
         string xdg = Path.Combine(box.Root, "xdg");
         // The login state of the site alt only: the test says lab, the variable says alt.
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "alt"));
-        using ParkedEnv env = box.Env()
-            .Set("UICHECK_STATE_DIR", value: null)
-            .Set("XDG_STATE_HOME", xdg);
+        using ParkedEnv env = UserStateRoot(box.Env(), xdg);
 
         string withoutVariable = Failure(new LabParked("lab"));
         _ = env.Set("UICHECK_SITE", "alt");
@@ -204,6 +212,8 @@ public sealed class ParkedSiteTests
     [Fact]
     public void Site_NoHomeDirectoryAtAll_SaysSoAndNamesNoPath()
     {
+        // The roots on Windows come from Environment.GetFolderPath, which a cleared environment does not change.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a home that the environment takes away (Unix)");
         using ParkedSandbox box = new();
         using ParkedEnv env = box.Env().Clear();
 
@@ -379,9 +389,7 @@ public sealed class ParkedSiteTests
         string xdg = Path.Combine(box.Root, "xdg");
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "lab"));
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "alt"));
-        using ParkedEnv env = box.Env()
-            .Set("UICHECK_STATE_DIR", value: null)
-            .Set("XDG_STATE_HOME", xdg);
+        using ParkedEnv env = UserStateRoot(box.Env(), xdg);
 
         object[] options =
         [
@@ -518,9 +526,7 @@ public sealed class ParkedSiteTests
         string xdg = Path.Combine(box.Root, "xdg");
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "alt"));
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "lab"));
-        using ParkedEnv env = box.Env()
-            .Set("UICHECK_STATE_DIR", value: null)
-            .Set("XDG_STATE_HOME", xdg);
+        using ParkedEnv env = UserStateRoot(box.Env(), xdg);
 
         object[] options =
         [
@@ -547,9 +553,7 @@ public sealed class ParkedSiteTests
             await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "Lab"));
         }
 
-        using ParkedEnv env = box.Env()
-            .Set("UICHECK_STATE_DIR", value: null)
-            .Set("XDG_STATE_HOME", xdg);
+        using ParkedEnv env = UserStateRoot(box.Env(), xdg);
         _ = new LabParked("lab").ContextOptions();
 
         string message = Failure(new LabParked("Lab"));
