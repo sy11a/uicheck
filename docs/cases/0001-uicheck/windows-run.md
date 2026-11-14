@@ -12,11 +12,15 @@ Before you start:
 - Exit codes: 0 ok, 1 check false, 2 usage, 3 unavailable, 4 timeout/busy/stopped.
 - `login` and `ping` read `sites.json` first: the state-directory checks below need a valid site profile.
 
-Two differences from Linux, worth your ruling after the run:
-- **parkDir is not checked for owner or write access on Windows** (Linux refuses a parkDir another user owns or can
-  write). A parkDir writable by Everyone is accepted, and `run` builds and runs what is in it (item 45).
-- **Elevation.** Linux refuses root; Windows accepts an elevated prompt, and a state folder made elevated is owned by
-  Administrators, which a later non-elevated prompt refuses (items 15-16).
+Changed by #75 (2026-11-14), so expect it:
+- **Run from a normal prompt.** An elevated prompt is refused, as root is on Linux: `refusing to run as root or
+  elevated: <path>` (items 15-16). A state folder made from an elevated prompt BEFORE #75 is owned by Administrators
+  and is now refused from a normal prompt (`state directory does not belong to the current user: <path>`); take it
+  back with `takeown /f %LOCALAPPDATA%\uicheck\<site> /r` or delete it and run `login` again.
+- **parkDir is checked as on Linux,** through its DACL: owned by you, and no account but you, SYSTEM and
+  Administrators may write, delete, or change its permissions or owner (items 45, 69-73). A park on a second NTFS
+  drive is refused until that drive's root is tightened: a non-system volume's root grants Authenticated Users
+  Modify, which includes delete.
 
 ## install-browsers
 
@@ -48,10 +52,10 @@ Two differences from Linux, worth your ruling after the run:
     parent; `ping` -> `state directory is not owner-only: <path>` exit 3. (`StateDirectoryGuard.cs:144-152`)
 14. A folder whose DACL you may change but owned by another user (`icacls <dir> /setowner <other>` as admin) ->
     `state directory does not belong to the current user: <path>` exit 3. (`StateDirectoryGuard.cs:163-166,175-194`)
-15. In an elevated prompt with a fresh site -> works; the new folder is owned by Administrators (inferred), accepted
-    when elevated. (`StateDirectoryGuard.cs:192-193`)
-16. Then the same site from a non-elevated prompt -> (inferred) `state directory does not belong to the current user:
-    ...`. (`StateDirectoryGuard.cs:192-193`)
+15. In an elevated prompt, `uicheck --site <site> ping` -> `refusing to run as root or elevated: <path>`, and nothing
+    is created. (`Uicheck.Core/Host/StateDirectoryGuard.cs`, `PrepareWindows`)
+16. A state folder owned by Administrators (made elevated before #75) from a normal prompt -> `state directory does
+    not belong to the current user: <path>`; after `takeown /f <folder> /r` -> works.
 17. `set UICHECK_STATE_DIR=C:\somerepo\state` where `C:\somerepo` has a `.git`; `ping` -> `state directory is inside a
     git work tree: <path>` exit 2. (`StateDirectoryGuard.cs:76-79`, `StateDirectoryCheck.cs:76`)
 18. A `storage-state.json` directly in the `UICHECK_STATE_DIR` root; `ping` -> `UICHECK_STATE_DIR is now a root: move
@@ -108,8 +112,8 @@ Two differences from Linux, worth your ruling after the run:
 43. `parked` a junction -> `parkDir refused: parked is a symbolic link: <path>`. (`ParkDirGuard.cs:19`)
 44. parkDir = the state folder in another case -> `parkDir refused: overlaps the state directory: <path>`.
     (`ParkDirGuard.cs:18,433-450`)
-45. parkDir owned by another user, or writable by Everyone -> ACCEPTED (owner, writable and ancestor checks are
-    skipped on Windows; see the top). (`ParkDirGuard.cs:346,387,393,495`)
+45. parkDir owned by another user, or writable by Everyone -> refused (`parkDir refused: ...`, the same lines as on
+    Linux). (`Uicheck.Core/Park/ParkDirGuard.cs`, `Uicheck.Core/Sites/WindowsDacl.cs`)
 46. `park ... --assert-shot <n>` -> `<Name>.step<n>.verified.png` beside the test. (`Uicheck.Core/Park/ParkBaseline.cs:59-66`)
 
 ## run
@@ -159,3 +163,16 @@ Two differences from Linux, worth your ruling after the run:
     (`Uicheck.Testing/ParkedTrace.cs:196-237,324-363`)
 68. `UICHECK_TRACE_DIR` outside `<state>\runs\<id>\traces` (a test run outside `run`) -> the test fails with `trace dir
     refused`. (`ParkedTrace.cs:34,170-173`)
+
+## Added by #75 (the Windows DACL checks)
+
+69. A park under your profile (`%USERPROFILE%\parks\x`, stock permissions) -> `park` works.
+70. Give Everyone Modify on the parkDir (Security tab), then `park` -> refused (`parkDir refused: ...`); remove it ->
+    works.
+71. A park on a second NTFS drive (`D:\parks\x`) with the drive root's stock permissions -> refused (a parent others
+    can change); remove Authenticated Users' Modify from `D:\` (keep it on the folders that need it) -> works.
+72. Give Everyone write on one file of the park project (e.g. `parked\X.cs`), then `run` -> `test project refused:
+    ... writable` (the line as on Linux); a file owned by another account (`icacls <file> /setowner <other>` as admin)
+    -> refused as not owned.
+73. Replace `storage-state.json` with a file another account owns or can write (copy one made by another user), then
+    a command that uses the login -> `storage state is not owner-only: <path>`.

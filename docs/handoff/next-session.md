@@ -1,9 +1,10 @@
-# Next session: handoff (2026-11-14 ~13:30, operator rulings recorded; #11/#12 closed; no open branch)
+# Next session: handoff (2026-11-14 ~17:00, #74 Windows gaps closed in #75; no open branch)
 
 ## Position
 - M2 (#11) and M3 (#12) are complete and closed: the operator accepted every "As built" item on 2026-11-14
   (decision 0002, "Rulings"). Backlog closed: #25 (#61), #33 (#59), #34 (#54),
-  #39 (#64), #15 (#69: signer patterns are an exact id or `prefix.*`, never Microsoft's ids), #47 (#53, #58,
+  #39 (#64), #74 (#75: Windows refuses elevation; parkDir, park project and cookie file checked through the
+  DACL, the rule in `Sites.WindowsDacl`), #15 (#69: signer patterns are an exact id or `prefix.*`, never Microsoft's ids), #47 (#53, #58,
   #65, #70: the cache clear test seams, the stopped detach observed), #32 (#66: `UICHECK_STATE_DIR` is a ROOT `<root>/<site>`, links resolved on disk, a user-only DACL and
   owner check on Windows, fsync after the rename); partly: #45 (#50, #66, #67: one-label and host-only cookie domains, a pre-read size guard, a step-failure
   seam, the Testing rules in one form).
@@ -35,10 +36,10 @@
   a successor, and close the old session when the successor runs.
 
 ## Next step
-1. The operator's Windows run: [windows-run](../cases/0001-uicheck/windows-run.md) (68 items). After it passes, tag
+1. The operator's Windows run: [windows-run](../cases/0001-uicheck/windows-run.md) (73 items). After it passes, tag
    `v0.1.0` and make the GitHub release (`scripts/release.sh`, run by the session).
 2. Take whatever the operator files (`gh issue list --label backlog`). #45 keeps one item: split
    `Uicheck.Parked.Tests` when it nears ~200 s of the 300 s medium tier (134 s on 2026-11-14).
 
 ## Open questions (operator; none blocks the next step)
-- None open: #31 ruled (docs follow the code), the Windows parkDir and elevation gaps filed as an issue (2026-11-14).
+- None open: #31 ruled (docs follow the code, #73); the Windows parkDir and elevation gaps fixed (#74, #75).
