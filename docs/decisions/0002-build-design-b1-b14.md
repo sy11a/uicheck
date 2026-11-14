@@ -66,6 +66,29 @@ change or reverse each one. The evidence is in the PRs named.
   the repository has none (#51).
 - **B14, restarts.** Open in #47 (not merged at this writing): a dead page restarting only its own session.
 
+## As built in M3 (session, 2026-11-14; departures the operator has not ruled on yet)
+
+Not amendments: where the M3 code differs from B13 and the M3 plan, and why. Evidence in the PRs named.
+
+- **B13, one answer line.** `run` answers one line with `; `-joined items (B2), not one line per test; more than 10
+  items spill (#49).
+- **B13, a private copy.** `run` does not build in the `parkDir`: it checks it with an allow-list and builds a copy
+  of exactly the checked bytes in `<state>/runs/<id>/build` (#55, from the security review: tampered `obj/`/`bin/`,
+  files MSBuild reads from parent folders, the check-then-build race).
+- **B13, only the template's packages.** The parked project may reference only the template's packages at exact pins
+  (reverses the M3 plan's "the operator may add packages": an extra package runs its build targets) (#55).
+- **B13, traces.** A failed test keeps a Playwright trace in the run directory; the browser's live trace is kept in
+  the run directory too and deleted after the run, because a trace holds the session's cookies (#57).
+- **B13, the stale check.** Through the host in a reserved session, all categories before any build; `--allow-stale`
+  only at a terminal (#62).
+- **B13, the stale check binds its page.** `cache expect <target>` checks the page is still on the target in the
+  same request as the verdict; a site target without a layer compares the origin only (a redirecting base URL would
+  otherwise fail every run) (#62).
+- **B14, the host.** A dead page restarts only its own session; one launch for a dead browser (#53, #58); no idle exit
+  under a running request; the client never resends a request (#61).
+- **Platforms.** `run` needs Linux or Windows; the Windows parts (the job object that kills the child tree, the
+  console signals) are compiled but untested here (#62).
+
 ## Open
 
 - **Census numbers** from work. They may revise B6.

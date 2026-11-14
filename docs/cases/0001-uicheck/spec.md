@@ -121,6 +121,33 @@ server's build URL, plus the main bundle's Resource Timing (`transferSize`, `del
   `scripts/verify-release.sh <hash file>` checks them. The zip ships `parked-template/`, the project a parkDir
   builds: it compiles `parked/*.cs` only and takes `Uicheck.Testing` from a local folder feed.
 
+### Runs by screen (M3, B13)
+
+- `run (--screens A,B | --all) [--site s] [--allow-stale] [--timeout-seconds 30-7200]` builds and runs the accepted
+  parked tests of the site's `parkDir`, one `dotnet test` per category (a screen id for acuui; `--all` takes the
+  categories found in `parked/*.cs`). It never writes the `parkDir`.
+- First a stale check through the warm host, in the reserved session `run-check` (cleared first): per category the
+  build of the page against the server's, bound to the category's page in the same request (`cache expect
+  <target>`); the run lock is taken before it. Any stale category
+  refuses the whole run before a build (exit 1, with the layer's hint); `--allow-stale` (only at a terminal) runs
+  anyway with `fresh=allowed`; an unknown verdict runs with `fresh=unknown`.
+- The parkDir is checked by an allow-list (the five template files, only the template's packages at exact pins,
+  `parked/*.cs` only, no file MSBuild or the SDK would read implicitly) and copied - exactly the checked bytes - into
+  a private run directory `<state>/runs/<id>/`, where the build runs with a cleaned environment and a private home;
+  a locked restore from the copy's `nuget.config`.
+- One answer line (B2): `<n> tests: <p> passed <f> failed <s> skipped screens=<k> fresh=yes|unknown|allowed <t>s:`
+  then the items, failures first: `FAIL <screen> <Name> <d>s <quoted message> trace=<zip>`, `PASS ...`, `SKIP ...`,
+  `NONE <screen>`; more than 10 spill. A category passes only when each of its parked tests has exactly one passed
+  result. Exit 0 all passed, 1 a failure or stale, 2 usage, 3 a build failure, missing or incomplete results, 4 busy,
+  a timeout or a stop.
+- A failed test leaves a Playwright trace `<state>/runs/<id>/traces/<Name>.<Name>Async.zip` (0600); a trace holds the
+  session's cookies, so it is never printed or opened by the agent. The live trace, the copy and the private home
+  are deleted after the run; old runs are swept (the newest 5, at most 500 MB).
+- One run per site at a time (`busy: run since <t>`); a signal stops the run and waits for its cleanup (`stopped:
+  ...`); uicheck never kills a process it did not start. `run` needs Linux or Windows (Windows untested).
+- The host's and the parked test's browsers launch without the desktop variables, so a shot recorded through the
+  host and one taken in a run render alike.
+
 ### Skill (B9)
 
 - `SKILL.md` stays under 1,500 tokens and holds the B9 rules. `uicheck skill install --claude|--opencode` writes it
