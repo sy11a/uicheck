@@ -10,7 +10,8 @@ namespace Uicheck.Core.Run;
 /// <c>dotnet</c>, makes the run directory and sweeps the old ones, copies the checked test
 /// project into <c>&lt;run&gt;/build</c>, runs one <c>dotnet test</c> per category within one
 /// budget, and reads the test results and the errors of the build. The copy, the temporary
-/// folder, the live trace and the home of the child are deleted at the end; the test results,
+/// folder, the live trace, the home of the child and the attachment folders of the test
+/// platform are deleted at the end; the test results,
 /// the log and the traces stay for the sweep.
 /// </summary>
 public sealed class RunExecution
@@ -42,6 +43,11 @@ public sealed class RunExecution
 
     // The file the run writes into the copy to end the upward search for an SDK.
     private const string GlobalJsonName = "global.json";
+
+    // The tries of the delete of a folder of the run on Windows, and the first wait between
+    // two of them; each wait is longer by as much (100, 200, 300, 400 ms: one second at most).
+    private const int DeleteTries = 5;
+    private static readonly TimeSpan _deleteBackoff = TimeSpan.FromMilliseconds(100);
 
     private readonly ITestRunner _runner;
     private readonly IUserEnvironment _environment;
@@ -169,10 +175,12 @@ public sealed class RunExecution
         }
         finally
         {
-            // None of them stays (see TransientDirectories); the sweep takes a failed delete.
-            foreach (string transient in RunDirectory.TransientDirectories(run))
+            // None of them stays (see TransientDirectories, CollectorDirectories); the sweep
+            // takes a failed delete. A run that is stopping (a signal, a spent budget) does not
+            // wait on a locked folder: each delete is tried once.
+            foreach (string transient in RunDirectory.TransientDirectories(run).Concat(RunDirectory.CollectorDirectories(run)))
             {
-                Delete(transient);
+                await DeleteAsync(transient, stop.Token).ConfigureAwait(false);
             }
         }
     }
@@ -311,20 +319,44 @@ public sealed class RunExecution
     // The answer of a refusal, with the time the run took.
     private RunOutcome Refused(Answer answer, long start) => RunOutcome.Refused(answer, _clock.GetElapsedTime(start));
 
-    // Deletes a folder the run made, never through a link; a delete that fails is left to the
-    // sweep of the run directory.
-    private static void Delete(string directory)
+    // Deletes a folder the run made, never through a link (looked at again before each try); a
+    // delete that still fails is left to the sweep of the run directory. On Windows the handles
+    // of a child that just ended can close a moment after it exits, and a file still open
+    // cannot be deleted: the delete is tried again after a short wait, real time, whatever the
+    // clock of the run says. Elsewhere an open file is no hindrance, so it is tried once. Once
+    // the run is stopping, no wait: the delete is tried once, and a stop during a wait ends it.
+    private static async Task DeleteAsync(string directory, CancellationToken stopping)
     {
-        try
+        int tries = OperatingSystem.IsWindows() && !stopping.IsCancellationRequested ? DeleteTries : 1;
+        for (int attempt = 1; attempt <= tries; attempt++)
         {
-            if (!ParkFile.IsLink(directory) && Directory.Exists(directory))
+            try
             {
-                Directory.Delete(directory, recursive: true);
+                if (!ParkFile.IsLink(directory) && Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
+
+                return;
             }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // The sweep takes the whole run directory later.
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // The last failure goes to the sweep, which takes the whole run directory later.
+                if (attempt == tries)
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                await Task.Delay(_deleteBackoff * attempt, TimeProvider.System, stopping).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopped while waiting: the sweep takes the folder.
+                return;
+            }
         }
     }
 }

@@ -117,7 +117,12 @@ internal static class ParkCommand
     {
         string directory = Path.Combine(stateDirectory, "journal");
         string path;
-        if (!journal.EndsWith(JournalExtension, StringComparison.Ordinal))
+        // A name on Windows ignores case (JOURNAL\SEVEN.JSONL is that journal), as the
+        // comparison of the journal directory does.
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (!journal.EndsWith(JournalExtension, comparison))
         {
             path = Path.Combine(directory, HostPaths.SafeName(journal) + JournalExtension);
         }

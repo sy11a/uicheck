@@ -99,6 +99,38 @@ public sealed class ParkCommandTests
         Assert.True(File.Exists(Path.Combine(park, "parked", "pending", "ByPath.cs")));
     }
 
+    // A name on Windows ignores case: ...\JOURNAL\SEVEN.JSONL is a journal of the site and is read. On Linux an upper-case
+    // .JSONL is no journal path but a session name, even when that file lies in the journal directory: no change.
+    // Old code (before 9457639): on Windows the path was taken for a session name, "no journal".
+    [Fact]
+    public void Park_AJournalPathWithAnUpperCaseExtension_IsReadOnWindowsAndASessionNameElsewhere()
+    {
+        using CliSandbox sandbox = new();
+        Assert.SkipWhen(GitWorkTree.Find(sandbox.Root) is not null, "the temp directory lies inside a git work tree");
+        string park = ParkDirOf(sandbox);
+        sandbox.WriteSites(Sites(park));
+        string inside = WriteJournal(sandbox);
+        File.Copy(inside, Path.Combine(Path.GetDirectoryName(inside)!, "SEVEN.JSONL"));
+        string journal = OperatingSystem.IsWindows()
+            ? Path.Combine(sandbox.StateOf("lab"), "JOURNAL", "SEVEN.JSONL")
+            : Path.Combine(sandbox.StateOf("lab"), "journal", "SEVEN.JSONL");
+
+        (int exitCode, string output, string _) = sandbox.Run("--site", "lab", "park", journal, "--name", "Upper", "--steps", "1-3");
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(0, exitCode);
+            Assert.StartsWith("parked " + Path.Combine(park, "parked", "pending", "Upper.cs") + " steps=3 ", output, StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(park, "parked", "pending", "Upper.cs")));
+        }
+        else
+        {
+            Assert.Equal(2, exitCode);
+            Assert.Equal("no journal: " + PageText.LocalPath(journal, 4096), output.TrimEnd('\n'));
+            Assert.False(Directory.Exists(Path.Combine(park, "parked")));
+        }
+    }
+
     // Old code (571393e): any path ending in .jsonl was read, wherever it lay. Fails there (exit 0, a test written).
     [Fact]
     public void Park_AJsonlPathOutsideTheJournalDirectoryOfTheState_IsNoJournalAndNothingIsWritten()

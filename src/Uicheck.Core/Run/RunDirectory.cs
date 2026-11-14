@@ -132,6 +132,47 @@ public static class RunDirectory
     }
 
     /// <summary>
+    /// The folders the test platform leaves in a run directory: the hang limit of a run
+    /// (<c>--blame-hang-timeout</c>) turns on the blame data collector, and the test platform
+    /// makes the attachment folder of its session in the results directory (the run directory),
+    /// named by the GUID of the session. No dump is taken and nothing reads them, so they never
+    /// outlive the run either. Only a directory directly in the run directory, no link, whose
+    /// name is a GUID (<c>xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</c>) counts.
+    /// </summary>
+    /// <param name="runDirectory">The run directory.</param>
+    /// <returns>The paths of those folders; empty when there are none or the run directory cannot be listed.</returns>
+    public static IReadOnlyList<string> CollectorDirectories(string runDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(runDirectory);
+        List<string> found = [];
+        try
+        {
+            if (ParkFile.IsLink(runDirectory) || !Directory.Exists(runDirectory))
+            {
+                return found;
+            }
+
+            foreach (string entry in Directory.EnumerateDirectories(runDirectory, "*", SearchOption.TopDirectoryOnly))
+            {
+                string name = Path.GetFileName(entry);
+                if (Guid.TryParseExact(name, "D", out _) && !ParkFile.IsLink(entry))
+                {
+                    found.Add(Path.Combine(runDirectory, name));
+                }
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException)
+        {
+            // The run directory cannot be listed: nothing is named.
+            return [];
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// Tells whether the name is the name of a run directory: <c>yyyyMMddTHHmmssZ-&lt;n&gt;</c>,
     /// n from 1 to 9999 without a leading zero.
     /// </summary>
@@ -195,7 +236,8 @@ public static class RunDirectory
     /// <summary>
     /// Sweeps <c>runs/</c> as <see cref="Sweep(string)"/> does, but never the current run, even
     /// when older runs carry later times (the clock went back); of each other run it keeps,
-    /// the sweep deletes the folders a failed delete left (<see cref="TransientDirectories"/>).
+    /// the sweep deletes the folders a failed delete left (<see cref="TransientDirectories"/>,
+    /// <see cref="CollectorDirectories"/>).
     /// </summary>
     /// <param name="stateDirectory">The state directory of the site.</param>
     /// <param name="currentRun">The run directory of the run that sweeps; null when none.</param>
@@ -244,7 +286,7 @@ public static class RunDirectory
             if (currentRun is not null)
             {
                 // What a run left behind goes first: it does not count to the size kept.
-                foreach (string transient in TransientDirectories(path))
+                foreach (string transient in TransientDirectories(path).Concat(CollectorDirectories(path)))
                 {
                     if (Directory.Exists(transient))
                     {

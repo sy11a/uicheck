@@ -132,6 +132,42 @@ public sealed class RunExecutionOrderTests : IDisposable
         Assert.True(Directory.Exists(RunEnvironment.PackagesDirectory(_world.State)));
     }
 
+    // The hang limit turns on the blame collector, whose test platform leaves the attachment folder of its session,
+    // named by a GUID, in the results directory (the run directory): it does not outlive the run. A folder of another
+    // name stays, and a GUID link (Unix) is neither followed nor deleted through.
+    [Fact]
+    public async Task Run_AGuidFolderTheTestPlatformLeavesInTheRunDirectory_IsGoneAfterTheRunAsync()
+    {
+        const string Session = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+        const string LinkSession = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+        string outside = Directory.CreateDirectory(Path.Combine(_world.Park.Root, "outside")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(outside, "keep"), "keep", TestContext.Current.CancellationToken);
+        FakeTestRunner runner = new(request =>
+        {
+            string run = Path.GetDirectoryName(request.LogPath)!;
+            string attachments = Directory.CreateDirectory(Path.Combine(run, Session, "In")).FullName;
+            File.WriteAllText(Path.Combine(attachments, "Sequence_1.xml"), "<sequence/>");
+            _ = Directory.CreateDirectory(Path.Combine(run, "other"));
+            if (!OperatingSystem.IsWindows() && !Directory.Exists(Path.Combine(run, LinkSession)))
+            {
+                _ = Directory.CreateSymbolicLink(Path.Combine(run, LinkSession), outside);
+            }
+
+            return Answer(request);
+        });
+
+        RunOutcome outcome = await _world.RunAsync(runner);
+
+        string run = _world.OnlyRun();
+        Assert.Null(outcome.Refusal);
+        Assert.Equal(2, runner.Requests.Count);
+        Assert.False(Directory.Exists(Path.Combine(run, Session)));
+        Assert.True(Directory.Exists(Path.Combine(run, "other")));
+        Assert.True(File.Exists(Path.Combine(run, "SO301000.trx")));
+        Assert.True(File.Exists(Path.Combine(outside, "keep")));
+        Assert.True(OperatingSystem.IsWindows() || new DirectoryInfo(Path.Combine(run, LinkSession)).LinkTarget is not null);
+    }
+
     [Theory]
     [InlineData(29)]
     [InlineData(7201)]

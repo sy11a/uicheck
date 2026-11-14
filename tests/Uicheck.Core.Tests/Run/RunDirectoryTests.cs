@@ -486,6 +486,110 @@ public sealed class RunDirectoryTests
         Assert.Equal(Name(1) + "," + Name(2), Left(state));
     }
 
+    // ---- the attachment folders of the test platform (named by a GUID) ----
+
+    private const string GuidOne = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+    private const string GuidTwo = "7C9E6679-7425-40DE-944B-E07FC1F90AE7";
+    private const string GuidDeep = "16fd2706-8baf-433b-82eb-8c7fada847da";
+
+    // A run with a GUID folder (with content) right in it, in either case of hex, and what is not one: a folder of
+    // another name, a GUID of another form, a GUID file, a GUID folder deeper down.
+    private static string RunWithCollectorFolders(string state, string name)
+    {
+        string run = Run(state, name);
+        foreach (string guid in new[] { GuidOne, GuidTwo })
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(run, guid, "In")).FullName;
+            File.WriteAllText(Path.Combine(folder, "Sequence_1.xml"), "<sequence/>");
+        }
+
+        _ = Directory.CreateDirectory(Path.Combine(run, "other"));
+        _ = Directory.CreateDirectory(Path.Combine(run, "{" + GuidDeep + "}"));
+        _ = Directory.CreateDirectory(Path.Combine(run, GuidDeep.Replace("-", string.Empty, StringComparison.Ordinal)));
+        File.WriteAllText(Path.Combine(run, "0e984725-c51c-4bf4-9960-e1c80e27aba0"), "file");
+        _ = Directory.CreateDirectory(Path.Combine(RunDirectory.TracesDirectory(run), GuidDeep));
+        _ = Directory.CreateDirectory(Path.Combine(run, "other", GuidDeep));
+        return run;
+    }
+
+    [Fact]
+    public void CollectorDirectories_AGuidFolderRightInTheRun_IsListedAndNothingElse()
+    {
+        using TempDirectory temp = new();
+        string run = RunWithCollectorFolders(State(temp), Name(1));
+
+        IReadOnlyList<string> found = RunDirectory.CollectorDirectories(run);
+
+        Assert.Equal(
+            [Path.Combine(run, GuidOne), Path.Combine(run, GuidTwo)],
+            found.Order(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void CollectorDirectories_NoRunDirectory_IsEmpty()
+    {
+        using TempDirectory temp = new();
+
+        Assert.Empty(RunDirectory.CollectorDirectories(Path.Combine(temp.Path, "missing")));
+    }
+
+    [Fact]
+    public void CollectorDirectories_AGuidLinkOrARunThatIsALink_IsNotListed()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a link of Unix");
+        using TempDirectory temp = new();
+        string state = State(temp);
+        string outside = Directory.CreateDirectory(Path.Combine(temp.Path, "outside", GuidDeep)).FullName;
+        string run = Run(state, Name(1));
+        _ = Directory.CreateSymbolicLink(Path.Combine(run, GuidOne), outside);
+        string linkedRun = Path.Combine(temp.Path, "linked-run");
+        _ = Directory.CreateSymbolicLink(linkedRun, Path.GetDirectoryName(outside)!);
+
+        Assert.Empty(RunDirectory.CollectorDirectories(run));
+        Assert.Empty(RunDirectory.CollectorDirectories(linkedRun));
+    }
+
+    [Fact]
+    public void Sweep_WithACurrentRun_DeletesTheGuidFoldersOfTheKeptRunsButNothingElseAndNothingOfTheCurrent()
+    {
+        using TempDirectory temp = new();
+        string state = State(temp);
+        string old = RunWithCollectorFolders(state, Name(1));
+        string current = RunWithCollectorFolders(state, Name(2));
+        string[] before = Entries(current);
+
+        RunDirectory.Sweep(state, current);
+
+        Assert.Equal(Name(1) + "," + Name(2), Left(state));
+        Assert.Equal(
+            ["0e984725-c51c-4bf4-9960-e1c80e27aba0", "16fd27068baf433b82eb8c7fada847da", "dotnet.log", "other", "traces", "{" + GuidDeep + "}"],
+            Entries(old));
+        Assert.Equal([GuidDeep], Entries(RunDirectory.TracesDirectory(old)));
+        Assert.Equal([GuidDeep], Entries(Path.Combine(old, "other")));
+        Assert.Equal(before, Entries(current));
+        Assert.True(File.Exists(Path.Combine(current, GuidOne, "In", "Sequence_1.xml")));
+    }
+
+    [Fact]
+    public void Sweep_AGuidLinkInAKeptRun_IsNeverFollowedNorDeleted()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a link of Unix");
+        using TempDirectory temp = new();
+        string state = State(temp);
+        string outside = Directory.CreateDirectory(Path.Combine(temp.Path, "outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "keep"), "keep");
+        string old = Run(state, Name(1));
+        string current = Run(state, Name(2));
+        _ = Directory.CreateSymbolicLink(Path.Combine(old, GuidOne), outside);
+
+        RunDirectory.Sweep(state, current);
+
+        Assert.True(File.Exists(Path.Combine(outside, "keep")));
+        Assert.NotNull(new DirectoryInfo(Path.Combine(old, GuidOne)).LinkTarget);
+        Assert.Equal(Name(1) + "," + Name(2), Left(state));
+    }
+
     private static string[] Entries(string directory) =>
         [.. Directory.EnumerateFileSystemEntries(directory).Select(entry => Path.GetFileName(entry)!).Order(StringComparer.Ordinal)];
 
