@@ -1,12 +1,12 @@
-# Next session: handoff (2026-11-14 ~10:30, #32/#47/#45 slices merged; no open branch)
+# Next session: handoff (2026-11-14 ~12:30, backlog done except operator rulings; no open branch)
 
 ## Position
-- master is at `9d1e602`. M2 (#11) and M3 (#12) are complete in code; both issues stay open only for the operator's
+- master is at `aa1ab54`. M2 (#11) and M3 (#12) are complete in code; both issues stay open only for the operator's
   rulings in decision 0002 ("As built in M2", "As built in M3"). Backlog closed: #25 (#61), #33 (#59), #34 (#54),
-  #39 (#64), #32 (#66: `UICHECK_STATE_DIR` is a ROOT `<root>/<site>`, links resolved on disk, a user-only DACL and
+  #39 (#64), #15 (#69: signer patterns are an exact id or `prefix.*`, never Microsoft's ids), #47 (#53, #58,
+  #65, #70: the cache clear test seams, the stopped detach observed), #32 (#66: `UICHECK_STATE_DIR` is a ROOT `<root>/<site>`, links resolved on disk, a user-only DACL and
   owner check on Windows, fsync after the rename); partly: #45 (#50, #66, #67: one-label and host-only cookie domains, a pre-read size guard, a step-failure
-  seam, the Testing rules in one form), #47 (#53, #58, #65: an aborted `open` no
-  longer leaves element waits hanging).
+  seam, the Testing rules in one form).
 - Operator, 2026-11-13 evening: EVERYTHING on Opus - this session, every successor session (launch with `claude
   --model opus`), and every worker: code (`code-opus --effort high`), tests (`code --model opus --effort high`),
   plans and REVIEWS (`review --model opus --effort high`). Fable is no longer used. Standing until the operator
@@ -35,10 +35,11 @@
   a successor, and close the old session when the successor runs.
 
 ## Next step
-1. Backlog: the rest of #45 (split `Uicheck.Parked.Tests` before the 300 s tier limit; find its ~50 s test), the
-   rest of #47 (cache clear minors), #15, then whatever the operator files.
-2. A Windows run is the operator's: `run` (the job object, console signals), `install-browsers` (stderr swap),
-   the named pipe.
+1. Nothing actionable is left on the backlog. Open: #11 and #12 (only the operator's rulings in decision 0002), #45
+   (one item: split `Uicheck.Parked.Tests` when it nears ~200 s of the 300 s medium tier; 134 s on 2026-11-14).
+   Take whatever the operator files next (`gh issue list --label backlog`).
+2. A Windows run is the operator's: `run` (the job object, console signals), `install-browsers` (stderr swap), the
+   named pipe, and #66's Windows code (the user-only DACL, the owner check, junctions, lower-cased site directories).
 
 ## Open questions (operator; none blocks the next step)
 - M3 departures in decision 0002 "As built in M3" (one answer line, the private copy, only the template's packages,
