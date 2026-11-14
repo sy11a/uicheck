@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Text;
 using Xunit;
 
@@ -259,7 +261,7 @@ public sealed class SkillCommandTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SkillInstall_DirectoryAtTarget_IsNotOursAndUntouched(bool force)
+    public void SkillInstall_DirectoryAtTarget_IsNoRegularFileAndUntouched(bool force)
     {
         using CliSandbox sandbox = new();
         string target = Path.Combine(sandbox.Root, "uicheck", "SKILL.md");
@@ -270,9 +272,80 @@ public sealed class SkillCommandTests
             : sandbox.Run("skill", "install", "--claude", "--dir", sandbox.Root);
 
         Assert.Equal(2, exitCode);
-        Assert.Equal($"skill not ours: {target} (use --force)", output.Trim());
+        Assert.Equal($"skill target is no regular file: {target}\n", output);
         Assert.True(Directory.Exists(target));
         Assert.Empty(Directory.GetFileSystemEntries(target));
+    }
+
+    // On Linux statx tells the kind: an empty regular file is not ours without --force and is replaced with it.
+    [Fact]
+    public void SkillInstall_EmptyFileAtTarget_IsNotOurs_ThenReplacedWithForce()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "statx tells the kind on Linux only");
+        using CliSandbox sandbox = new();
+        string target = Path.Combine(sandbox.Root, "uicheck", "SKILL.md");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllBytes(target, []);
+
+        (int refusedCode, string refused, string _) =
+            sandbox.Run("skill", "install", "--claude", "--dir", sandbox.Root);
+
+        Assert.Equal(2, refusedCode);
+        Assert.Equal($"skill not ours: {target} (use --force)\n", refused);
+        Assert.Empty(File.ReadAllBytes(target));
+
+        (int forcedCode, string forced, string _) =
+            sandbox.Run("skill", "install", "--claude", "--dir", sandbox.Root, "--force");
+
+        Assert.Equal(0, forcedCode);
+        Assert.StartsWith($"skill installed: {target} (", forced, StringComparison.Ordinal);
+        Assert.Contains("## acuui", File.ReadAllText(target), StringComparison.Ordinal);
+    }
+
+    // A Unix socket at the target (the kind statx tells; through .NET it looks like an empty file): no regular file,
+    // even with --force, and it stays a socket.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SkillInstall_SocketAtTarget_IsNoRegularFileAndStays(bool force)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "statx tells the kind on Linux only");
+        using CliSandbox sandbox = new();
+        string target = Path.Combine(sandbox.Root, "uicheck", "SKILL.md");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        using Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(target));
+
+        (int exitCode, string output, string _) = force
+            ? sandbox.Run("skill", "install", "--claude", "--dir", sandbox.Root, "--force")
+            : sandbox.Run("skill", "install", "--claude", "--dir", sandbox.Root);
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal($"skill target is no regular file: {target}\n", output);
+        Assert.False(File.GetAttributes(target).HasFlag(FileAttributes.Directory));
+        Assert.Equal([target], Directory.GetFileSystemEntries(Path.GetDirectoryName(target)!));
+    }
+
+    // A replaced file keeps its read, write and execute bits, never the set-user or set-group bit.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void SkillInstall_ForcedOverAForeignFile_KeepsItsModeWithoutSetUserOrSetGroup()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+        using CliSandbox sandbox = new();
+        string target = Path.Combine(sandbox.Root, "uicheck", "SKILL.md");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, "mine\n");
+        const UnixFileMode Permissions = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+        File.SetUnixFileMode(target, Permissions | UnixFileMode.SetUser | UnixFileMode.SetGroup);
+        Assert.True(File.GetUnixFileMode(target).HasFlag(UnixFileMode.SetUser), "the set-user bit could not be set");
+
+        (int exitCode, string _, string _) =
+            sandbox.Run("skill", "install", "--claude", "--dir", sandbox.Root, "--force");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("## acuui", File.ReadAllText(target), StringComparison.Ordinal);
+        Assert.Equal(Permissions, File.GetUnixFileMode(target));
     }
 
     [Fact]

@@ -4,10 +4,17 @@
 #
 #   scripts/release.sh <x.y.z> [--allow-dirty]
 #
-# The script refuses a dirty working tree (the release must be the build of a commit) and
-# a version that is not x.y.z. --allow-dirty is for a test run only: it prints a warning
-# line and goes on, and every name carries -dirty, so a test build never carries a release
-# name. The output names the commit (git rev-parse HEAD). In artifacts/release:
+# The script refuses a version that is not x.y.z, and a build that is not of a published
+# commit: a dirty working tree (a change, an untracked or an ignored file in src, scripts,
+# tests, Uicheck.slnx, Directory.*.props or nuget.config; ignored bin/ and obj/ excepted), a
+# HEAD that is not refs/heads/master, or a HEAD that refs/remotes/origin/master does not hold
+# (not pushed; the script never fetches, so push and fetch first). --allow-dirty is for a test
+# run only: for each of those three it prints a warning line and goes on, and every name
+# carries -dirty, so a test build never carries a release name. The output names the commit
+# (git rev-parse HEAD) and the URL of origin (git remote get-url origin, without a user
+# part). It refuses an artifacts/ or
+# artifacts/release that is a symlink (the rm -rf below would reach outside the checkout). In
+# artifacts/release:
 #
 #   uicheck-<v>-win-x64.zip     `dotnet publish` for win-x64, framework-dependent on
 #                               .NET 10, no browsers inside, and parked-template/: the
@@ -17,6 +24,11 @@
 #   uicheck-<v>.sha256          two lines in the format of `sha256sum` (`<hash>  <name>`):
 #                               the zip, then the package. It is written inside
 #                               artifacts/release so that `sha256sum -c` runs there.
+#
+# The hash file proves that the bytes are whole, not where they come from: whoever can replace
+# the zip can replace the hash file beside it. Nothing is signed (decision 0002 B11 leaves
+# signing out) and no second channel publishes the hash: the hash lines this script prints are
+# the record of the build, to be compared with the hash file of a release that is handed on.
 #
 # where <v> is x.y.z, or x.y.z-dirty for a test run. The assemblies carry x.y.z in both
 # cases; the package version is <v>.
@@ -83,18 +95,47 @@ for tool in git dotnet zip sha256sum find touch sh; do
   command -v "$tool" > /dev/null || die "$tool is not on the PATH"
 done
 
-# The release is the build of a commit: a dirty tree is refused unless the run says it is
-# a test.
+# The release is the build of a published commit: a dirty tree, a HEAD off master and a HEAD
+# that origin/master does not hold are refused unless the run says it is a test.
 commit="$(git rev-parse HEAD)" || die "git rev-parse HEAD failed"
-status="$(git status --porcelain)" || die "git status failed"
-dirty=""
-if [[ -n "$status" ]]; then
-  if (( allow_dirty == 0 )); then
-    die "the working tree is dirty (commit or stash first; --allow-dirty for a test run)"
+# The rule of a clean tree: no change, no untracked file and no ignored file in what the build
+# reads (an ignored *.user beside a project is imported by MSBuild), whatever
+# status.showUntrackedFiles says; only the ignored build outputs under bin/ and obj/ are left
+# out, by their path.
+status_all="$(git status --porcelain --untracked-files=all --ignored -- \
+  src scripts tests Uicheck.slnx 'Directory.*.props' nuget.config)" || die "git status failed"
+build_output='^!! "?([^"]*/)?(bin|obj)/'
+status=""
+while IFS= read -r line; do
+  if [[ -n "$line" && ! "$line" =~ $build_output ]]; then
+    status+="$line"$'\n'
   fi
-  printf 'release: WARNING the working tree is dirty: this is a test build, not a release\n' >&2
+done <<< "$status_all"
+# The full name of the ref: --short also gives master for a HEAD on refs/tags/master.
+branch="$(git symbolic-ref -q HEAD || true)"
+# Which repository origin is: the script never fetches, so origin/master is what the last
+# fetch saw. A user part of the URL (a token) is never printed.
+origin_url="$(git remote get-url origin 2>/dev/null || true)"
+if [[ "$origin_url" =~ ^([A-Za-z][A-Za-z0-9+.-]*://)[^/@]*@(.*)$ ]]; then
+  origin_url="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+fi
+dirty=""
+test_build() {
+  if (( allow_dirty == 0 )); then
+    die "$1 (--allow-dirty for a test run)"
+  fi
+  printf 'release: WARNING %s: this is a test build, not a release\n' "$2" >&2
   # A test build never carries a release name.
   dirty="-dirty"
+}
+if [[ -n "$status" ]]; then
+  test_build "the working tree is dirty: commit or stash first" "the working tree is dirty"
+fi
+if [[ "$branch" != "refs/heads/master" ]]; then
+  test_build "HEAD is not on the branch master" "HEAD is not on the branch master"
+fi
+if ! git merge-base --is-ancestor HEAD refs/remotes/origin/master 2>/dev/null; then
+  test_build "origin/master does not hold HEAD: push and fetch first" "origin/master does not hold HEAD"
 fi
 
 package_version="$version$dirty"
@@ -108,7 +149,17 @@ nupkg_path="$release_dir/$nupkg_name"
 hash_name="uicheck-$package_version.sha256"
 hash_path="$release_dir/$hash_name"
 
+# No link on the way to the folders the script empties: rm -rf would follow a linked
+# artifacts/ or artifacts/release out of the checkout.
+for folder in artifacts "$release_dir" "$stage_root"; do
+  if [[ -L "$folder" ]]; then
+    die "$folder is a symlink"
+  fi
+done
 mkdir -p -- "$release_dir"
+if [[ -L artifacts || -L "$release_dir" || ! -d "$release_dir" ]]; then
+  die "$release_dir is not a folder of the checkout"
+fi
 rm -rf -- "$stage_root"
 rm -f -- "$zip_path" "$zip_path.sha256" "$nupkg_path" "$hash_path"
 
@@ -201,6 +252,7 @@ fi
 printf 'release: %s\n' "$zip_path"
 printf 'release: %s\n' "$nupkg_path"
 printf 'release: commit %s\n' "$commit"
+printf 'release: origin %s (as of the last fetch)\n' "${origin_url:-none}"
 while IFS= read -r line; do
   printf 'release: %s\n' "$line"
 done < "$hash_path"

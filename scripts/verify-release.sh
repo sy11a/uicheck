@@ -4,30 +4,43 @@
 #   scripts/verify-release.sh <dir>/uicheck-<x.y.z>[-dirty].sha256
 #
 # Nothing of a release is signed: the hash file is the anchor, and the checks after it catch a
-# wrongly built release. The expected template files and pins come from the checkout that runs
+# wrongly built release. The hash file proves that the bytes are whole, not where they come
+# from: whoever can replace the zip beside it can replace the hash file too. Decision 0002 B11
+# leaves signing out, and no second channel publishes the hash: compare the hash file with the
+# one release.sh printed on the machine that built it. The expected template files and pins come from the checkout that runs
 # this script (scripts/parked-template.sh and Directory.Packages.props), not from the release:
 # after a pin bump an older release fails here. Verify a release with the commit it was built
 # from (release.sh prints it).
 #
 # 1. the hash: the hash file is exactly two lines, `<sha256>  uicheck-<v>-win-x64.zip` then
-#    `<sha256>  Uicheck.Testing.<v>.nupkg` (<v> as in the name of the hash file), and
-#    `sha256sum -c` of it passes in its folder. A malformed or failed hash file stops the
+#    `<sha256>  Uicheck.Testing.<v>.nupkg` (<v> as in the name of the hash file); the zip and
+#    the package are copied into the scratch folder first (owner-only, under artifacts/ of
+#    this checkout, never inside the release folder), and the SHA-256 of each copy is the
+#    one of its line (compared directly, no `sha256sum -c`). From then on only the copies are
+#    listed, unpacked and run: no swap of a file of the release between the hash and its use
+#    reaches the checks. A malformed or failed hash file stops the
 #    script at once (exit 1): nothing of the release is listed, unpacked or run. So does an
 #    entry of the zip or of the package with a `..` segment, an absolute path, a drive, a
-#    backslash, a name that another entry repeats (case-folded) or a symlink, and an archive
-#    that unpacks to more than 1 GiB, before anything is unpacked; and a symlink found after
-#    the zip is unpacked. The folder of the release must not hold [ ] * ? or \ in its path
-#    (unzip reads the archive path as a pattern); UNZIP, UNZIPOPT, ZIPINFO and ZIPINFOOPT are
+#    backslash, a name Windows changes (< > : | " * ? anywhere, or a path segment that ends in
+#    a dot or a space), a name that another entry repeats (case-folded) or a symlink (the type column
+#    `l` of `unzip -Z`), and an archive that unpacks to more than 1 GiB, before anything is
+#    unpacked; and any symlink that `find <unpacked> -type l` prints after the zip is unpacked,
+#    before `dotnet` runs. The folder of the release and the checkout must not hold [ ] * ? or
+#    \ in their paths (unzip reads the archive path as a pattern); UNZIP, UNZIPOPT, ZIPINFO and ZIPINFOOPT are
 #    unset;
 # 2. the zip:
 #    - the required entries are in it, among them the Windows node of the Playwright driver
 #      (.playwright/node/win32_x64/node.exe), its licence notice (.playwright/node/LICENSE)
 #      and parked-template/ (any case): exactly Parked.csproj, Directory.Build.props,
 #      Directory.Build.targets, Directory.Packages.props and nuget.config;
-#    - the forbidden entries are not: symbols (*.pdb), documentation files (*.xml),
-#      browsers (chrome*, ms-playwright), sites.json, state, any driver node other than
-#      .playwright/node/win32_x64, and the test side (nunit*.dll, Uicheck.Testing.dll,
-#      Microsoft.Playwright.NUnit.dll, Microsoft.Playwright.TestAdapter.dll, Verify*);
+#    - every entry is on the allow-list: the top-level files of the required entries (no
+#      other top-level file), .playwright/package/**, .playwright/node/win32_x64/**,
+#      .playwright/node/LICENSE and parked-template/ (checked on its own, below); and no entry
+#      is on the deny-list, matched on every path segment, case-insensitively: symbols
+#      (*.pdb), documentation files (*.xml), browsers (chrome*, ms-playwright), sites.json,
+#      state, and the test side (nunit*.dll, Uicheck.Testing.dll,
+#      Microsoft.Playwright.NUnit.dll, Microsoft.Playwright.TestAdapter.dll, Verify*). Both
+#      give one line, `zip: forbidden entries: ...`;
 #    - parked-template/: each of the five files is byte for byte the file that
 #      scripts/parked-template.sh <v> writes from this checkout (the rules uicheck run checks
 #      before it builds a parkDir are the rules of that one generation);
@@ -84,7 +97,7 @@ if (( $# != 1 )); then
   die "usage: scripts/verify-release.sh <dir>/uicheck-<x.y.z>[-dirty].sha256"
 fi
 
-for tool in dotnet unzip sha256sum jq mktemp sed grep tr sort uniq find cmp sh; do
+for tool in dotnet unzip sha256sum jq mktemp sed grep tr sort uniq find cmp sh cp; do
   command -v "$tool" > /dev/null || die "$tool is not on the PATH"
 done
 
@@ -132,7 +145,44 @@ if (( ${#hash_lines[@]} != 2 )) ||
   fail "hash: $hash_name is not exactly the two lines '<sha256>  $zip_name' and '<sha256>  $nupkg_name'"
   stop
 fi
-if ! (cd -- "$release_dir" && sha256sum --status --strict -c -- "$hash_name"); then
+
+# The scratch folder: under artifacts/ of the checkout that runs this script, never /tmp and
+# never inside the release folder (another user who can write there could rename it after the
+# hash and put a folder of their own at its path). mktemp -d makes it owner-only (0700). It
+# goes away on exit. The zip and the package are copied into it, the copies are hashed, and
+# from here on only the copies are read: a file of the release swapped after the hash never
+# reaches a check.
+scratch_root="$repo_root/artifacts"
+case "$scratch_root" in
+  *'['* | *']'* | *'*'* | *'?'* | *'\'*)
+    die "the checkout path holds [ ] * ? or \\ (unzip reads them as a pattern): $repo_root"
+    ;;
+esac
+if [[ -L "$scratch_root" ]]; then
+  die "$scratch_root is a symlink"
+fi
+mkdir -p -- "$scratch_root" || die "cannot create $scratch_root"
+if [[ -L "$scratch_root" || ! -d "$scratch_root" ]]; then
+  die "$scratch_root is not a folder of the checkout"
+fi
+scratch="$(mktemp -d -- "$scratch_root/verify.XXXXXX")" || die "cannot create a scratch folder"
+trap 'rm -rf -- "$scratch"' EXIT
+zip_copy="$scratch/$zip_name"
+nupkg_copy="$scratch/$nupkg_name"
+
+# The SHA-256 of a file, the 64 hex digits alone; empty when the file cannot be read.
+digest_of() {
+  local printed
+  printed="$(sha256sum < "$1" 2>/dev/null)" || return 0
+  printf '%s' "${printed%% *}"
+}
+zip_digest=""
+nupkg_digest=""
+if cp -- "$zip_abs" "$zip_copy" 2>/dev/null && cp -- "$nupkg_abs" "$nupkg_copy" 2>/dev/null; then
+  zip_digest="$(digest_of "$zip_copy")"
+  nupkg_digest="$(digest_of "$nupkg_copy")"
+fi
+if [[ "$zip_digest" != "${hash_lines[0]:0:64}" || "$nupkg_digest" != "${hash_lines[1]:0:64}" ]]; then
   fail "hash: $zip_name or $nupkg_name does not match $hash_name"
   stop
 fi
@@ -167,6 +217,14 @@ list_safely() {
     fail "archive: entries of $name leave the folder: $(printable <<< "$bad")"
     stop
   fi
+  # Names that Windows maps onto another file: < > : | " * ? anywhere (node.exe::$DATA is a
+  # stream of node.exe), and a path segment that ends in a dot or a space (Windows drops
+  # them). What lands on Windows must be what was checked here.
+  bad="$(grep -E '[<>:|"*?]|[. ](/|$)' <<< "$listing" || true)"
+  if [[ -n "$bad" ]]; then
+    fail "archive: entries of $name hold a name Windows changes (< > : | \" * ? or a segment ending in . or a space): $(printable <<< "$bad")"
+    stop
+  fi
   bad="$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<< "$listing" | LC_ALL=C sort | uniq -d)"
   if [[ -n "$bad" ]]; then
     fail "archive: duplicate entry names in $name: $(printable <<< "$bad")"
@@ -187,14 +245,10 @@ list_safely() {
   fi
 }
 
-list_safely "$zip_abs"
+list_safely "$zip_copy"
 zip_listing="$listing"
-list_safely "$nupkg_abs"
+list_safely "$nupkg_copy"
 nupkg_listing="$listing"
-
-# The scratch folder: beside the release, never /tmp. It goes away on exit.
-scratch="$(mktemp -d -- "$release_dir/verify.XXXXXX")" || die "cannot create a scratch folder"
-trap 'rm -rf -- "$scratch"' EXIT
 
 # 2. The zip: the required entries.
 template_files=(Directory.Build.props Directory.Build.targets Directory.Packages.props Parked.csproj nuget.config)
@@ -233,22 +287,26 @@ if [[ "$template_entries" != "$template_expected" ]]; then
   fail "template: parked-template/ is not exactly $(printable <<< "$template_expected")"
 fi
 
-# The forbidden entries: matched on every path segment, case-insensitively. The test side
-# (NUnit, the Playwright NUnit adapter, Uicheck.Testing) belongs to the package and the
-# parked-test project, never to the executable.
-forbidden="$(grep -iE '(^|/)([^/]*\.pdb|[^/]*\.xml|chrome[^/]*|ms-playwright|sites\.json|state|nunit[^/]*\.dll|uicheck\.testing\.dll|microsoft\.playwright\.(nunit|testadapter)\.dll|verify[^/]*)(/|$)' <<< "$zip_listing" || true)"
+# The allow-list: an entry is one of the required entries (so a top-level file is one of the
+# required top-level files), or lies in the driver package or the Windows node of the driver;
+# parked-template/ (any case) is checked to be exactly its five files above. Any other entry
+# is forbidden: another node of the driver, a browser, a stray DLL or file.
+outside="$(grep -vxF -f <(printf '%s\n' "${required[@]}") <<< "$zip_listing" |
+  grep -vE '^\.playwright/package/.|^\.playwright/node/win32_x64/.' |
+  grep -viE '^parked-template/' || true)"
+# The deny-list, over every entry, the allowed ones too: matched on every path segment,
+# case-insensitively. The test side (NUnit, the Playwright NUnit adapter, Uicheck.Testing)
+# belongs to the package and the parked-test project, never to the executable.
+denied="$(grep -iE '(^|/)([^/]*\.pdb|[^/]*\.xml|chrome[^/]*|ms-playwright|sites\.json|state|nunit[^/]*\.dll|uicheck\.testing\.dll|microsoft\.playwright\.(nunit|testadapter)\.dll|verify[^/]*)(/|$)' <<< "$zip_listing" || true)"
+forbidden="$(printf '%s\n%s\n' "$outside" "$denied" | grep -v '^$' | LC_ALL=C sort -u || true)"
 if [[ -n "$forbidden" ]]; then
   fail "zip: forbidden entries: $(printable <<< "$forbidden")"
-fi
-other_nodes="$(grep -E '^\.playwright/node/[^/]+/' <<< "$zip_listing" | grep -vE '^\.playwright/node/win32_x64/' || true)"
-if [[ -n "$other_nodes" ]]; then
-  fail "zip: driver: a node other than win32_x64: $(printable <<< "$other_nodes")"
 fi
 
 # -n: never overwrite (and never ask on the terminal); the duplicates are refused above.
 unpacked="$scratch/uicheck"
 unpacked_ok=1
-if ! unzip -n -qq -- "$zip_abs" -d "$unpacked" > /dev/null 2>&1 < /dev/null; then
+if ! unzip -n -qq -- "$zip_copy" -d "$unpacked" > /dev/null 2>&1 < /dev/null; then
   fail "zip: $zip_name cannot be unpacked"
   unpacked_ok=0
 fi
@@ -339,7 +397,7 @@ if (( unpacked_ok == 1 )); then
   for dll in Uicheck.Core.dll Uicheck.Acuui.dll; do
     if [[ -f "$unpacked/$dll" ]] && grep -qxF -- "lib/net10.0/$dll" <<< "$nupkg_listing"; then
       zip_hash="$(sha256sum < "$unpacked/$dll")" || zip_hash="unreadable"
-      package_hash="$(unzip -p -- "$nupkg_abs" "lib/net10.0/$dll" 2>/dev/null | sha256sum)" || package_hash="unreadable"
+      package_hash="$(unzip -p -- "$nupkg_copy" "lib/net10.0/$dll" 2>/dev/null | sha256sum)" || package_hash="unreadable"
       if [[ "$zip_hash" == "unreadable" || "$zip_hash" != "$package_hash" ]]; then
         fail "package: lib/net10.0/$dll is not the $dll of the zip (SHA-256)"
       fi
@@ -354,7 +412,7 @@ pin_of() {
   sed -n "s|^ *<PackageVersion Include=\"$1\" Version=\"\(\[[^\"]*\]\)\" */>.*|\1|p" "$repo_root/Directory.Packages.props"
 }
 nuspec=""
-if ! nuspec="$(unzip -p -- "$nupkg_abs" "$nuspec_entry" 2>/dev/null)" || [[ -z "$nuspec" ]]; then
+if ! nuspec="$(unzip -p -- "$nupkg_copy" "$nuspec_entry" 2>/dev/null)" || [[ -z "$nuspec" ]]; then
   fail "package: $nuspec_entry cannot be read"
 elif grep -qF -e '<!--' -e '<!DOCTYPE' -e '<![CDATA[' -e '&' <<< "$nuspec"; then
   fail "package: the nuspec holds a comment, a DTD, a CDATA section or an entity (<!--, <!DOCTYPE, <![CDATA[ or &)"

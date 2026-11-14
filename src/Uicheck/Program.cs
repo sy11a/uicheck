@@ -782,5 +782,37 @@ internal static partial class Program
         [LibraryImport("libc", EntryPoint = "statx", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
         internal static partial int Statx(
             SafeHandle dirfd, string path, int flags, uint mask, ref StatxBuffer buffer);
+
+        // The open of the target of skill install: one descriptor, and the kind, the mode and
+        // the text of the target come from it (no mode argument: the flags never create).
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+        internal static partial int Open(string path, int flags);
+
+        // The descriptor calls of install-browsers on Linux: the copy of stdout that closes on
+        // exec (F_DUPFD_CLOEXEC), the swap of stdout to stderr and back, and the close of the
+        // copy.
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+        internal static partial int Fcntl(int descriptor, int command, int argument);
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("libc", EntryPoint = "dup2", SetLastError = true)]
+        internal static partial int Dup2(int descriptor, int target);
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("libc", EntryPoint = "close", SetLastError = true)]
+        internal static partial int Close(int descriptor);
+
+        // The standard handles of install-browsers on Windows: a child that does not redirect
+        // its streams inherits them.
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("kernel32", EntryPoint = "GetStdHandle", SetLastError = true)]
+        internal static partial nint GetStdHandle(int handle);
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("kernel32", EntryPoint = "SetStdHandle", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetStdHandle(int handle, nint value);
     }
 }

@@ -33,6 +33,16 @@ public sealed class SkillInstallTests : IDisposable
 
     private static bool HasBom(byte[] bytes) => bytes is [0xEF, 0xBB, 0xBF, ..];
 
+    // A probe of the kind that says "regular file" and records each path it is asked about.
+    private static Func<string, bool> Recording(List<string> asked)
+    {
+        return path =>
+        {
+            asked.Add(path);
+            return true;
+        };
+    }
+
     [Fact]
     public void TargetPath_Claude_UsesTheConfigVariableWhenRooted()
     {
@@ -216,38 +226,124 @@ public sealed class SkillInstallTests : IDisposable
         Assert.False(Directory.Exists(_root));
     }
 
+    // A directory is no regular file: its own line, never "use --force", and the probe of the kind is never asked
+    // (the attributes rule it out first).
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Write_DirectoryAtTarget_IsNotOursEvenWithForce_AndStays(bool force)
+    public void Write_DirectoryAtTarget_IsNoRegularFileEvenWithForce_AndStays(bool force)
     {
         _ = Directory.CreateDirectory(Target);
         string inside = Path.Combine(Target, "keep.txt");
         File.WriteAllText(inside, "keep");
+        List<string> asked = [];
 
-        Answer answer = SkillInstall.Write(Target, Skill, "1.0.0", force);
+        Answer plain = SkillInstall.Write(Target, Skill, "1.0.0", force);
+        Answer probed = SkillInstall.Write(Target, Skill, "1.0.0", force, Recording(asked));
 
-        Assert.Equal($"skill not ours: {Target} (use --force)", answer.Line);
-        Assert.Equal(ExitCode.Usage, answer.Code);
+        foreach (Answer answer in (Answer[])[plain, probed])
+        {
+            Assert.Equal($"skill target is no regular file: {Target}", answer.Line);
+            Assert.Equal(ExitCode.Usage, answer.Code);
+        }
+
+        Assert.Empty(asked);
         Assert.Equal("keep", File.ReadAllText(inside));
+        Assert.Equal([inside], Directory.GetFileSystemEntries(Target));
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(Target)!, "*.tmp"));
     }
 
-    // Known gap of the writer: a zero-length file counts as "not a regular file" (a FIFO looks like
-    // one through .NET), so it is never replaced, even with --force. Keep the test to make the gap visible.
+    // An empty regular file (the probe of the kind says so) holds no front matter: not ours without --force, and
+    // replaced with it. The probe is asked about the full path of the target.
+    [Fact]
+    public void Write_EmptyRegularFileAtTarget_IsNotOurs_ThenReplacedWithForce()
+    {
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(Target)!);
+        File.WriteAllBytes(Target, []);
+        List<string> asked = [];
+        Func<string, bool> regular = Recording(asked);
+
+        Answer refused = SkillInstall.Write(Target, Skill, "1.0.0", force: false, regular);
+
+        Assert.Equal($"skill not ours: {Target} (use --force)", refused.Line);
+        Assert.Equal(ExitCode.Usage, refused.Code);
+        Assert.Empty(File.ReadAllBytes(Target));
+
+        Answer forced = SkillInstall.Write(Target, Skill, "1.0.0", force: true, regular);
+
+        Assert.Equal($"skill installed: {Target} ({Skill.Length} chars, uicheck 1.0.0)", forced.Line);
+        Assert.Equal(ExitCode.Ok, forced.Code);
+        Assert.Equal(Skill, File.ReadAllText(Target));
+        Assert.Equal([Target, Target], asked);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(Target)!, "*.tmp"));
+    }
+
+    // The probe says the entry is no regular file (what statx tells of a FIFO, socket or device): it stays, even with
+    // --force and even when it is ours by its text, and the answer never names --force.
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "")]
+    [InlineData(false, Skill)]
+    [InlineData(true, Skill)]
+    public void Write_EntryTheProbeCallsNoRegularFile_StaysEvenWithForce(bool force, string content)
+    {
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(Target)!);
+        File.WriteAllText(Target, content);
+
+        Answer answer = SkillInstall.Write(Target, Skill + "more\n", "1.0.0", force, _ => false);
+
+        Assert.Equal($"skill target is no regular file: {Target}", answer.Line);
+        Assert.Equal(ExitCode.Usage, answer.Code);
+        Assert.DoesNotContain("--force", answer.Line, StringComparison.Ordinal);
+        Assert.Equal(content, File.ReadAllText(Target));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(Target)!, "*.tmp"));
+    }
+
+    // Without a probe (the default of a system with no statx, not Windows): an empty entry may be a pipe through
+    // .NET, so it counts as no regular file and stays, even with --force.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Write_ZeroLengthFileAtTarget_KnownGap_IsNotOursAndNeverReplaced(bool force)
+    public void Write_EmptyFileAtTarget_WithoutAProbe_IsNoRegularFileOffWindows(bool force)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows tells the kind from the attributes");
         _ = Directory.CreateDirectory(Path.GetDirectoryName(Target)!);
         File.WriteAllBytes(Target, []);
 
         Answer answer = SkillInstall.Write(Target, Skill, "1.0.0", force);
 
-        Assert.Equal($"skill not ours: {Target} (use --force)", answer.Line);
+        Assert.Equal($"skill target is no regular file: {Target}", answer.Line);
         Assert.Equal(ExitCode.Usage, answer.Code);
         Assert.Empty(File.ReadAllBytes(Target));
+    }
+
+    [Fact]
+    public void Write_NullProbe_Throws() =>
+        Assert.Throws<ArgumentNullException>(() => SkillInstall.Write(Target, Skill, "1.0.0", force: true, null!));
+
+    // A replaced regular file keeps its read, write and execute bits; the set-user and set-group bits are dropped.
+    // A foreign file replaced with --force and an older file of ours replaced without it are both kept.
+    [Theory]
+    [InlineData("---\nname: other\n---\n", true)]
+    [InlineData("---\nname: uicheck\n---\nold\n", false)]
+    [UnsupportedOSPlatform("windows")]
+    public void Write_ReplacedFile_KeepsItsPermissionBits_WithoutSetUserOrSetGroup(string old, bool force)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(Target)!);
+        File.WriteAllText(Target, old);
+        const UnixFileMode Permissions =
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        File.SetUnixFileMode(Target, Permissions | UnixFileMode.SetUser | UnixFileMode.SetGroup);
+        UnixFileMode before = File.GetUnixFileMode(Target);
+        Assert.True(before.HasFlag(UnixFileMode.SetUser), "the set-user bit could not be set: " + before);
+
+        Answer answer = SkillInstall.Write(Target, Skill, "1.0.0", force, _ => true);
+
+        Assert.Equal(ExitCode.Ok, answer.Code);
+        Assert.Equal(Skill, File.ReadAllText(Target));
+        Assert.Equal(Permissions, File.GetUnixFileMode(Target));
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Uicheck.Core;
 using Uicheck.Core.Output;
 using Uicheck.Core.Skill;
@@ -131,9 +132,104 @@ internal static class SkillCommand
             return new Answer(SkillInstall.BadDirectory, ExitCode.Usage);
         }
 
-        return target is null
-            ? new Answer(SkillInstall.NoHomeDirectory, ExitCode.Usage)
+        if (target is null)
+        {
+            return new Answer(SkillInstall.NoHomeDirectory, ExitCode.Usage);
+        }
+
+        // Only Linux has the calls that open an entry without following a link or blocking and
+        // tell its kind from the open handle; elsewhere the core looks at what .NET shows.
+        return OperatingSystem.IsLinux()
+            ? SkillInstall.WriteThroughHandle(target, content, version, force, path => OpenRegularFile(path))
             : SkillInstall.Write(target, content, version, force);
+    }
+
+    // Opens the entry once for reading (O_NOFOLLOW: a link is never followed; O_NONBLOCK: a
+    // FIFO never blocks the open; O_CLOEXEC), and tells its kind from that descriptor
+    // (statx with AT_EMPTY_PATH): the stream of a regular file, an empty one too; null for a
+    // link, pipe, socket or device, or when the kind cannot be told. The core then reads the
+    // length, the mode and the text from that same descriptor.
+    private static FileStream? OpenRegularFile(string path)
+    {
+        const int ReadOnly = 0;
+        const int NonBlocking = 0x800;
+        const int CloseOnExec = 0x80000;
+
+        int descriptor;
+        try
+        {
+            descriptor = Program.NativeMethods.Open(path, ReadOnly | NoFollow() | NonBlocking | CloseOnExec);
+        }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        {
+            // The C library has no open: the kind cannot be told.
+            return null;
+        }
+
+        if (descriptor < 0)
+        {
+            return OpenFailed(Marshal.GetLastPInvokeError());
+        }
+
+        if (!IsRegularDescriptor(descriptor))
+        {
+            _ = Program.NativeMethods.Close(descriptor);
+            return null;
+        }
+
+        // The stream owns the descriptor from here on: the core disposes it.
+#pragma warning disable CA2000 // The handle is owned by the stream, which the caller disposes.
+        return new FileStream(new(descriptor, ownsHandle: true), FileAccess.Read, bufferSize: 0);
+#pragma warning restore CA2000
+    }
+
+    // The open that failed: null for a link (O_NOFOLLOW gives ELOOP), a socket (ENXIO) or a
+    // device with no driver (ENODEV), all of them no regular file; an exception otherwise.
+    private static FileStream? OpenFailed(int error)
+    {
+        const int NotPermitted = 1;
+        const int NoSuchDeviceOrAddress = 6;
+        const int AccessDenied = 13;
+        const int NoSuchDevice = 19;
+        const int TooManyLinks = 40;
+
+        return error switch
+        {
+            TooManyLinks or NoSuchDeviceOrAddress or NoSuchDevice => null,
+            NotPermitted or AccessDenied => throw new UnauthorizedAccessException(),
+            _ => throw new IOException(),
+        };
+    }
+
+    // Tells whether the open descriptor is a regular file (statx with AT_EMPTY_PATH reads the
+    // descriptor itself). A call that fails, or that says nothing of the type, tells no
+    // regular file.
+    private static bool IsRegularDescriptor(int descriptor)
+    {
+        const int AtEmptyPath = 0x1000;
+        const uint StatxType = 0x00000001;
+        const int TypeMask = 0xF000;
+        const int Regular = 0x8000;
+
+        try
+        {
+            StatxBuffer buffer = new();
+            int result = Program.NativeMethods.Statx(descriptor, string.Empty, AtEmptyPath, StatxType, ref buffer);
+            return result is 0 && (buffer.Mask & StatxType) is not 0 && (buffer.Mode & TypeMask) == Regular;
+        }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        {
+            // The C library has no statx: the kind cannot be told.
+            return false;
+        }
+    }
+
+    // O_NOFOLLOW: its value differs between the architectures of Linux.
+    private static int NoFollow()
+    {
+        return RuntimeInformation.ProcessArchitecture is Architecture.Arm or Architecture.Arm64 or Architecture.Ppc64le
+            ? 0x8000
+            : 0x20000;
     }
 
     // The sections of the compiled layers that have one, in the order of the layers.

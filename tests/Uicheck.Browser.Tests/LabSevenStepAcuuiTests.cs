@@ -9,7 +9,8 @@ namespace Uicheck.Browser.Tests;
 public sealed partial class LabSevenStepAcuuiTests(LoggedInAcuuiLab fixture, ITestOutputHelper output)
     : IClassFixture<LoggedInAcuuiLab>
 {
-    // The M1 exit: the answers of the 7 steps together, in characters.
+    // The M1 exit: the answers of the 7 steps together, in characters, without the length of the state directory path
+    // that the shot answer holds.
     private const int Limit = 300;
 
     private readonly LabHost _lab = fixture.Lab;
@@ -49,10 +50,20 @@ public sealed partial class LabSevenStepAcuuiTests(LoggedInAcuuiLab fixture, ITe
 
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"STEP {command[0]} [{reply.Code}] {reply.Line.Length}: {reply.Line}"));
             Assert.Equal(0, reply.Code);
-            total += reply.Line.Length;
+            int length = reply.Line.Length;
+            if (command[0] is "shot")
+            {
+                // The answer holds the path of its file, which starts with the state directory: its length is the
+                // machine's (a temporary folder), not the tool's, so it is not counted.
+                Assert.Contains(_lab.StatePath, reply.Line, StringComparison.Ordinal);
+                length -= _lab.StatePath.Length;
+            }
+
+            total += length;
         }
 
-        string line = string.Create(CultureInfo.InvariantCulture, $"M1 7-step total={total} chars (limit {Limit})");
+        string line = string.Create(
+            CultureInfo.InvariantCulture, $"M1 7-step total={total} chars without the state directory path (limit {Limit})");
         output.WriteLine(line);
         Assert.True(total is >= 1 and <= Limit, line);
     }

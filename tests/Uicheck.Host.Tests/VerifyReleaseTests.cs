@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -23,6 +24,10 @@ public sealed class VerifyReleaseTests : IDisposable
     private const string ExpectedTemplate =
         "parked-template/Directory.Build.props parked-template/Directory.Build.targets parked-template/Directory.Packages.props"
         + " parked-template/Parked.csproj parked-template/nuget.config ";
+
+    // The line of an entry of the package with a name Windows changes, up to the names.
+    private const string WindowsName =
+        "FAIL archive: entries of {nupkg} hold a name Windows changes (< > : | \" * ? or a segment ending in . or a space): ";
 
     private static readonly TimeSpan _limit = TimeSpan.FromMinutes(2);
 
@@ -82,10 +87,19 @@ public sealed class VerifyReleaseTests : IDisposable
     [InlineData("nupkg-dotdot", "FAIL archive: entries of {nupkg} leave the folder: ../evil.dll", 1)]
     [InlineData("nupkg-absolute", "FAIL archive: entries of {nupkg} leave the folder: /abs/evil.dll", 1)]
     [InlineData("nupkg-backslash", "FAIL archive: entries of {nupkg} hold a backslash: lib\\net10.0\\evil.dll", 1)]
+    // Names Windows maps onto another file: a colon (an alternate stream), a <, a segment ending in a dot, one ending in
+    // a space.
+    [InlineData("nupkg-colon", WindowsName + "lib/net10.0/Uicheck.Core.dll:evil", 1)]
+    [InlineData("zip-colon", "FAIL archive: entries of {zip} hold a name Windows changes (< > : | \" * ? or a segment ending in . or a space): uicheck.exe::$DATA", 1)]
+    [InlineData("nupkg-less-than", WindowsName + "lib/net10.0/evil<1.dll", 1)]
+    [InlineData("nupkg-segment-dot", WindowsName + "lib./net10.0/evil.dll", 1)]
+    [InlineData("nupkg-segment-space", WindowsName + "lib/net10.0 /evil.dll", 1)]
+    [InlineData("nupkg-last-dot", WindowsName + "lib/net10.0/evil.dll.", 1)]
     [InlineData("nupkg-case-duplicate", "FAIL archive: duplicate entry names in {nupkg}: lib/net10.0/uicheck.core.dll", 1)]
     [InlineData("nupkg-over-1gib", "FAIL archive: {nupkg} unpacks to more than 1073741824 bytes, or its size cannot be read", 1)]
     [InlineData("nupkg-symlink", "FAIL archive: symlink entries in {nupkg}: l", 1)]
-    [InlineData("zip-unpacked-symlink", "FAIL archive: symlinks unpacked from {zip}: link.dll", 1)]
+    // link.dll is also a top-level file off the allow-list.
+    [InlineData("zip-unpacked-symlink", "FAIL archive: symlinks unpacked from {zip}: link.dll", 2)]
     [InlineData("nupkg-no-core", "FAIL package: entry missing: lib/net10.0/Uicheck.Core.dll", 1)]
     [InlineData("nupkg-other-core", "FAIL package: lib/net10.0/Uicheck.Core.dll is not the Uicheck.Core.dll of the zip (SHA-256)", 1)]
     [InlineData("nupkg-other-acuui", "FAIL package: lib/net10.0/Uicheck.Acuui.dll is not the Uicheck.Acuui.dll of the zip (SHA-256)", 1)]
@@ -101,6 +115,15 @@ public sealed class VerifyReleaseTests : IDisposable
     [InlineData("zip-pdb", "FAIL zip: forbidden entries: uicheck.pdb", 1)]
     [InlineData("zip-nunit", "FAIL zip: forbidden entries: nunit.framework.dll", 1)]
     [InlineData("zip-testing", "FAIL zip: forbidden entries: Uicheck.Testing.dll", 1)]
+
+    // The allow-list: a top-level file that is no required entry, a node of the driver other than win32_x64, a case
+    // variant of a required name (which also leaves the required name missing) and of an allowed folder.
+    [InlineData("zip-extra-top", "FAIL zip: forbidden entries: extra.txt \n", 1)]
+    [InlineData("zip-extra-top-dll", "FAIL zip: forbidden entries: Newtonsoft.Json.dll \n", 1)]
+    [InlineData("zip-linux-node", "FAIL zip: forbidden entries: .playwright/node/linux_x64/node \n", 1)]
+    [InlineData("zip-case-variant", "FAIL zip: forbidden entries: Playwright.ps1 \n", 2)]
+    [InlineData("zip-case-variant-folder", "FAIL zip: forbidden entries: .playwright/node/Win32_x64/node.dll \n", 1)]
+    [InlineData("zip-two-outside", "FAIL zip: forbidden entries: .playwright/node/darwin_arm64/node extra.txt \n", 1)]
     [InlineData("template-byte-Parked.csproj", "FAIL template: parked-template/Parked.csproj is not the file scripts/parked-template.sh writes for {v}", 1)]
     [InlineData("template-byte-Directory.Build.props", "FAIL template: parked-template/Directory.Build.props is not the file scripts/parked-template.sh writes for {v}", 1)]
     [InlineData("template-byte-Directory.Build.targets", "FAIL template: parked-template/Directory.Build.targets is not the file scripts/parked-template.sh writes for {v}", 1)]
@@ -130,6 +153,83 @@ public sealed class VerifyReleaseTests : IDisposable
         Assert.True(output.Split(line).Length is 2, "once: " + line + "\n" + output);
         Assert.EndsWith("verify-release: " + failures.ToString(CultureInfo.InvariantCulture) + " check(s) failed\n", output, StringComparison.Ordinal);
         Assert.DoesNotContain("verify-release: OK", output, StringComparison.Ordinal);
+    }
+
+    // The good release has exactly the top-level entries of the real publish of release.sh (its listing: the
+    // required files, .playwright/, parked-template/), so the allow-list passes it.
+    [Fact]
+    public async Task Verify_TheGoodRelease_HasTheTopLevelEntriesOfTheRealPublishAsync()
+    {
+        Release release = await GoodAsync();
+
+        string[] top = [.. release.Zip.Keys.Select(name => name.Split('/')[0]).Distinct(StringComparer.Ordinal)];
+
+        Assert.Equal(
+            [".playwright", "Microsoft.Bcl.AsyncInterfaces.dll", "Microsoft.Playwright.dll", "System.CommandLine.dll",
+                "Uicheck.Acuui.dll", "Uicheck.Core.dll", "parked-template", "playwright.ps1", "uicheck.deps.json",
+                "uicheck.dll", "uicheck.exe", "uicheck.runtimeconfig.json",],
+            top);
+    }
+
+    // The zip changed after its hash file was written (one byte appended, the hash file left as it was): refused at
+    // the hash, nothing of it is listed or run.
+    [Fact]
+    public async Task Verify_AZipChangedAfterTheHashFile_IsRefusedAtTheHashAsync()
+    {
+        Write(await GoodAsync(), _release);
+        await using (FileStream zip = new(Path.Combine(_release, ZipName), FileMode.Append))
+        {
+            zip.WriteByte(0);
+        }
+
+        (int code, string output) = await VerifyAsync();
+
+        Assert.True(code is 1, output);
+        Assert.Equal(
+            "verify-release: FAIL hash: " + ZipName + " or " + NupkgName + " does not match " + HashName + "\n"
+                + "verify-release: 1 check(s) failed\n",
+            output);
+    }
+
+    // The script reads only its copies. Observable through a cp on the PATH that does the real copy and then swaps the
+    // file of the release it copied from for junk: the hash of the copy matches, so if any later step read the file
+    // of the release (list, unpack, run, compare the DLLs), the junk would fail it. The run passes, and the files of
+    // the release are junk after it (the swap did happen).
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Verify_ReadsOnlyItsCopies_ASwapAfterTheCopyReachesNoCheckAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a shell script on the PATH");
+        Write(await GoodAsync(), _release);
+        string bin = Directory.CreateDirectory(Path.Combine(_scratch, "bin")).FullName;
+        string fakeCp = Path.Combine(bin, "cp");
+        await File.WriteAllTextAsync(
+            fakeCp,
+            "#!/bin/sh\n"
+            + "PATH=\"$UICHECK_TEST_REAL_PATH\" cp \"$@\" || exit $?\n"
+            + "for argument in \"$@\"; do\n"
+            + "  if [ \"$(dirname -- \"$argument\")\" = \"$UICHECK_TEST_RELEASE\" ]; then\n"
+            + "    printf 'swapped' > \"$argument\"\n"
+            + "  fi\n"
+            + "done\n",
+            TestContext.Current.CancellationToken);
+        File.SetUnixFileMode(fakeCp, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        string path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+
+        (int code, string output) = await VerifyAsync(
+            Path.Combine(_repository, "scripts", "verify-release.sh"),
+            HashPath,
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["PATH"] = bin + ":" + path,
+                ["UICHECK_TEST_REAL_PATH"] = path,
+                ["UICHECK_TEST_RELEASE"] = _release,
+            });
+
+        Assert.True(code is 0, output);
+        Assert.Contains("verify-release: OK " + ZipName, output, StringComparison.Ordinal);
+        Assert.Equal("swapped", await File.ReadAllTextAsync(Path.Combine(_release, ZipName), TestContext.Current.CancellationToken));
+        Assert.Equal("swapped", await File.ReadAllTextAsync(Path.Combine(_release, NupkgName), TestContext.Current.CancellationToken));
     }
 
     // A failed check of the zip: the managed entry of the release is not run, and the line says so.
@@ -195,6 +295,116 @@ public sealed class VerifyReleaseTests : IDisposable
             output);
     }
 
+    // The scratch folder is under artifacts/ of the checkout that runs the script, owner-only, never beside the
+    // release, and gone after the run. Seen through a cp on the PATH that does the real copy and logs the mode and the
+    // path of the folder it copied into. The checkout is a copy of what the script reads.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Verify_TheScratchFolder_IsUnderArtifactsOfTheCheckoutAndGoneAfterwardsAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a shell script on the PATH");
+        Write(await GoodAsync(), _release);
+        string checkout = CopyCheckout("checkout");
+        string bin = Directory.CreateDirectory(Path.Combine(_scratch, "bin")).FullName;
+        string log = Path.Combine(_scratch, "cp.log");
+        string fakeCp = Path.Combine(bin, "cp");
+        await File.WriteAllTextAsync(
+            fakeCp,
+            "#!/bin/sh\n"
+            + "PATH=\"$UICHECK_TEST_REAL_PATH\" cp \"$@\" || exit $?\n"
+            + "for last in \"$@\"; do :; done\n"
+            + "PATH=\"$UICHECK_TEST_REAL_PATH\" stat -c '%a %n' -- \"$(dirname -- \"$last\")\" >> \"$UICHECK_TEST_LOG\"\n",
+            TestContext.Current.CancellationToken);
+        File.SetUnixFileMode(fakeCp, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        string path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+
+        (int code, string output) = await VerifyAsync(
+            Path.Combine(checkout, "scripts", "verify-release.sh"),
+            HashPath,
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["PATH"] = bin + ":" + path,
+                ["UICHECK_TEST_REAL_PATH"] = path,
+                ["UICHECK_TEST_LOG"] = log,
+            });
+
+        Assert.True(code is 0, output);
+        Assert.Contains("verify-release: OK " + ZipName, output, StringComparison.Ordinal);
+        string[] copies = await File.ReadAllLinesAsync(log, TestContext.Current.CancellationToken);
+        Assert.Equal(2, copies.Length);
+        Assert.Equal(copies[0], copies[1]);
+        Assert.StartsWith("700 " + Path.Combine(checkout, "artifacts", "verify."), copies[0], StringComparison.Ordinal);
+        Assert.False(Directory.Exists(copies[0]["700 ".Length..]));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(checkout, "artifacts")));
+        string[] expected = [.. new[] { HashName, NupkgName, ZipName }.Order(StringComparer.Ordinal)];
+        string[] left = [.. Directory.EnumerateFileSystemEntries(_release).Select(entry => Path.GetFileName(entry)).Order(StringComparer.Ordinal)];
+        Assert.Equal(expected, left);
+    }
+
+    // A refusal that stops the script after the scratch folder was made (the zip does not match the hash file) leaves
+    // no scratch folder either.
+    [Fact]
+    public async Task Verify_AStopAfterTheScratchFolder_LeavesNoScratchFolderAsync()
+    {
+        Write(await GoodAsync(), _release);
+        BreakHashFile("hash-wrong");
+        string checkout = CopyCheckout("checkout");
+
+        (int code, string output) = await VerifyAsync(Path.Combine(checkout, "scripts", "verify-release.sh"), HashPath);
+
+        Assert.True(code is 1, output);
+        Assert.Contains("verify-release: FAIL hash: " + ZipName + " or " + NupkgName + " does not match " + HashName + "\n", output, StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(checkout, "artifacts")));
+    }
+
+    // unzip reads the copies from under the checkout: a checkout path with [ ] * ? \ is refused before anything of
+    // the release is copied.
+    [Fact]
+    public async Task Verify_ACheckoutWithABracket_IsRefusedAsync()
+    {
+        Write(await GoodAsync(), _release);
+        string checkout = CopyCheckout("check[1]");
+
+        (int code, string output) = await VerifyAsync(Path.Combine(checkout, "scripts", "verify-release.sh"), HashPath);
+
+        Assert.True(code is 1, output);
+        Assert.Equal(
+            "verify-release: the checkout path holds [ ] * ? or \\ (unzip reads them as a pattern): " + checkout + "\n",
+            output);
+        Assert.False(Directory.Exists(Path.Combine(checkout, "artifacts")));
+    }
+
+    // A linked artifacts/ of the checkout is refused: no scratch folder is made where the link points.
+    [Fact]
+    public async Task Verify_ALinkedArtifactsFolder_IsRefusedAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the script runs in bash on Linux");
+        Write(await GoodAsync(), _release);
+        string checkout = CopyCheckout("checkout");
+        string outside = Directory.CreateDirectory(Path.Combine(_scratch, "outside")).FullName;
+        _ = Directory.CreateSymbolicLink(Path.Combine(checkout, "artifacts"), outside);
+
+        (int code, string output) = await VerifyAsync(Path.Combine(checkout, "scripts", "verify-release.sh"), HashPath);
+
+        Assert.True(code is 1, output);
+        Assert.Equal("verify-release: " + Path.Combine(checkout, "artifacts") + " is a symlink\n", output);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+    }
+
+    // A checkout in the scratch folder with what the script reads: the scripts, the template project and the pins.
+    private string CopyCheckout(string name)
+    {
+        string checkout = Path.Combine(_scratch, name);
+        foreach (string file in (string[])["scripts/verify-release.sh", "scripts/parked-template.sh", "tests/Uicheck.Parked.Template/Uicheck.Parked.Template.csproj", "Directory.Packages.props"])
+        {
+            string target = Path.Combine(checkout, file);
+            _ = Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(Path.Combine(_repository, file), target);
+        }
+
+        return checkout;
+    }
+
     // Where the referenced project built uicheck.dll (the metadata of the project file).
     private static string UicheckOutputDir()
     {
@@ -217,6 +427,12 @@ public sealed class VerifyReleaseTests : IDisposable
             "nupkg-dotdot" => r => r.Nupkg["../evil.dll"] = Bytes("x"),
             "nupkg-absolute" => r => r.Nupkg["/abs/evil.dll"] = Bytes("x"),
             "nupkg-backslash" => r => r.Nupkg["lib\\net10.0\\evil.dll"] = Bytes("x"),
+            "nupkg-colon" => r => r.Nupkg["lib/net10.0/Uicheck.Core.dll:evil"] = Bytes("x"),
+            "zip-colon" => r => r.Zip["uicheck.exe::$DATA"] = Bytes("MZ"),
+            "nupkg-less-than" => r => r.Nupkg["lib/net10.0/evil<1.dll"] = Bytes("x"),
+            "nupkg-segment-dot" => r => r.Nupkg["lib./net10.0/evil.dll"] = Bytes("x"),
+            "nupkg-segment-space" => r => r.Nupkg["lib/net10.0 /evil.dll"] = Bytes("x"),
+            "nupkg-last-dot" => r => r.Nupkg["lib/net10.0/evil.dll."] = Bytes("x"),
             "nupkg-case-duplicate" => r => r.Nupkg["lib/net10.0/uicheck.core.dll"] = r.Nupkg["lib/net10.0/Uicheck.Core.dll"],
 
             // The listed size of one entry, in the central directory, over the ceiling: zipinfo sums the listed
@@ -288,6 +504,12 @@ public sealed class VerifyReleaseTests : IDisposable
             "zip-pdb" => r => r.Zip["uicheck.pdb"] = Bytes("x"),
             "zip-nunit" => r => r.Zip["nunit.framework.dll"] = Bytes("x"),
             "zip-testing" => r => r.Zip["Uicheck.Testing.dll"] = Bytes("x"),
+            "zip-extra-top" => r => r.Zip["extra.txt"] = Bytes("x"),
+            "zip-extra-top-dll" => r => r.Zip["Newtonsoft.Json.dll"] = Bytes("MZ"),
+            "zip-linux-node" => r => r.Zip[".playwright/node/linux_x64/node"] = Bytes("ELF"),
+            "zip-case-variant" => r => Rename(r, "playwright.ps1", "Playwright.ps1"),
+            "zip-case-variant-folder" => r => r.Zip[".playwright/node/Win32_x64/node.dll"] = Bytes("MZ"),
+            "zip-two-outside" => r => Add(r, "extra.txt", ".playwright/node/darwin_arm64/node"),
             "template-globstar" => r => Replace(r, "parked-template/Parked.csproj", "parked/*.cs", "parked/**/*.cs"),
             "template-import" => r => Replace(
                 r, "parked-template/Parked.csproj", "</Project>", "  <Import Project=\"extra.props\" />\n</Project>"),
@@ -328,6 +550,20 @@ public sealed class VerifyReleaseTests : IDisposable
         string text = Encoding.UTF8.GetString(release.Zip[entry]);
         Assert.Contains(oldText, text, StringComparison.Ordinal);
         release.Zip[entry] = Bytes(text.Replace(oldText, newText, StringComparison.Ordinal));
+    }
+
+    private static void Add(Release release, params string[] names)
+    {
+        foreach (string name in names)
+        {
+            release.Zip[name] = Bytes("x");
+        }
+    }
+
+    private static void Rename(Release release, string from, string to)
+    {
+        release.Zip[to] = release.Zip[from];
+        _ = release.Zip.Remove(from);
     }
 
     private static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
@@ -382,8 +618,10 @@ public sealed class VerifyReleaseTests : IDisposable
         return release;
     }
 
-    // The files of the executable: uicheck.dll, its deps.json and runtimeconfig.json, and every runtime and
-    // resource asset its deps.json names (the host refuses to start without them).
+    // The files of the executable: uicheck.dll, its deps.json and runtimeconfig.json, and every runtime asset its
+    // deps.json names (the host refuses to start without them). No resource asset: the publish of release.sh keeps
+    // the English satellites only (SatelliteResourceLanguages=en), so the real zip has no <locale>/ folder, and the
+    // allow-list of the script refuses one; the host starts without them.
     private static List<string> AppFiles(string output)
     {
         List<string> files = ["uicheck.dll", "uicheck.deps.json", "uicheck.runtimeconfig.json"];
@@ -395,12 +633,6 @@ public sealed class VerifyReleaseTests : IDisposable
                 if (library.Value.TryGetProperty("runtime", out JsonElement runtime))
                 {
                     files.AddRange(runtime.EnumerateObject().Select(asset => Path.GetFileName(asset.Name)));
-                }
-
-                if (library.Value.TryGetProperty("resources", out JsonElement resources))
-                {
-                    files.AddRange(resources.EnumerateObject().Select(asset =>
-                        asset.Value.GetProperty("locale").GetString() + "/" + Path.GetFileName(asset.Name)));
                 }
             }
         }
@@ -504,13 +736,19 @@ public sealed class VerifyReleaseTests : IDisposable
         await VerifyAsync(Path.Combine(_repository, "scripts", "verify-release.sh"), HashPath);
 
     // Runs the script as a child of the test; the process tree is killed on the time limit.
-    private async Task<(int Code, string Output)> VerifyAsync(string script, string hashPath)
+    private async Task<(int Code, string Output)> VerifyAsync(
+        string script, string hashPath, IReadOnlyDictionary<string, string?>? extra = null)
     {
         Dictionary<string, string?> environment = new(StringComparer.Ordinal)
         {
             ["DOTNET_NOLOGO"] = "1",
             ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
         };
+        foreach ((string name, string? value) in extra ?? new Dictionary<string, string?>(StringComparer.Ordinal))
+        {
+            environment[name] = value;
+        }
+
         ChildRun.Result result = await ChildRun.RunAsync("bash", [script, hashPath], _scratch, environment, _limit);
         return (result.Code, result.Output);
     }
