@@ -1,10 +1,17 @@
-# Windows run - the operator's checklist
+# Windows run - the checklist
 
-Nothing of `uicheck` has run on Windows yet: every Windows branch below is compiled and reviewed, not tested. Run
-these on the work machine, from a normal (not elevated) console unless an item says otherwise, and note each
-result: OK, or the line you saw. Items marked (inferred) are read from the code, not certain. The file:line under
-each item names the code it exercises (paths under `src/`). The tag `v0.1.0` waits until this run passes
-(decision 0002, "Rulings").
+**Status (2026-11-14):** run on the local VM (`promto-twin`, Windows 11 Pro, as a non-elevated user) by the test suite
+(3861 tests, 0 failed, #77) and by the acceptance harness `tests/Uicheck.WindowsAcceptance/` for the items the suite
+does not cover (final round: own 37 PASS, elevated 9 PASS + 1 SKIP, console 6 PASS). Item 35 is NOT yet checked
+(see there), nor the second Ctrl+C of item 50 (the harness could not deliver it: the console was already closing). Fixes the run found: #77 (the volume-root rule, the ancestor in the line, the host spawn's handles, local
+paths), #78 (`.JSONL` on Windows, the run's copy deleted). Rerun: `tests/Uicheck.WindowsAcceptance/README.md`.
+
+Run these from a normal (not elevated) console unless an item says otherwise, and note each result: OK, or the line
+you saw. Items marked (inferred) are read from the code, not certain. The file:line under each item names the code it
+exercises (paths under `src/`). The tag `v0.1.0` waits until this run passes (decision 0002, "Rulings").
+
+A running host keeps the site profile it started with: after editing `sites.json`, run `uicheck --site <s> stop`
+(or wait for the idle exit) before the change takes effect.
 
 Before you start:
 - Sites live in `%APPDATA%\uicheck\sites.json`, state in `%LOCALAPPDATA%\uicheck\<site>\`; `UICHECK_CONFIG_DIR` and
@@ -42,8 +49,9 @@ Changed by #75 (2026-11-14), so expect it:
 8. `icacls %LOCALAPPDATA%\uicheck\<site>\storage-state.json` -> only your user `(F)`, nothing inherited; no
    `storage-state.json.new-*` left. (`Uicheck.Core/Sites/StorageState.cs:55-60,141-180`)
 9. `uicheck login <site> --check` -> `login ok: <site>`. (`SiteLogin.cs:107`)
-10. Add Everyone:Read to the site folder (Security tab), then `uicheck --site <site> ping` -> works, and the folder's
-    DACL is back to your user only. (`StateDirectoryGuard.cs:141-152`)
+10. Add Everyone:Read to the site folder (Security tab), `uicheck --site <site> stop`, then `ping` -> works, and the
+    folder's DACL is back to your user only: the DACL is reset when a host STARTS, not on a command to a running host.
+    (`StateDirectoryGuard.cs:141-152`)
 11. Replace the site folder with a junction (`mklink /J %LOCALAPPDATA%\uicheck\<site> C:\other`), then `ping` ->
     `state directory is a symbolic link: <path>` exit 3; `C:\other`'s DACL unchanged.
     (`StateDirectoryGuard.cs:131-134`, `Uicheck.Core/Host/StateDirectoryCheck.cs:68`)
@@ -92,7 +100,10 @@ Changed by #75 (2026-11-14), so expect it:
     while one runs -> `host already running (pid <n>)`. (`Uicheck.Core/Host/HostServer.cs:184-190`)
 34. Kill the host in Task Manager; `ping` -> a new pid. (`HostClient.cs:251-260`)
 35. Another Windows user (`runas`) with the same `UICHECK_STATE_DIR` -> a state-directory refusal (13/14) or `host
-    unavailable` exit 3, never the first user's answer (inferred; pipes are `CurrentUserOnly`).
+    unavailable` exit 3, never the first user's answer (inferred; pipes are `CurrentUserOnly`). NOT YET CHECKED: on the
+    VM, from a non-interactive (ssh) session, Task Scheduler never runs a task for the second account (Last Result
+    267011) and a process started for it with `Start-Process -Credential` exits at once; run the harness's elevated
+    part from an interactive elevated console to check it.
     (`Uicheck.Core/Host/HostChannel.cs:176-183`, `HostClient.cs:297-315`)
 36. `%LOCALAPPDATA%\uicheck\<site>\journal\default.jsonl` -> one JSON line per command; its ACL is the folder's,
     user-only (inferred). (`Uicheck.Core/Host/HostJournal.cs:114,137-141`)
@@ -100,7 +111,8 @@ Changed by #75 (2026-11-14), so expect it:
 ## park
 
 37. `uicheck --site <s> park default --name SaveCheck` -> `parked <path> steps=<n> asserts=<k>`; the file is in
-    `<parkDir>\parked\pending\`, with parkDir's inherited ACL. (`Uicheck.Core/Park/ParkCommand.cs:111`, `Uicheck.Core/Park/ParkFile.cs:28`)
+    `<parkDir>\parked\pending\`, inheriting the user-only, protected ACL uicheck gives `parked\pending` (stricter than
+    parkDir's own). (`Uicheck.Core/Park/ParkCommand.cs:111`, `Uicheck.Core/Park/ParkFile.cs:28`)
 38. Park the same name again -> the existing file is not overwritten (note the line you see). (`ParkFile.cs:20-48`)
 39. `park <full path in another case>\JOURNAL\default.jsonl --name X` -> accepted. (`Uicheck/ParkCommand.cs:135-145`)
 40. `park default --name Con` (also `Nul`, `Com1`, `Lpt9`) -> `bad name: use PascalCase letters and digits` exit 2.
