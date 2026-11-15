@@ -1,8 +1,10 @@
 # Handoff: sy11a_uicheck (2026-11-15)
 
 ## Position
-- master `a5cfa27` (#87 handoff), no open PRs, no open issues, no worktrees, no running workers
-  (`gh issue list --state open`, `gh pr list --state open`, `git worktree list`: empty). v0.1.0 released (tag on
+- master `7216378` (#89 README rewrite), no open PRs, no worktrees, no running workers. Open: #90 (agent-run
+  setup: `scripts/install.sh` code PR, then `SETUP.md` text PR, Linux first), #91 (runnable fixture host, tests side),
+  sy11a_investigations#36 (measured agent runs: uicheck vs Playwright MCP vs playwright-cli, Sonnet, 3 reps; harness
+  lives in `agent-ui-testing/` there). v0.1.0 released (tag on
   `a13c4be`).
 - #45 closed on 2026-11-15 (done in #50, #67, #83; the 30 s `AnElementThatIsNotThere_...` = six lookups at
   `AddressResolver.ElementWait` 5 s; no seam at 26.5 % of the limit).
@@ -13,8 +15,8 @@
 - Never run two jobs in one worktree at once (a parallel rerun lost `src/Uicheck/bin/Debug/.../uicheck.dll`).
 
 ## Next step
-- Wait for the next issue the operator files (`gh issue list --state open`). If the replay tier nears ~200 s,
-  reopen the element-wait seam idea (#45 comment of 2026-11-15).
+- #90 first (task 0 of the measurement is "set up from SETUP.md"), then #91, then investigations#36. If the replay
+  tier nears ~200 s, reopen the element-wait seam idea (#45 comment of 2026-11-15).
 
 ## Open questions (Windows checklist `docs/cases/0001-uicheck/windows-run.md`)
 - Item 35 needs `acceptance.ps1 -Part elevated` from an interactive elevated console (operator by hand).
