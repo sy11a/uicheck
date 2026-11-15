@@ -1,16 +1,15 @@
 # Handoff: sy11a_uicheck (2026-11-15)
 
 ## Position
-- master `d7fb947` (#83 replay tests split into `tests/Uicheck.Parked.Replay.Tests`, #84 this handoff), no open PRs,
-  no worktrees, no running workers. v0.1.0 released (tag on `a13c4be`).
-- Medium tier after the split (syt, gates at `bfed707`): Parked.Replay 79.40 s, Parked.Site 64.46 s,
-  Parked.Baseline 51.94 s, Parked 11.86 s of 300 s.
-- Open issues: none. #45 closed by the session on 2026-11-15 (all items done in #50, #67, #83; the 30 s
+- master `70d9a55` (#85 handoff: #45 closed), no open PRs, no open issues, no worktrees, no running workers.
+  v0.1.0 released (tag on `a13c4be`).
+- #45 closed by the session on 2026-11-15 (all items done in #50, #67, #83; the 30 s
   `AnElementThatIsNotThere_...` = six lookups at `AddressResolver.ElementWait` 5 s; no seam at 26.5 % of the limit).
-- Known flake seen again: `HostLifecycleTests.Lock_AfterTheFirstHostLeaves_ANewOneStartsAsync` (TimeoutException in
+- Medium tier (syt, gates at `bfed707`): Parked.Replay 79.40 s, Parked.Site 64.46 s, Parked.Baseline 51.94 s,
+  Parked 11.86 s of 300 s.
+- Known flake: `HostLifecycleTests.Lock_AfterTheFirstHostLeaves_ANewOneStartsAsync` (TimeoutException in
   `Wire.AskAsync` under load); a solo Host.Tests run passed 289/289.
-- Never run two jobs in one worktree at once: a Host.Tests rerun next to the gates' packages/syt steps lost
-  `src/Uicheck/bin/Debug/.../uicheck.dll` mid-run (5 false failures).
+- Never run two jobs in one worktree at once (a parallel rerun lost `src/Uicheck/bin/Debug/.../uicheck.dll`).
 
 ## Next step
 - Wait for the next issue the operator files (`gh issue list --state open`). If the replay tier nears ~200 s,
