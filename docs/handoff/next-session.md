@@ -1,7 +1,7 @@
-# Handoff: sy11a_uicheck (2026-11-16, night)
+# Handoff: sy11a_uicheck (2026-11-16, night pause)
 
 ## Position
-- master `3246aad`. Open uicheck backlog from the agent runs: #99 (bug: `no profile for site` exits 2, the skill
+- master `7a2f5e3`. Open uicheck backlog from the agent runs: #99 (bug: `no profile for site` exits 2, the skill
   says 3), #100 (idea: pick the site from the URL when `--site` is missing).
 - sy11a_investigations#36 (measured agent runs), master `46bc9bd`. Merged today: #41 (auth = the existing Claude
   Code login, no token file, no API key), #42 (arm skills via `--plugin-dir`; `--restricted` drops user skills),
@@ -11,11 +11,17 @@
 - Operator rules (memory `subscription-only-agent-runs`): no real money, no API key, no setup token on this machine;
   the runs reuse the existing login; everything is compared in token spending.
 - Isolation check passed (`~/.cache/aut-agent-runs/logs/isolation-2.log`). Smoke results so far are kept outside
-  the repo: `~/.cache/aut-agent-runs/smoke-1/`, `smoke-2/`. Smoke run 3 (T1, T2, T7 x 3 arms x 1 rep) was started on
-  `46bc9bd`: log `~/.cache/aut-agent-runs/logs/smoke3.log`, results in `agent-ui-testing/agent-runs/results/`.
+  the repo: `~/.cache/aut-agent-runs/smoke-1/`, `smoke-2/`. Smoke run 3 (T1, T2, T7 x 3 arms x 1 rep) on `46bc9bd`
+  is paused (operator: night pause): done T1-uicheck, T1-pw-mcp, T1-pw-cli, T2-pw-mcp, all `pass` (`results/runs.jsonl`,
+  4 rows); T2-pw-cli-r1 was in flight when the unit was stopped (no row; the driver redoes it). Logs
+  `~/.cache/aut-agent-runs/logs/smoke3-part1.log` (the first start, ended with its session) and `smoke3.log`.
 - Installed for pw-mcp T7: `~/.cache/ms-playwright/chromium_headless_shell-1254` (with the lab's pinned playwright).
 
 ## Next step
+0. Resume smoke run 3 detached (a session-shell run dies with the session); it skips the ids in `runs.jsonl`:
+   `cd ~/Repository_v2/sy11a_investigations/agent-ui-testing/agent-runs && systemd-run --user --unit=aut-smoke3
+   --collect -p WorkingDirectory=$PWD -E PATH="$PATH" -E HOME="$HOME" /bin/sh -c "python3 -I run.py --tasks T1,T2,T7
+   --reps 1 >> $HOME/.cache/aut-agent-runs/logs/smoke3.log 2>&1"`.
 1. Read smoke run 3 (`results/runs.jsonl`: outcome, reason, usage, calls, denials). A failure caused by the harness
    is fixed first (writer, then tests; Opus review only when it touches the sandbox, rerun or auth).
 2. When T1, T2, T7 pass or fail on the tool's merits: move `results/*` to `~/.cache/aut-agent-runs/smoke-3/`, then the
