@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
+    <ProjectReference Include="..\Uicheck.Fixture.Host\Uicheck.Fixture.Host.csproj" />
   </ItemGroup>
 
 </Project>

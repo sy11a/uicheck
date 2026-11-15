@@ -158,6 +158,12 @@ public sealed partial class FixtureServer : IAsyncDisposable
         await StartAsync(0, [], ct).ConfigureAwait(false);
 
     /// <summary>
+    /// Starts the site on the given port of 127.0.0.1 (0: a free port), for the fixture host.
+    /// </summary>
+    public static async Task<FixtureServer> StartOnPortAsync(int port, CancellationToken ct = default) =>
+        await StartAsync(port, [], ct).ConfigureAwait(false);
+
+    /// <summary>
     /// Starts the site again on the address of a stopped one, with its login sessions: the
     /// site that went down and came back.
     /// </summary>

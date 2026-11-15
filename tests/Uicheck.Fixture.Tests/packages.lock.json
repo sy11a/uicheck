@@ -256,6 +256,12 @@
       },
       "uicheck.fixture": {
         "type": "Project"
+      },
+      "uicheck.fixture.host": {
+        "type": "Project",
+        "dependencies": {
+          "Uicheck.Fixture": "[1.0.0, )"
+        }
       }
     }
   }

@@ -14,6 +14,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The fixture host reads the facts of /truth from LabData and ScreenDef. -->
+    <InternalsVisibleTo Include="Uicheck.Fixture.Host" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Assets\index.html" LogicalName="index.html" />
     <EmbeddedResource Include="Assets\app.js" LogicalName="app.js" />
     <EmbeddedResource Include="Assets\screen.html" LogicalName="screen.html" />

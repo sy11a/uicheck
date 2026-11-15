@@ -9,6 +9,8 @@ layers:
     namespaces: ["Uicheck.Cli"]
   Uicheck-Fixture:
     namespaces: ["Uicheck.Fixture"]
+  Uicheck-FixtureHost:
+    namespaces: ["Uicheck.Fixture.Host"]
   Uicheck-Testing:
     namespaces: ["Uicheck.Testing"]
   Uicheck-Parked:
@@ -99,6 +101,22 @@ rules:
       - "N:Microsoft.Extensions.DependencyInjection"
       - "N:Microsoft.Extensions.Logging"
       - "N:Microsoft.Extensions.Primitives"
+    principle: "fixture-is-a-local-test-host"
+  # The fixture as a process for outside harnesses (#91): its own stdout and signals, the fixture, and a second
+  # Kestrel listener for the control port.
+  - from: "Uicheck-FixtureHost"
+    to: ["Uicheck-Fixture", "@dotnet-host"]
+    principle: "fixture-is-a-local-test-host"
+  - from: "Uicheck-FixtureHost"
+    to:
+      - "N:Microsoft.AspNetCore.Builder"
+      - "N:Microsoft.AspNetCore.Hosting"
+      - "N:Microsoft.AspNetCore.Hosting.Server"
+      - "N:Microsoft.AspNetCore.Hosting.Server.Features"
+      - "N:Microsoft.AspNetCore.Http"
+      - "N:Microsoft.AspNetCore.Http.Features"
+      - "N:Microsoft.Extensions.DependencyInjection"
+      - "N:Microsoft.Extensions.Logging"
     principle: "fixture-is-a-local-test-host"
   - from: "global"
     to: ["@dotnet-core"]
