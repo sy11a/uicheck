@@ -17,6 +17,9 @@ Status: v0.1.0 released. Design: [decision 0002](docs/decisions/0002-build-desig
 
 ## Install
 
+- **An agent sets it up for you (Linux):** point a Claude Code or opencode session at [`SETUP.md`](SETUP.md). It runs
+  `scripts/install.sh`, writes `sites.json`, hands the sign-in to you, verifies with `ping` and wires uicheck into
+  your project's `CLAUDE.md`/`AGENTS.md`.
 - **Windows:** unzip `uicheck-<v>-win-x64.zip` (framework-dependent, needs the .NET 10 runtime). Check it first:
   `scripts/verify-release.sh artifacts/release/uicheck-<v>.sha256`. The zip also holds `parked-template/`.
 - **From source (Linux or Windows):** `dotnet build Uicheck.slnx`; the tool is
