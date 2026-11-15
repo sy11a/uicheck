@@ -1,7 +1,7 @@
 # Handoff: sy11a_uicheck (2026-11-15)
 
 ## Position
-- master `47b2aa5` (#86 handoff tidy), no open PRs, no open issues, no worktrees, no running workers
+- master `a5cfa27` (#87 handoff), no open PRs, no open issues, no worktrees, no running workers
   (`gh issue list --state open`, `gh pr list --state open`, `git worktree list`: empty). v0.1.0 released (tag on
   `a13c4be`).
 - #45 closed on 2026-11-15 (done in #50, #67, #83; the 30 s `AnElementThatIsNotThere_...` = six lookups at
