@@ -1,10 +1,11 @@
 # Handoff: sy11a_uicheck (2026-11-15)
 
 ## Position
-- master `70d9a55` (#85 handoff: #45 closed), no open PRs, no open issues, no worktrees, no running workers.
-  v0.1.0 released (tag on `a13c4be`).
-- #45 closed by the session on 2026-11-15 (all items done in #50, #67, #83; the 30 s
-  `AnElementThatIsNotThere_...` = six lookups at `AddressResolver.ElementWait` 5 s; no seam at 26.5 % of the limit).
+- master `47b2aa5` (#86 handoff tidy), no open PRs, no open issues, no worktrees, no running workers
+  (`gh issue list --state open`, `gh pr list --state open`, `git worktree list`: empty). v0.1.0 released (tag on
+  `a13c4be`).
+- #45 closed on 2026-11-15 (done in #50, #67, #83; the 30 s `AnElementThatIsNotThere_...` = six lookups at
+  `AddressResolver.ElementWait` 5 s; no seam at 26.5 % of the limit).
 - Medium tier (syt, gates at `bfed707`): Parked.Replay 79.40 s, Parked.Site 64.46 s, Parked.Baseline 51.94 s,
   Parked 11.86 s of 300 s.
 - Known flake: `HostLifecycleTests.Lock_AfterTheFirstHostLeaves_ANewOneStartsAsync` (TimeoutException in
