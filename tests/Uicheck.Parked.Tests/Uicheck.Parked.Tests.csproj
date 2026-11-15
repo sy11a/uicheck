@@ -34,6 +34,7 @@
   </ItemGroup>
 
   <!-- ParkedSandbox.cs (the sandbox of the parked tests) is compiled here for the trace tests, and linked from here by
-       Uicheck.Parked.Site.Tests and Uicheck.Parked.Baseline.Tests. -->
+       Uicheck.Parked.Site.Tests and Uicheck.Parked.Baseline.Tests. The other parked helpers are linked from here by
+       those two and by Uicheck.Parked.Replay.Tests (which also links ParkedAcuuiLab.cs, not ParkedSandbox.cs). -->
 
 </Project>

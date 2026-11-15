@@ -3,7 +3,7 @@ using Uicheck.Browser.Tests;
 using Uicheck.Core.Host;
 using Xunit;
 
-namespace Uicheck.Parked.Tests;
+namespace Uicheck.Parked.Replay.Tests;
 
 // The helpers of a parked test on the lab page: the same answers as the commands of the host, on the same
 // fixture (decision 0002 B11). The helpers run in the NUnit lifecycle of a real page test.
