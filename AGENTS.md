@@ -34,3 +34,14 @@ is off.
 
 A report or handoff states each claim with its evidence (command, exit code, log path). A handoff holds the position
 and the next step only; the history lives in git.
+
+## Decision gate
+
+The operator's rule of 2026-11-16 (every repository in ~/Repository_v2): anything found along the way that is
+not part of the approved task (a review finding outside the PR's own change, a residual route, a flaky test, an
+idea, a new rule) is filed as a GitHub issue in this repository with the label `needs-decision`: what was found,
+where (file:line), the evidence and the proposed fix. It is not worked on, and not put on an epic or backlog
+checklist, until the operator labels it `decision:do`; a no-do is closed as not planned. Only `decision:do` issues
+and work the operator approved in words are taken. A finding on the PR's own change that blocks it (a MAJOR, a red
+test) is part of the approved task and is fixed in that PR. This overrides any rule above that puts findings on an
+epic checklist or files work without the operator's decision.
