@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Runtime.Versioning;
+using Uicheck.Core.Output;
+using Uicheck.Core.Run;
 using Xunit;
 
 namespace Uicheck.Host.Tests;
@@ -21,6 +23,10 @@ public sealed class InstallScriptTests : IDisposable
     private static readonly TimeSpan _limit = TimeSpan.FromMinutes(1);
     private static readonly StringComparer _ordinal = StringComparer.Ordinal;
 
+    // The packages scripts/parked-template.sh pins from Directory.Packages.props.
+    private static readonly string[] _templatePins =
+        ["Microsoft.Playwright", "Microsoft.Playwright.NUnit", "NUnit", "NUnit3TestAdapter", "Microsoft.NET.Test.Sdk"];
+
     private readonly string _scratch = Directory.CreateTempSubdirectory("uicheck-install-").FullName;
     private readonly string _checkout;
     private readonly string _home;
@@ -30,6 +36,8 @@ public sealed class InstallScriptTests : IDisposable
     private readonly string _fakes;
     private readonly string _dotnetCalls;
     private readonly string _uicheckCalls;
+    private readonly string _parkRestores;
+    private readonly string _park;
 
     public InstallScriptTests()
     {
@@ -41,6 +49,8 @@ public sealed class InstallScriptTests : IDisposable
         _fakes = Directory.CreateDirectory(Path.Combine(_scratch, "fakes")).FullName;
         _dotnetCalls = Path.Combine(_scratch, "dotnet-calls.txt");
         _uicheckCalls = Path.Combine(_scratch, "uicheck-calls.txt");
+        _parkRestores = Path.Combine(_scratch, "park-restores.txt");
+        _park = Path.Combine(_scratch, "park");
     }
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
@@ -346,7 +356,131 @@ public sealed class InstallScriptTests : IDisposable
         Assert.False(File.Exists(_dotnetCalls));
     }
 
+    // --park-dir (issue #103): after the package, one restore of Parked.csproj with the config of the park and a
+    // fresh empty global packages folder under the prefix writes packages.lock.json; obj/ and the packages folder are
+    // gone after it, and the run guard of uicheck no longer misses the lock.
+    [Fact]
+    public async Task Install_ParkDir_RestoresOnceAndKeepsTheLockAsync()
+    {
+        await CheckoutAsync(park: true);
+
+        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+
+        Assert.True(code is 0, output);
+        string[] lines = Lines(output);
+        int at = Array.IndexOf(lines, "   ok    packages/Uicheck.Testing.0.1.0.nupkg");
+        Assert.True(at > 0, output);
+        Assert.Equal("   ok    packages.lock.json", lines[at + 1]);
+        string text = await File.ReadAllTextAsync(Path.Combine(_park, "packages.lock.json"), Cancel);
+        Assert.Contains("\"resolved\": \"0.1.0\"", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(_park, "obj")));
+        Assert.DoesNotContain(Entries(_prefix), name => name.StartsWith(".park-packages-", StringComparison.Ordinal));
+        ParkRestore restore = Assert.Single(await ParkRestoresAsync());
+        string project = Path.Combine(_park, "Parked.csproj");
+        Assert.Equal("restore " + project + " --configfile " + Path.Combine(_park, "nuget.config"), restore.Arguments);
+        Assert.StartsWith(Path.Combine(_prefix, ".park-packages-"), restore.NugetPackages, StringComparison.Ordinal);
+        Assert.NotEqual(_nugetPackages, restore.NugetPackages, _ordinal);
+        Assert.True(restore.PackagesEmpty);
+        Assert.False(restore.LockBefore);
+
+        // The template is the real one with a fake lock and package: assert only that the lock is no longer missing.
+        Answer? answer = ParkProjectGuard.Check(_park);
+        Assert.NotEqual("test project refused: missing packages.lock.json", answer?.Line, _ordinal);
+    }
+
+    // A rerun over the park dir of a first run whose lock and obj/ are stale: both go before the restore, which
+    // writes the lock again.
+    [Fact]
+    public async Task Install_ParkDirRerun_ReplacesTheOldLockAsync()
+    {
+        await CheckoutAsync(park: true);
+        (int first, string firstOutput) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+        Assert.True(first is 0, firstOutput);
+        string lockFile = Path.Combine(_park, "packages.lock.json");
+        await File.WriteAllTextAsync(lockFile, "{ \"old\": true }\n", Cancel);
+        _ = Directory.CreateDirectory(Path.Combine(_park, "obj"));
+
+        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+
+        Assert.True(code is 0, output);
+        Assert.Contains("   ok    packages.lock.json", Lines(output), _ordinal);
+        string text = await File.ReadAllTextAsync(lockFile, Cancel);
+        Assert.DoesNotContain("\"old\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"resolved\": \"0.1.0\"", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(_park, "obj")));
+        ParkRestore[] restores = await ParkRestoresAsync();
+        Assert.Equal(2, restores.Length);
+        Assert.False(restores[1].LockBefore);
+        Assert.True(restores[1].PackagesEmpty);
+    }
+
+    // A restore that writes no lock, or a lock of another version of Uicheck.Testing: the FAIL that names the log,
+    // and the packages folder of the restore is gone all the same.
+    [Theory]
+    [InlineData("none")]
+    [InlineData("0.0.9")]
+    public async Task Install_ParkDirRestoreWithoutTheLock_FailsAsync(string fakeLock)
+    {
+        await CheckoutAsync(park: true);
+
+        (int code, string output) = await InstallAsync(
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["FAKE_DOTNET_PARK_LOCK"] = fakeLock },
+            "--agent",
+            "none",
+            "--skip-browsers",
+            "--park-dir",
+            _park);
+
+        Assert.Equal(1, code);
+        Assert.Equal(
+            "   FAIL  the restore of " + _park + " wrote no packages.lock.json for Uicheck.Testing 0.1.0 (log: "
+                + Path.Combine(_prefix, "install.log") + ")",
+            Lines(output)[^1]);
+        _ = Assert.Single(await ParkRestoresAsync());
+        Assert.DoesNotContain(Entries(_prefix), name => name.StartsWith(".park-packages-", StringComparison.Ordinal));
+    }
+
+    // The parked tests of a park dir, at the top and in pending/, are left byte for byte by a rerun of the step.
+    [Fact]
+    public async Task Install_ParkDirRerun_LeavesTheParkedTestsAsync()
+    {
+        await CheckoutAsync(park: true);
+        (int first, string firstOutput) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+        Assert.True(first is 0, firstOutput);
+        string accepted = Path.Combine(_park, "parked", "Accepted.cs");
+        string pending = Path.Combine(_park, "parked", "pending", "Pending.cs");
+        byte[] acceptedBytes = "// accepted\nclass Accepted { }\n"u8.ToArray();
+        byte[] pendingBytes = "// pending\nclass Pending { }\n"u8.ToArray();
+        await File.WriteAllBytesAsync(accepted, acceptedBytes, Cancel);
+        await File.WriteAllBytesAsync(pending, pendingBytes, Cancel);
+
+        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+
+        Assert.True(code is 0, output);
+        Assert.Equal(acceptedBytes, await File.ReadAllBytesAsync(accepted, Cancel));
+        Assert.Equal(pendingBytes, await File.ReadAllBytesAsync(pending, Cancel));
+    }
+
     private static string[] Lines(string output) => output.TrimEnd('\n').Split('\n');
+
+    // The restores of a Parked.csproj the fake dotnet recorded, four lines each; none when it recorded none.
+    private async Task<ParkRestore[]> ParkRestoresAsync()
+    {
+        string[] lines = File.Exists(_parkRestores) ? await File.ReadAllLinesAsync(_parkRestores, Cancel) : [];
+        Assert.Equal(0, lines.Length % 4);
+        IEnumerable<ParkRestore> restores = lines.Chunk(4).Select(record => new ParkRestore(
+            Value(record[0], "args="),
+            Value(record[1], "NUGET_PACKAGES="),
+            Value(record[2], "empty=") is "yes",
+            Value(record[3], "lock=") is "yes"));
+        return [.. restores];
+
+        static string Value(string line, string key)
+        {
+            Assert.StartsWith(key, line, StringComparison.Ordinal);
+            return line[key.Length..];
+        }
+    }
 
     // The names in a folder, in ordinal order.
     private static string[] Entries(string folder) =>
@@ -388,8 +522,9 @@ public sealed class InstallScriptTests : IDisposable
 
     // The checkout: the script and the files it reads, one commit on master tagged v0.1.0 (unless tag is false), and
     // the fakes. restoreFailure is what the fake restore prints before it exits 1; skillNotOurs makes the fake skill
-    // install answer as for a skill folder it did not write.
-    private async Task CheckoutAsync(string? restoreFailure = null, bool tag = true, bool skillNotOurs = false)
+    // install answer as for a skill folder it did not write; park adds what step 7 (--park-dir) reads.
+    private async Task CheckoutAsync(
+        string? restoreFailure = null, bool tag = true, bool skillNotOurs = false, bool park = false)
     {
         ChildRun.SkipUnlessShell("bash");
         string scripts = Directory.CreateDirectory(Path.Combine(_checkout, "scripts")).FullName;
@@ -411,6 +546,11 @@ public sealed class InstallScriptTests : IDisposable
                 + "    <add key=\"github\" value=\"" + FeedUrl + "\" protocolVersion=\"3\" />\n"
                 + "  </packageSources>\n</configuration>\n",
             Cancel);
+        if (park)
+        {
+            await ParkTemplateSourcesAsync();
+        }
+
         await GitAsync("init", "-q", "-b", "master");
         await GitAsync("add", "-A");
         await GitAsync("commit", "-q", "-m", "first");
@@ -422,22 +562,67 @@ public sealed class InstallScriptTests : IDisposable
         await WriteFakesAsync(restoreFailure, skillNotOurs);
     }
 
+    // What step 7 reads beyond the files above: scripts/parked-template.sh, the template project it reads, and the
+    // exact pins it needs (those of the repository), added to the Directory.Packages.props of the checkout.
+    private async Task ParkTemplateSourcesAsync()
+    {
+        string root = ParkedTemplate.FindRepositoryRoot();
+        File.Copy(
+            Path.Combine(root, "scripts", "parked-template.sh"), Path.Combine(_checkout, "scripts", "parked-template.sh"));
+        string template = Directory.CreateDirectory(Path.Combine(_checkout, "tests", "Uicheck.Parked.Template")).FullName;
+        File.Copy(
+            Path.Combine(root, "tests", "Uicheck.Parked.Template", "Uicheck.Parked.Template.csproj"),
+            Path.Combine(template, "Uicheck.Parked.Template.csproj"));
+        string pins = string.Concat(
+            _templatePins.Select(id => "    <PackageVersion Include=\"" + id + "\" Version=\"" + ParkedTemplate.Pin(root, id) + "\" />\n"));
+        await File.WriteAllTextAsync(
+            Path.Combine(_checkout, "Directory.Packages.props"),
+            "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"Sy11a.Analyzers\" Version=\"[" + AnalyzersVersion
+                + "]\" />\n" + pins + "  </ItemGroup>\n</Project>\n",
+            Cancel);
+    }
+
     // A dotnet that records each call in a line and builds nothing: --version prints an SDK, restore fails with the
-    // given text or does nothing, publish copies the fake uicheck (and a .pdb the script deletes) into its -o folder.
-    // The fake uicheck records its calls, prints a version, and answers skill install with an install or with "skill
-    // not ours" (exit 2).
+    // given text or does nothing, publish copies the fake uicheck (and a .pdb the script deletes) into its -o folder,
+    // pack writes the Uicheck.Testing.<PackageVersion>.nupkg into its -o folder. A restore of a Parked.csproj records
+    // its arguments, its NUGET_PACKAGES, whether that folder was there and empty and whether the lock was there, then
+    // fills obj/ and the packages folder and writes packages.lock.json beside the project with Uicheck.Testing
+    // resolved to the pin of Directory.Packages.props; FAKE_DOTNET_PARK_LOCK=none writes no lock, another value a
+    // lock of that version. The fake uicheck records its calls, prints a version, and answers skill install with an
+    // install or with "skill not ours" (exit 2).
     private async Task WriteFakesAsync(string? restoreFailure, bool skillNotOurs)
     {
         string restore = restoreFailure is null
-            ? "  restore) ;;\n"
+            ? "  restore) if [ -n \"$proj\" ]; then\n"
+                + "      park=\"${proj%/*}\"\n"
+                + "      { printf 'args=%s\\n' \"$*\"; printf 'NUGET_PACKAGES=%s\\n' \"${NUGET_PACKAGES:-}\"\n"
+                + "        if [ -d \"${NUGET_PACKAGES:-}\" ] && [ -z \"$(ls -A -- \"$NUGET_PACKAGES\")\" ];"
+                + " then echo empty=yes; else echo empty=no; fi\n"
+                + "        if [ -e \"$park/packages.lock.json\" ]; then echo lock=yes; else echo lock=no; fi\n"
+                + "      } >> '" + _parkRestores + "'\n"
+                + "      v=\"$(sed -n 's|.*Include=\"Uicheck.Testing\" Version=\"\\[\\(.*\\)\\]\".*|\\1|p'"
+                + " \"$park/Directory.Packages.props\")\"\n"
+                + "      mkdir -p \"$park/obj\" \"$NUGET_PACKAGES/uicheck.testing/$v\" && printf x > \"$park/obj/project.assets.json\"\n"
+                + "      case \"${FAKE_DOTNET_PARK_LOCK:-}\" in none) v='' ;; ?*) v=\"$FAKE_DOTNET_PARK_LOCK\" ;; esac\n"
+                + "      if [ -n \"$v\" ]; then\n"
+                + "        printf '{\\n  \"version\": 2,\\n  \"dependencies\": {\\n    \"net10.0\": {\\n"
+                + "      \"Uicheck.Testing\": {\\n        \"type\": \"Direct\",\\n        \"requested\": \"[%s]\",\\n"
+                + "        \"resolved\": \"%s\",\\n        \"contentHash\": \"fake\"\\n      }\\n    }\\n  }\\n}\\n'"
+                + " \"$v\" \"$v\" > \"$park/packages.lock.json\"\n"
+                + "      fi\n"
+                + "    fi ;;\n"
             : "  restore) cat <<'OUT'\n" + restoreFailure + "\nOUT\n    exit 1 ;;\n";
         await WriteExecutableAsync(
             Path.Combine(_fakes, "dotnet"),
             "#!/bin/sh\n"
                 + "printf '%s\\n' \"$*\" >> '" + _dotnetCalls + "'\n"
-                + "out=''; prev=''\n"
+                + "out=''; prev=''; proj=''; pv=''\n"
                 + "for a in \"$@\"; do\n"
                 + "  if [ \"$prev\" = -o ]; then out=\"$a\"; fi\n"
+                + "  case \"$a\" in\n"
+                + "    -p:PackageVersion=*) pv=\"${a#-p:PackageVersion=}\" ;;\n"
+                + "    */Parked.csproj) proj=\"$a\" ;;\n"
+                + "  esac\n"
                 + "  prev=\"$a\"\n"
                 + "done\n"
                 + "case \"$1\" in\n"
@@ -445,6 +630,7 @@ public sealed class InstallScriptTests : IDisposable
                 + restore
                 + "  publish) mkdir -p \"$out\" && cp '" + Path.Combine(_fakes, "uicheck") + "' \"$out/uicheck\""
                 + " && chmod 755 \"$out/uicheck\" && printf x > \"$out/uicheck.pdb\" ;;\n"
+                + "  pack) mkdir -p \"$out\" && printf nupkg > \"$out/Uicheck.Testing.$pv.nupkg\" ;;\n"
                 + "esac\n");
         string skill = skillNotOurs
             ? "  skill) echo \"skill not ours: $HOME/.claude/skills/uicheck (use --force)\"; exit 2 ;;\n"
@@ -515,4 +701,7 @@ public sealed class InstallScriptTests : IDisposable
             ["GIT_WORK_TREE"] = null,
         };
     }
+
+    // One restore of a Parked.csproj as the fake dotnet recorded it.
+    private sealed record ParkRestore(string Arguments, string NugetPackages, bool PackagesEmpty, bool LockBefore);
 }

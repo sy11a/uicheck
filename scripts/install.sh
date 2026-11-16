@@ -268,9 +268,12 @@ staging="$prefix/.staging-$$"
 version_dir="$prefix/$version-$short_sha"
 current_tmp="$prefix/.current-$$"
 bin_tmp=""
+# The empty global packages folder of the first restore of the park dir (step 7).
+park_packages="$prefix/.park-packages-$$"
 
 cleanup() {
   rm -rf -- "$staging"
+  rm -rf -- "$park_packages"
   rm -f -- "$current_tmp"
   if [[ -n "$bin_tmp" ]]; then
     rm -f -- "$bin_tmp"
@@ -470,6 +473,29 @@ if [[ $park_given -eq 1 ]]; then
     fail "dotnet pack wrote no Uicheck.Testing.$version.nupkg (log: $log)"
   fi
   ok "packages/Uicheck.Testing.$version.nupkg"
+
+  # uicheck run refuses a park dir without packages.lock.json; the first restore writes it. The old lock and
+  # obj/ go first (the lock holds the content hash of the package, which a reinstall may change), and the
+  # restore reads an empty global packages folder, so that no cached Uicheck.Testing of the same version wins
+  # over packages/.
+  rm -f -- "$park_dir/packages.lock.json" || fail "cannot remove $park_dir/packages.lock.json"
+  rm -rf -- "$park_dir/obj" || fail "cannot remove $park_dir/obj"
+  rm -rf -- "$park_packages"
+  mkdir -p -- "$park_packages" || fail "cannot create $park_packages"
+  # Not named "dotnet restore ...": logged would read a refused restore as the private feed hint of Sy11a.
+  logged "first restore of $park_dir/Parked.csproj" \
+    env NUGET_PACKAGES="$park_packages" \
+    dotnet restore "$park_dir/Parked.csproj" --configfile "$park_dir/nuget.config"
+  lock_entry=""
+  if [[ -f "$park_dir/packages.lock.json" ]]; then
+    lock_entry="$(grep -A 3 -F '"Uicheck.Testing": {' -- "$park_dir/packages.lock.json" || true)"
+  fi
+  if [[ "$lock_entry" != *"\"resolved\": \"$version\""* ]]; then
+    fail "the restore of $park_dir wrote no packages.lock.json for Uicheck.Testing $version (log: $log)"
+  fi
+  rm -rf -- "$park_dir/obj" || fail "cannot remove $park_dir/obj"
+  rm -rf -- "$park_packages"
+  ok "packages.lock.json"
 
   if [[ "$(git -C "$park_dir" rev-parse --is-inside-work-tree 2>/dev/null || true)" == "true" ]]; then
     if [[ -n "$(git -C "$park_dir" remote 2>/dev/null || true)" ]]; then
