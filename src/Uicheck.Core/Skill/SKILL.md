@@ -18,8 +18,8 @@ Sessions live until `stop`, at most 32 per host (`too many sessions (max 32)`): 
 - `set <addr> <value>` -> `set <addr>="<value>"`
 - `act <addr>` -> `clicked <addr>`; several elements add ` (1 of 3)`; none: `not found: <addr>` exit 1
 - `mark` -> `mark 3` (resets net and errors); `errors` -> `0 console, 0 page errors since mark 3`
-- `net <glob> [json path]` -> `1 match: POST /api/save 200 78,026 B status=p"Saved"`; also `pending`,
-  `<path>=missing`, `<path>=not-json`
+- `net '<glob>' [json path]` (quote the glob: `net '*save*' status`)
+  -> `1 match: POST /api/save 200 78,026 B status=p"Saved"`; also `pending`, `<path>=missing`, `<path>=not-json`
 - `find <text>` -> `2 matches: button p"Save" e12; menuitem p"Save & Close" e40`; none: `0 matches: "<text>"` exit 1
 - `tree <region> [--depth n]` -> the region only (`tree needs a region` exit 2)
 - `cache` -> `build=p"b7" page=p"b6" stale=yes from_cache=yes transfer=0 delivery=cache`; stale is exit 1
@@ -38,7 +38,7 @@ Sessions live until `stop`, at most 32 per host (`too many sessions (max 32)`): 
 ## Budget rules
 - One question per command.
 - Never the whole tree: always a region, `--depth 3` or less. Prefer `get` and `find` before `tree`.
-- One body field (`net <glob> <json path>`), never a whole body.
+- One body field (`net '<glob>' <json path>`), never a whole body.
 - `shot` one element, never the page.
 - `mark` before an action, then `net` and `errors`.
 - Read a spill with `more <seq> --from n` and stop at the line you need.

@@ -33,6 +33,17 @@ public sealed class SkillFileTests
     public void CoreText_HoldsTheBudgetRule(string rule) =>
         Assert.Contains(rule, SkillFile.CoreText, StringComparison.Ordinal);
 
+    // An unquoted glob dies in zsh with `no matches found` (issue #114), so the skill shows it quoted.
+    [Fact]
+    public void CoreText_ShowsTheNetGlobQuoted() =>
+        Assert.Contains("net '*save*' status", SkillFile.CoreText, StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("net <glob>")]
+    [InlineData("net *")]
+    public void CoreText_HoldsNoUnquotedNetGlob(string form) =>
+        Assert.DoesNotContain(form, SkillFile.CoreText, StringComparison.Ordinal);
+
     [Fact]
     public void CoreText_HasTheDataRuleForPageText()
     {
