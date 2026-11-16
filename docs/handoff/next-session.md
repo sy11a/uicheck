@@ -1,27 +1,22 @@
-# Handoff: sy11a_uicheck (2026-11-16, #105 #103 #99 closed; T7-uicheck 3/3)
+# Handoff: sy11a_uicheck (2026-11-16, idle; waiting for the operator's decisions)
 
 ## Position
-- master `f5e82de`, no open PRs. Open backlog: #100 only (idea: the site from the URL; not accepted yet).
-- Closed today: #105 by #107 (park writes `css:` + the journal's locator for a `ref:` step of set/act/get/tree/shot,
-  or refuses `step <n> ref has no locator in the journal`), #103 by #108 + #109 (install.sh `--park-dir` does the first
-  restore with a fresh NUGET_PACKAGES and keeps `packages.lock.json`; SETUP.md says so), #99 by #110 (`no profile for
-  site` exits 3). Gates of each head: `.lean-worker/gates/{g105,g103,g99}/summary.txt`, all exit 0.
-- Agent-runs tools reinstalled from `094299b` into `~/.cache/aut-agent-runs/tools/` (uicheck 0.1.0+094299b, template
-  with its lock, NuGet folder re-primed, lock byte-equal; log in the session scratch, not kept). `--sandbox-check` exit 0
-  (`~/.cache/aut-agent-runs/logs/sandbox-check-t7rerun.log`).
-- T7-uicheck rerun: 3/3 pass, 474,429 tokens (matrix 1: 1/3, 715,537; pw-mcp 685,189; pw-cli 735,628). r3 used
-  `act ref:e1` and its parked `ActAsync("css:role=button[...] >> nth=0")` passed. Reported in sy11a_investigations#52
-  (master `0e20893`, `agent-ui-testing/notes/f-agent-runs-matrix-1.md`); raw in `~/.cache/aut-agent-runs/t7-uicheck-rerun-1/`.
-  Matrix-1 data in the repo is unchanged.
+- master `d0c1caf` (#112, the decision gate in AGENTS.md) plus this handoff's docs PR. No open code PRs, no
+  `uic-*`/`aut-*` units, no workers (`systemctl --user list-units 'uic-*' 'aut-*'`: none).
+- Open issues, all `needs-decision` (`gh issue list --label needs-decision`):
+  - #100 idea: pick the site from the URL when `--site` is not given.
+  - #113 bug: `run --screens <id>` misses a test parked from `open <base>/screen/<id>` (AcuuiLayer.Category reads only
+    a bare screen id, so park falls back to category=site; T7-uicheck 3/3).
+  - #114 bug: the skill's `net` example should quote the glob (zsh `no matches found`; 3 matrix runs).
 
 ## Next step
-1. None queued. The operator decides: #100 (accept and spec it?), the two usability candidates below, a larger-page
-   matrix.
+1. Nothing is worked on until the operator labels an issue `decision:do` (AGENTS.md, Decision gate). Check
+   `gh issue list --label decision:do`; if empty, end the turn briefly.
+2. Idle sessions here loop (idle wake -> handoff -> relaunch); a successor reads, confirms the position and ends its
+   turn briefly.
 
 ## Open questions
-- File the usability candidates? `run --screens <screen>` on a non-Acumatica site answers `no parked test in:
-  <screen>` (the category is the site name); the skill's `net` example could show the quotes (unquoted `*save*`
-  dies in zsh).
+- #100 spec question: does an inferred site weaken anything (host, session, login state are keyed by site name)?
 - D-T0: how T0 (setup from SETUP.md) gets `Sy11a.Analyzers` without the private feed. T0 stays disabled.
 - Larger pages: the matrix's pages are small (largest pw-mcp result 8,874 chars).
 - For the operator: `mitmdump` on 0.0.0.0:8888 has its upstream credential in its argv (rotate it); `http.server`
