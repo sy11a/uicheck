@@ -147,6 +147,29 @@ public sealed class HostLayerStartTests
         Assert.Empty(layer.Given);
     }
 
+    // A site without a profile (#99): a command of the browser answers the line of the setup with exit 3, not 2,
+    // before its arguments and before any browser comes up.
+    [Theory]
+    [InlineData("open", "http://127.0.0.1:41234/")]
+    [InlineData("get", "#x")]
+    public async Task BrowserCommand_ASiteWithoutAProfile_AnswersNoProfileExit3Async(params string[] args)
+    {
+        using TempState state = new();
+        HostOptions options = new()
+        {
+            BrowserFactory = _ =>
+            {
+                FakeBrowser browser = new();
+                return (browser, BrowserRegistration.Commands(browser));
+            },
+        };
+        await using RunningHost host = await RunningHost.StartAsync(state, options);
+
+        HostReply reply = await Wire.AskAsync(host.Paths, "default", 15_000, args);
+
+        Assert.Equal(("no profile for site default: add it to sites.json", 3), (reply.Line, reply.Code));
+    }
+
     // A browser that never launches: the host only needs it to make the table of the commands.
     private sealed class FakeBrowser : IHostBrowser
     {

@@ -86,10 +86,11 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         SiteProfile? profile = context.Options.Profile;
         if (profile is null)
         {
-            // The site has no profile: the browser of the site is not known.
+            // The site has no profile: the browser of the site is not known. This is setup, not
+            // arguments: the agent cannot fix it, the operator adds the site to sites.json (exit 3).
             return new Answer(
                 "no profile for site " + context.Site + ": add it to sites.json",
-                ExitCode.Usage);
+                ExitCode.Unavailable);
         }
 
         if (Refuse(args) is { } usage)
