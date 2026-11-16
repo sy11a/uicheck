@@ -35,7 +35,9 @@ scripts/install.sh --agent <claude|opencode|both> [--park-dir <abs path>]
 ```
 
 It prints `== <step>` headers and one line per check: `ok`, `WARN` or `FAIL` (FAIL exits 1). Success is exit 0
-and a final `== Done` section. It takes a few minutes (build, publish, Chromium download).
+and a final `== Done` section. It takes a few minutes (build, publish, Chromium download). With `--park-dir` it
+also does the first restore of the park dir and writes its `packages.lock.json`, which `uicheck run` needs; after
+`uicheck` is reinstalled, run the installer with `--park-dir` again so the lock matches the new package.
 
 | You see | Do |
 |---|---|
