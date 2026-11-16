@@ -129,8 +129,25 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         return ScreenAddress.IsScreenId(text) ? new Uri(profile.BaseUrl, "/screen/" + text) : null;
     }
 
-    /// <inheritdoc/>
-    public string? Category(string openTarget) => ScreenAddress.IsScreenId(openTarget) ? openTarget : null;
+    /// <summary>
+    /// The category of a parked test: the screen id of its first open step, typed bare
+    /// (<c>SO301000</c>) or as an absolute <c>http</c>/<c>https</c> URL of a screen
+    /// (<c>http://&lt;base&gt;/screen/SO301000</c>, the form <see cref="OpenUrl"/> builds).
+    /// </summary>
+    /// <param name="openTarget">The target of the first open step, as the journal holds it.</param>
+    /// <returns>The screen id, or null when the target names no screen.</returns>
+    public string? Category(string openTarget)
+    {
+        if (ScreenAddress.IsScreenId(openTarget))
+        {
+            return openTarget;
+        }
+
+        return Uri.TryCreate(openTarget, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? ScreenAddress.ScreenFromUrl(uri)
+            : null;
+    }
 
     /// <inheritdoc/>
     [CLSCompliant(false)]
