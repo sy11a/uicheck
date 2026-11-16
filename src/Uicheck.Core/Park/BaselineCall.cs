@@ -31,7 +31,13 @@ internal static class BaselineCall
             return StepCall.Unreadable(step);
         }
 
-        string? call = new CallText(method).Text(step.Args[0]).Text(BaselineName(step.Number)).Build();
+        string? address = RefAddress.Of(step, step.Args[0]);
+        if (address is null)
+        {
+            return StepCall.NoLocator(step);
+        }
+
+        string? call = new CallText(method).Text(address).Text(BaselineName(step.Number)).Build();
         return StepCall.Of(step, command, call, isAssert: true);
     }
 }

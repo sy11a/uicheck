@@ -15,7 +15,15 @@ internal static class GetCall
             return StepCall.Unreadable(step);
         }
 
-        string? call = new CallText("ExpectGetAsync").Text(step.Answer).Texts(step.Args).Build();
+        // The answer is the value of the element alone, never the address: a ref replaced by
+        // its locator keeps the expected answer of the step.
+        IReadOnlyList<string>? args = RefAddress.Args(step);
+        if (args is null)
+        {
+            return StepCall.NoLocator(step);
+        }
+
+        string? call = new CallText("ExpectGetAsync").Text(step.Answer).Texts(args).Build();
         return StepCall.Of(step, Command, call, isAssert: true);
     }
 }

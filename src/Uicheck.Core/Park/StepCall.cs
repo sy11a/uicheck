@@ -21,6 +21,10 @@ internal sealed record StepCall(string? Call, string Command, bool IsAssert, str
     internal static StepCall Unreadable(ParkStep step) =>
         Refused(string.Create(CultureInfo.InvariantCulture, $"step {step.Number} has an answer park cannot read"));
 
+    // The refusal of a step addressed by a ref whose locator the journal does not hold.
+    internal static StepCall NoLocator(ParkStep step) =>
+        Refused(string.Create(CultureInfo.InvariantCulture, $"step {step.Number} ref has no locator in the journal"));
+
     // The refusal of the whole test.
     private static StepCall Refused(string error) =>
         new(Call: null, Command: string.Empty, IsAssert: false, error);

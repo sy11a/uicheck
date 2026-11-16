@@ -123,9 +123,9 @@ public static class ParkedTestWriter
         ParkStep step = request.Steps[index];
         return step.Command switch
         {
-            "open" => ReplayCall.Of(step, "open", "OpenAsync", needed: 1),
-            "set" => ReplayCall.Of(step, "set", "SetAsync", needed: 2),
-            "act" => ReplayCall.Of(step, "act", "ActAsync", needed: 1),
+            "open" => ReplayCall.Of(step, "open", "OpenAsync", needed: 1, addressed: false),
+            "set" => ReplayCall.Of(step, "set", "SetAsync", needed: 2, addressed: true),
+            "act" => ReplayCall.Of(step, "act", "ActAsync", needed: 1, addressed: true),
             GetCall.Command => GetCall.Of(step),
             NetCall.Command => NetCall.Of(step),
             CacheCall.Command when MarkCall.IsReset(step) => MarkCall.Of(request.Steps, index),

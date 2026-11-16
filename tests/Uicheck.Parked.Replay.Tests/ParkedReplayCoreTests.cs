@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Uicheck.Browser.Tests;
 using Uicheck.Core.Host;
@@ -219,6 +220,37 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync("p\"x\"", "ref:e12")));
         Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.SetStepAsync("ref:e12", "x")));
         Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.ActStepAsync("ref:e12")));
+    }
+
+    // #105: park replays a ref step with the css address of the locator the journal recorded for it. That address,
+    // in a parked run without a session, reads the same element as the ref did in the host; the ref itself fails.
+    [Fact]
+    public async Task ARefStep_ReplayedByTheCssOfItsJournalLocator_GivesTheAnswerOfTheHostAsync()
+    {
+        string session = "core-ref-" + Guid.NewGuid().ToString("N");
+        Assert.Equal(0, (await _lab.AskAsync(session, "open", "/")).Code);
+        Assert.Equal(0, (await _lab.AskAsync(session, "set", "css:#desc", "via ref")).Code);
+        HostReply find = await _lab.AskAsync(session, "find", "Description");
+        HostReply get = await _lab.AskAsync(session, "get", "ref:e1");
+
+        string journal = Path.Combine(_lab.StatePath, "journal", session + ".jsonl");
+        string[] lines = await File.ReadAllLinesAsync(journal, TestContext.Current.CancellationToken);
+        using JsonDocument step = JsonDocument.Parse(lines[^1]);
+        string? locator = step.RootElement.GetProperty("locator").GetString();
+
+        Assert.Equal("1 match: textbox p\"Description\" e1", find.Line);
+        Assert.Equal(0, get.Code);
+        Assert.Equal("p\"via ref\"", get.Line);
+        Assert.Equal("get", step.RootElement.GetProperty("cmd").GetString());
+        Assert.Equal("ref:e1", step.RootElement.GetProperty("args")[0].GetString());
+        Assert.False(string.IsNullOrWhiteSpace(locator), "the journal holds the locator of the ref");
+
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenStepAsync("/");
+        await run.Test.SetStepAsync("css:#desc", "via ref");
+
+        await run.Test.ExpectGetStepAsync(get.Line, "css:" + locator);
+        Assert.Equal("ref needs a session: e1", await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync(get.Line, "ref:e1")));
     }
 
     [Fact]

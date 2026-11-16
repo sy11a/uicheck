@@ -166,6 +166,129 @@ public sealed partial class ParkedTestWriterTests
         Assert.Equal("await ActAsync(\"a\", \"b\"); // step 3 act", One(Step(3, "act", ["a", "b"])));
     }
 
+    // --- a ref address (#105): the replay has no session, so the locator of the journal stands for the ref ---
+
+    private const string SaveLocator = "role=button[name=\"Save\" s] >> nth=0";
+
+    private static ParkStep RefStep(int number, string command, string[] args, string? locator, string answer = "ok") =>
+        new(number, command, args, args.Length > 0 ? args[0] : null, locator, answer, 0, 0);
+
+    // Fails on the base commit: the address was copied verbatim, so the line held "ref:e1".
+    [Fact]
+    public void Write_ActSetAndGetByARef_ReplayTheCssAddressOfTheLocator_AndKeepTheOtherArgumentsAndTheAnswer()
+    {
+        string css = CSharpLiteral.Of("css:" + SaveLocator);
+
+        string act = One(RefStep(1, "act", ["ref:e1"], SaveLocator));
+        string set = One(RefStep(2, "set", ["ref:e2", "lab value"], SaveLocator));
+        string get = One(RefStep(3, "get", ["ref:e3"], SaveLocator, "p\"Save\""));
+
+        Assert.Equal("await ActAsync(" + css + "); // step 1 act", act);
+        Assert.Equal("await SetAsync(" + css + ", \"lab value\"); // step 2 set", set);
+        Assert.Equal("await ExpectGetAsync(\"p\\u0022Save\\u0022\", " + css + "); // step 3 get", get);
+        Assert.All(new[] { act, set, get }, line => Assert.DoesNotContain("ref:", line, StringComparison.Ordinal));
+        Assert.All(new[] { act, set, get }, line => Assert.Matches(AllowedLine, "        " + line));
+        Assert.Contains("css:role=button[name=\\u0022Save\\u0022 s] ", act, StringComparison.Ordinal);
+    }
+
+    // Fails on the base commit: the marked tree and shot copied "ref:e4" and "ref:e5".
+    [Fact]
+    public void Write_AMarkedTreeAndShotByARef_ReplayTheCssAddressOfTheLocator_AndKeepTheBaselineName()
+    {
+        ParkStep[] steps =
+        [
+            Step(1, "open", ["/"]),
+            RefStep(2, "tree", ["ref:e4", "3"], "css=#hdr", "tree answer"),
+            RefStep(3, "shot", ["ref:e5"], SaveLocator, "/x/out/s/a.png 10x10 tokens=1"),
+        ];
+
+        ParkResult result = Write(steps, trees: [2], shots: [3]);
+
+        Assert.True(result.IsWritten, result.Error);
+        string[] expected =
+        [
+            "await OpenAsync(\"/\"); // step 1 open",
+            "await ExpectTreeAsync(" + CSharpLiteral.Of("css:css=#hdr") + ", \"step2\"); // step 2 tree",
+            "await ExpectShotAsync(" + CSharpLiteral.Of("css:" + SaveLocator) + ", \"step3\"); // step 3 shot",
+        ];
+        Assert.Equal(expected, Trimmed(result.Source!));
+        Assert.DoesNotContain("ref:", result.Source, StringComparison.Ordinal);
+        Assert.All(BodyOf(result.Source!, "SalesOrderSave"), line => Assert.Matches(AllowedLine, line));
+    }
+
+    // Fails on the base commit: the step was written with "ref:eN" and the test was not refused.
+    [Theory]
+    [InlineData("act", null)]
+    [InlineData("act", "")]
+    [InlineData("act", " \t\n")]
+    [InlineData("set", null)]
+    [InlineData("set", "   ")]
+    [InlineData("get", null)]
+    [InlineData("get", " ")]
+    [InlineData("tree", null)]
+    [InlineData("shot", "\t")]
+    public void Write_ARefStepWithNoLocatorInTheJournal_RefusesTheWholeTest(string command, string? locator)
+    {
+        string[] args = command is "set" ? ["ref:e2", "v"] : ["ref:e2"];
+        ParkStep[] steps = [Step(1, "open", ["/"]), RefStep(2, command, args, locator, "p\"x\"")];
+
+        ParkResult result = command switch
+        {
+            "tree" => Write(steps, trees: [2]),
+            "shot" => Write(steps, shots: [2]),
+            _ => Write(steps),
+        };
+
+        Assert.False(result.IsWritten);
+        Assert.Null(result.Source);
+        Assert.Equal("step 2 ref has no locator in the journal", result.Error);
+    }
+
+    // Holds on the base commit too (no vacuity claim): an address that is no ref is replayed as typed, the locator
+    // of the journal unused, so the layer resolves it again at run time.
+    [Theory]
+    [InlineData("css:#x")]
+    [InlineData("role:button[name=\"Save\"]")]
+    [InlineData("Save")]
+    [InlineData("REF:e1")]
+    [InlineData(" ref:e1")]
+    public void Write_ANonRefAddressWithALocator_IsReplayedAsTyped(string address)
+    {
+        string typed = CSharpLiteral.Of(address);
+
+        Assert.Equal("await ActAsync(" + typed + "); // step 1 act", One(RefStep(1, "act", [address], SaveLocator)));
+        Assert.Equal("await SetAsync(" + typed + ", \"v\"); // step 1 set", One(RefStep(1, "set", [address, "v"], SaveLocator)));
+        Assert.Equal("await ExpectGetAsync(\"p\\u0022x\\u0022\", " + typed + "); // step 1 get", One(RefStep(1, "get", [address], SaveLocator, "p\"x\"")));
+        Assert.DoesNotContain("nth=0", One(RefStep(1, "act", [address], SaveLocator)), StringComparison.Ordinal);
+    }
+
+    // An open is never rewritten, even when its target starts with ref: and the journal holds a locator.
+    [Fact]
+    public void Write_AnOpenOfARefTarget_IsReplayedAsTyped() =>
+        Assert.Equal("await OpenAsync(\"ref:e1\"); // step 1 open", One(RefStep(1, "open", ["ref:e1"], SaveLocator)));
+
+    // Fails on the base commit (the line held ref:e1 and not the locator). The locator is page text: quotes,
+    // backslashes and a newline reach the source only escaped inside the literal.
+    [Fact]
+    public void Write_AHostileLocatorOfARef_ReachesTheSourceOnlyAsAnEscapedLiteral()
+    {
+        const string Hostile = "a\"); System.IO.File.Delete(\"x\\y\n// z";
+
+        ParkResult result = Write([Step(1, "open", ["/"]), RefStep(2, "act", ["ref:e1"], Hostile), RefStep(3, "get", ["ref:e1"], Hostile, "p\"x\"")]);
+
+        Assert.True(result.IsWritten, result.Error);
+        string source = result.Source!;
+        string[] body = BodyOf(source, "SalesOrderSave");
+        string css = CSharpLiteral.Of("css:" + Hostile);
+        Assert.Equal("await ActAsync(" + css + "); // step 2 act", body[1].TrimStart());
+        Assert.Equal("await ExpectGetAsync(\"p\\u0022x\\u0022\", " + css + "); // step 3 get", body[2].TrimStart());
+        Assert.All(body, line => Assert.Matches(AllowedLine, line));
+        Assert.Equal(Expected("SalesOrderSave", "\"SO301000\"", "\"lab\"", "1.2.3", [.. body.Select(line => line.TrimStart())]), source);
+        Assert.True(source.All(unit => unit is '\n' or (>= ' ' and <= '~')), "the source is plain ASCII");
+        Assert.DoesNotContain("ref:", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"); System", source, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("open", 0)]
     [InlineData("set", 0)]
