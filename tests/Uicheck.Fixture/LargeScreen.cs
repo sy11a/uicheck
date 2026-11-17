@@ -404,6 +404,59 @@ internal static class LargeScreen
     public static string SavePayload() => _save.Value;
 
     /// <summary>
+    /// The longest save body the fixture reads.
+    /// </summary>
+    public const int MaxSaveBodyBytes = 64 * 1024;
+
+    /// <summary>
+    /// The answer of a save for a request body: {"fields":{"&lt;input id&gt;":"&lt;value&gt;"}} puts the posted values of the
+    /// form fields this screen knows into the answer (unknown ids are ignored); an empty body, {} and no edits give
+    /// <see cref="SavePayload"/>. A body that is not such JSON gives 400. Nothing is kept: the page stays as it was.
+    /// </summary>
+    public static (int Status, string Json) SaveFor(string body)
+    {
+        const string error = "{\"status\":\"Error\"}";
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return (200, SavePayload());
+        }
+
+        Dictionary<string, string> edits = new(StringComparer.Ordinal);
+        try
+        {
+            using JsonDocument json = JsonDocument.Parse(body);
+            if (json.RootElement.ValueKind is not JsonValueKind.Object)
+            {
+                return (400, error);
+            }
+
+            if (json.RootElement.TryGetProperty("fields", out JsonElement fields))
+            {
+                if (fields.ValueKind is not JsonValueKind.Object)
+                {
+                    return (400, error);
+                }
+
+                foreach (JsonProperty p in fields.EnumerateObject())
+                {
+                    if (p.Value.ValueKind is not JsonValueKind.String)
+                    {
+                        return (400, error);
+                    }
+
+                    edits[p.Name] = p.Value.GetString() ?? string.Empty;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return (400, error);
+        }
+
+        return (200, edits.Count is 0 ? SavePayload() : BuildSave(edits));
+    }
+
+    /// <summary>
     /// The text of a cell of the Details grid (row from 1).
     /// </summary>
     public static string DetailsCell(int row, string column) =>
@@ -419,6 +472,9 @@ internal static class LargeScreen
     }
 
     private static string FieldId(string view, string name) => "ed" + view + "-" + name;
+
+    private static string Edited(IReadOnlyDictionary<string, string>? edits, string view, ScreenField field) =>
+        edits is not null && edits.TryGetValue(FieldId(view, field.Name), out string? value) ? value : field.Value;
 
     private static string ColumnId(Box grid, string name) => grid.Id + "_" + name + "_editor";
 
@@ -896,13 +952,16 @@ internal static class LargeScreen
     }
 
     // The answer of a save: the whole document as the server sends it back, the Details rows under "rows".
-    private static string BuildSave()
+    private static string BuildSave(IReadOnlyDictionary<string, string>? edits = null)
     {
         SplitMix64 rnd = new(Seed + 1);
         Dictionary<string, object> document = new(StringComparer.Ordinal);
-        foreach (ScreenField f in Summary.SelectMany(b => b.Fields))
+        foreach (Box box in Summary)
         {
-            document[f.Name] = f.Value;
+            foreach (ScreenField f in box.Fields)
+            {
+                document[f.Name] = Edited(edits, box.View, f);
+            }
         }
 
         document["NoteID"] = NoteId(rnd);
@@ -917,7 +976,7 @@ internal static class LargeScreen
             }
             else
             {
-                forms[box.View] = box.Fields.ToDictionary(f => f.Name, f => f.Value, StringComparer.Ordinal);
+                forms[box.View] = box.Fields.ToDictionary(f => f.Name, f => Edited(edits, box.View, f), StringComparer.Ordinal);
             }
         }
 

@@ -444,6 +444,44 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
     }
 
+    // The request body as text, or null when it is longer than maxBytes.
+    private static async Task<string?> ReadBoundedBodyAsync(HttpContext context, int maxBytes)
+    {
+        if (context.Request.ContentLength > maxBytes)
+        {
+            return null;
+        }
+
+        byte[] buffer = new byte[maxBytes + 1];
+        int length = 0;
+        int read;
+        while (length < buffer.Length &&
+            (read = await context.Request.Body.ReadAsync(buffer.AsMemory(length), context.RequestAborted).ConfigureAwait(false)) > 0)
+        {
+            length += read;
+        }
+
+        return length > maxBytes ? null : Encoding.UTF8.GetString(buffer, 0, length);
+    }
+
+    // /api/save ignores the body; the SO301500 route echoes the posted edits of its fields (LargeScreen.SaveFor).
+    private static async Task HandleSaveAsync(HttpContext context, string path, string build)
+    {
+        int status = 200;
+        string json;
+        if (path is LargeScreen.SaveRoute)
+        {
+            string? body = await ReadBoundedBodyAsync(context, LargeScreen.MaxSaveBodyBytes).ConfigureAwait(false);
+            (status, json) = body is null ? (413, "{\"status\":\"Error\"}") : LargeScreen.SaveFor(body);
+        }
+        else
+        {
+            json = LabData.SavePayload(build);
+        }
+
+        await WriteTextAsync(context, status, json, "application/json", "no-store").ConfigureAwait(false);
+    }
+
     private async Task HandleAsync(HttpContext context)
     {
         string path = context.Request.Path.Value ?? "/";
@@ -481,7 +519,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
             if (path is "/api/save" or LargeScreen.SaveRoute)
             {
-                await WriteTextAsync(context, 200, path is LargeScreen.SaveRoute ? LargeScreen.SavePayload() : LabData.SavePayload(build), "application/json", "no-store").ConfigureAwait(false);
+                await HandleSaveAsync(context, path, build).ConfigureAwait(false);
                 return;
             }
 

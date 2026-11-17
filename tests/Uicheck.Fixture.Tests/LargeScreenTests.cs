@@ -245,6 +245,109 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
         Assert.Equal(20, json.RootElement.GetProperty("rows").GetArrayLength());
     }
 
+    private const string SaveRoute = "/api/screen/SO301500/save";
+    private const string DescriptionId = "edDocument-OrderDesc";
+    private const string ShipViaId = "edDeliverySettings-ShipVia";
+    private const int MaxSaveBody = 64 * 1024;
+
+    private async Task<(HttpStatusCode Status, string Body)> SaveAsync(string requestBody)
+    {
+        using HttpResponseMessage response = await PostResponseAsync(SaveRoute, requestBody);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    private static string Edits(string id, string value) =>
+        JsonSerializer.Serialize(new { fields = new Dictionary<string, string>(StringComparer.Ordinal) { [id] = value } });
+
+    [Fact]
+    public async Task Save_CarriesAPostedDescriptionEditAsync()
+    {
+        (_, string defaultBody) = await SaveAsync("{}");
+        (HttpStatusCode status, string body) = await SaveAsync(Edits(DescriptionId, "Rush order"));
+        using JsonDocument saved = JsonDocument.Parse(body);
+        using JsonDocument defaults = JsonDocument.Parse(defaultBody);
+        JsonElement document = saved.RootElement.GetProperty("document");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(string.Empty, defaults.RootElement.GetProperty("document").GetProperty("OrderDesc").GetString());
+        Assert.Equal("Rush order", document.GetProperty("OrderDesc").GetString());
+        foreach (JsonProperty p in defaults.RootElement.GetProperty("document").EnumerateObject().Where(p => !string.Equals(p.Name, "OrderDesc", StringComparison.Ordinal)))
+        {
+            Assert.Equal(p.Value.GetRawText(), document.GetProperty(p.Name).GetRawText());
+        }
+
+        // Nothing is kept: the next save without edits is the default again.
+        Assert.Equal(defaultBody, (await SaveAsync("{}")).Body);
+    }
+
+    [Fact]
+    public async Task Save_CarriesAPostedTabFormEditAsync()
+    {
+        (HttpStatusCode status, string body) = await SaveAsync(Edits(ShipViaId, "UPSGROUND"));
+        using JsonDocument saved = JsonDocument.Parse(body);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        JsonElement form = saved.RootElement.GetProperty("forms").GetProperty("DeliverySettings");
+        Assert.Equal("UPSGROUND", form.GetProperty("ShipVia").GetString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("""{"fields":{}}""")]
+    [InlineData("""{"fields":{"noSuchInput":"x"}}""")]
+    public async Task Save_WithoutKnownEditsAnswersTheDefaultPayloadAsync(string request)
+    {
+        (_, string defaultBody) = await SaveAsync("{}");
+        (HttpStatusCode status, string body) = await SaveAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(defaultBody, body);
+        Assert.Contains("\"status\":\"Saved\"", body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"fields":{"a":1}}""")]
+    [InlineData("""{"fields":"x"}""")]
+    [InlineData("[]")]
+    public async Task Save_WithABadBodyAnswers400Async(string request)
+    {
+        (HttpStatusCode status, string body) = await SaveAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("""{"status":"Error"}""", body);
+    }
+
+    [Fact]
+    public async Task Save_WithAnOversizedBodyAnswers413Async()
+    {
+        (HttpStatusCode status, string body) = await SaveAsync(new string(' ', MaxSaveBody + 1));
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, status);
+        Assert.Equal("""{"status":"Error"}""", body);
+    }
+
+    [Fact]
+    public async Task Save_BrokenSwitchStillWinsOverEditsAsync()
+    {
+        using HttpResponseMessage brk = await PostResponseAsync("/__break-save", string.Empty);
+        (HttpStatusCode status, _) = await SaveAsync("""{"fields":{}}""");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, status);
+    }
+
+    [Fact]
+    public async Task Bundle_CollectsTheEditedFieldsForTheSaveAsync()
+    {
+        string hash = BundleSrc.Match(await GetStringAsync(Page)).Groups["hash"].Value;
+        string js = await GetStringAsync($"/Scripts/Screens/SO301500.{hash}.bundle.js");
+
+        Assert.Contains("defaultValue", js, StringComparison.Ordinal);
+        Assert.Contains("defaultChecked", js, StringComparison.Ordinal);
+        Assert.Contains("JSON.stringify({ fields: edited })", js, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Bundle_IsServedForTheHashOfThePageAsync()
     {
