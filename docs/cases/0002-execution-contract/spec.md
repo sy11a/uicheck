@@ -195,6 +195,39 @@ is `error`, never `fail`.
   answer` refuses an answer whose briefKey no longer matches the current brief. Answers are flat primitive values
   validated by the layer, never prose.
 
+### 5.1 Ask queue v1 as built (slice 3; session's defaults, 2026-11-17)
+
+The brief (`acuui-brief/1`, #139 slices 2-4) does not exist yet, so "cached in the brief" above becomes the ask
+file itself until it does. Defaults taken by the session under the autonomous-run rule; the operator may revise.
+
+- **Switch.** Site profile key `"ask": true` (default false). Without it `plan run` files nothing.
+- **What files an ask.** A step of `pre`/`steps` whose final verdict has `why` `miss` or `hidden` (after its
+  `within_s` retries, so once per step). Evidence and cleanup never ask.
+- **Key.** `(briefKey or "", screen, cmd, addr)`; `screen` is the address of the plan's last `open` step before
+  the step, up to `?` (plan text, never page text); none -> `""`.
+- **Ask file** `<state>/<site>/asks/q-<n>.json` (0600, directory 0700, written temp + rename), contract
+  `uicheck-ask/1`: `id, state (open|accepted|declined), plan, planSha256, run, step, cmd, addr, screen, briefKey,
+  why, created`, and after an answer `answer` (`{"addr": ...}` or null) and `answered`. It holds no page text.
+- **Lookup before filing** (same key): an `open` ask -> no new file, the line ends `; asked q7`; `accepted` ->
+  `; answered q7: <addr>` (the orchestrator's own answer, echoed, never applied: uicheck does not substitute);
+  `declined` -> `; declined q7` and no new ask. Otherwise a new ask: `; asked q<n>`. The result file's `ask`
+  holds `q<n>` in every case.
+- **Concurrency.** Every queue read-modify-write (file, answer, cancel) holds `<state>/<site>/asks/asks.lock`
+  (open with no sharing, the `RunLock` pattern; wait up to 5 s, then the step records `; ask queue busy` and the
+  run goes on). Numbers are `max(n)+1` under the lock; files are created with create-new.
+- **Caps.** At most 100 open asks and 500 ask files per site; past a cap nothing is filed and the line ends `;
+  ask queue full`. An ask file over 4 KB or not `uicheck-ask/1` is ignored by lookups and listed as `bad`.
+- **`uicheck asks --site X`**: one line per open ask, oldest first, at most 20, then `+N more`:
+  `q7 plan so-x s4 get CurrentDocument.ShipVia screen SO301000 miss`. Exit 0 (also when empty: `no open asks`).
+- **`uicheck answer <q> --site X (<entry.json> | --none | --cancel)`**: exactly one of the three; `<q>` matches
+  `q[0-9]{1,6}`. Only an `open` ask is answered (else exit 1 `q7 is accepted`; missing: exit 1 `no ask q7`).
+  `entry.json` (at most 1 KB) is a flat object with the one key `addr`, a string the plan schema would accept as
+  an address, and the layer's `AnswerRefusal(addr)` must be null (acuui: a `View.Field`, `View[n].Field`, a
+  grid name or an action name; core default: none refused). Accept -> `accepted`; `--none` -> `declined`
+  (answer null); `--cancel` -> the ask file is deleted (nothing cached). Exit 2 for usage, 0 on success.
+- **Integrity.** The key carries the briefKey, so an answer given under one brief key never applies to a plan
+  with another; the check against "the current brief" starts when the brief lands.
+
 ## 6. One contract, five task types (SO301000)
 
 Fields shown only where they differ; `expect` defaults to exit 0.
