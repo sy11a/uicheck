@@ -113,7 +113,7 @@ public sealed class HostSession
     }
 
     /// <summary>
-    /// The references the commands gave since the last mark.
+    /// The references of the last find or tree.
     /// </summary>
     public IReadOnlyList<string> Refs
     {
@@ -160,8 +160,8 @@ public sealed class HostSession
     }
 
     /// <summary>
-    /// Empties the references of this session: the mark command does it, and so does the
-    /// restart of the browser.
+    /// Empties the references of this session: every find and tree does it before it gives
+    /// its own, and so does the restart of the browser.
     /// </summary>
     public void ResetRefs()
     {
@@ -201,7 +201,7 @@ public sealed class HostSession
     // The time of the last probe of the login of the site.
     private DateTimeOffset? LastProbe { get; set; }
 
-    // The references the commands gave since the last mark.
+    // The references of the last find or tree.
     private List<string> References { get; } = [];
 
     // The last URL of the main frame of the page of the session.

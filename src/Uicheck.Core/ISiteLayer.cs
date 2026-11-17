@@ -86,4 +86,18 @@ public interface ISiteLayer
     /// answer of the caller when the page did not get ready within the bound.</returns>
     [CLSCompliant(false)]
     Task<Answer?> ReadyAsync(IPage page, CancellationToken cancellationToken) => Task.FromResult<Answer?>(null);
+
+    /// <summary>
+    /// The elements of the page that hold the text of a find but are not shown: the core
+    /// asks when nothing the page shows matches. A layer that knows where its pages hide
+    /// content (closed tabs) names each element and the tab that holds it; it never opens
+    /// the tab. A layer that does not know keeps the default: none.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="text">The text of the find, as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The hidden elements, in the order of the page; empty when there are none.</returns>
+    [CLSCompliant(false)]
+    Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<HiddenMatch>>([]);
 }

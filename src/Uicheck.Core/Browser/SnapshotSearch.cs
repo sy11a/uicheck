@@ -118,6 +118,81 @@ public static class SnapshotSearch
         return session.Writer.List("find", noun, items, code);
     }
 
+    /// <summary>
+    /// The answer of a find that matched nothing the page shows: the layer of the site is
+    /// asked for the elements that hold the text but are hidden, with the tab that holds
+    /// each one (issue #125); without any, the answer is <c>0 matches</c>. Both are exit 1.
+    /// </summary>
+    /// <param name="session">The session the command runs in: its layer and its writer.</param>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="text">The text the agent looks for.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the caller.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> NoMatchAnswerAsync(
+        HostSession session,
+        IPage page,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(text);
+
+        IReadOnlyList<HiddenMatch> hidden = session.Context.Options.SiteLayer is { } layer
+            ? await layer.HiddenAsync(page, text, cancellationToken).ConfigureAwait(false)
+            : [];
+        if (hidden.Count is 0)
+        {
+            return new Answer("0 matches: \"" + text + "\"", ExitCode.CheckFalse);
+        }
+
+        List<string> items = [];
+        foreach (HiddenMatch match in hidden)
+        {
+            items.Add(HiddenItem(match));
+        }
+
+        string head = "0 visible; " + hidden.Count.ToString(CultureInfo.InvariantCulture) + " hidden";
+        return session.Writer.Items("find", head, items, ExitCode.CheckFalse);
+    }
+
+    // One hidden element as the answer shows it: its name and the tab that holds it are
+    // page text; the act address is a word of the layer, and anything else is dropped.
+    private static string HiddenItem(HiddenMatch match)
+    {
+        string item = PageText.Quote(match.Name);
+        if (match.Tab is not { } tab)
+        {
+            return item + " (not on a tab)";
+        }
+
+        item += " on tab " + PageText.Quote(tab);
+        return match.Act is { } act && IsActWord(act)
+            ? item + " (act " + act + ")"
+            : item + " (tab header not shown)";
+    }
+
+    // Tells whether an act address of the layer may reach the answer as it is: a letter,
+    // then letters, digits, _, -, . and @, at most 128 characters.
+    private static bool IsActWord(string act)
+    {
+        if (act.Length is 0 or > 128 || !char.IsAsciiLetter(act[0]))
+        {
+            return false;
+        }
+
+        foreach (char character in act)
+        {
+            if (!char.IsAsciiLetterOrDigit(character) && character is not ('_' or '-' or '.' or '@'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // The name of an element in a selector: the quote and the backslash are escaped.
     private static string Escape(string name)
     {

@@ -44,7 +44,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     // The time a screen may take to build itself after its page loaded, and the pause
     // before the page is asked again after a wait that failed.
     private static readonly TimeSpan _readyTimeout = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan _readyRetry = TimeSpan.FromMilliseconds(100);
+    internal static readonly TimeSpan ReadyRetry = TimeSpan.FromMilliseconds(100);
 
     // The poll of the wait for a screen: an interval, not the animation frames, which a
     // page in the background may not get.
@@ -142,15 +142,20 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         string build = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty;
         ScreenWrapper? wrapper = await WrapperAsync(page.Context, site, screen, build, cancellationToken)
             .ConfigureAwait(false);
-        if (wrapper is null)
+        if (wrapper is null && address.Field is not null)
         {
-            // A bare word may be page text: without a wrapper the core path answers it.
-            return address.Field is null ? null : Failure("no wrapper for " + screen, ExitCode.Unavailable);
+            return Failure("no wrapper for " + screen, ExitCode.Unavailable);
         }
 
         if (address.Field is null)
         {
-            return await BareAsync(page, command, text, address.View, wrapper).ConfigureAwait(false);
+            // A bare word may be page text: what the layer does not know, the core path answers.
+            return await ScreenTabs.BareAsync(page, command, text, address.View, wrapper, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (wrapper is null)
+        {
+            return null;
         }
 
         if (address.Row is { } row)
@@ -236,7 +241,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
                     return null;
                 }
 
-                await Task.Delay(_readyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
             }
         }
     }
@@ -625,54 +630,34 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         return Ok(locator, text, concrete, count);
     }
 
-    // A bare word: the rows of a grid for get, an action for act; else the core answers.
-    // Only an addressable action comes back from the wrapper: one candidate at least.
-    private static async Task<AddressResolution?> BareAsync(
-        IPage page,
-        string command,
-        string text,
-        string word,
-        ScreenWrapper wrapper)
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken)
     {
-        if (string.Equals(command, "get", StringComparison.Ordinal) && wrapper.Grid(word)?.Id is { } gridId)
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(text);
+
+        if (text.Length is 0 || SiteScreen(page) is not (Uri site, string screen, _))
         {
-            int rows = await page.Locator("#" + gridId + " tbody tr").CountAsync().ConfigureAwait(false);
-            return new()
-            {
-                Direct = new(rows.ToString(CultureInfo.InvariantCulture) + " rows", ExitCode.Ok),
-            };
+            return [];
         }
 
-        if (!string.Equals(command, "act", StringComparison.Ordinal) || wrapper.Action(word) is not { } action)
-        {
-            return null;
-        }
-
-        // The visible toolbar button of the action, else the element of its id; with
-        // neither on the page yet, the first of them stays, and the wait of the command answers.
-        List<string> candidates = [];
-        if (ScreenAddress.IsSafeActionName(action.ActionName))
-        {
-            candidates.Add(ScreenAddress.CommandSelector(action.ActionName!));
-        }
-
-        if (ScreenAddress.IsSafeId(action.Id))
-        {
-            candidates.Add("#" + action.Id);
-        }
-
-        foreach (string candidate in candidates)
-        {
-            ILocator found = page.Locator(candidate);
-            int count = await found.CountAsync().ConfigureAwait(false);
-            if (count > 0)
-            {
-                return Ok(found, text, candidate, count);
-            }
-        }
-
-        string concrete = candidates[0];
-        return Ok(page.Locator(concrete), text, concrete, 0);
+        // The wrapper tells whether the word of a tab is an action as well: act takes the
+        // action first, so such a tab is named by its id. It is fetched only when something
+        // hidden matches.
+        cancellationToken.ThrowIfCancellationRequested();
+        return await ScreenTabs
+            .HiddenAsync(
+                page,
+                text,
+                async () => await WrapperAsync(
+                        page.Context,
+                        site,
+                        screen,
+                        await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty,
+                        cancellationToken)
+                    .ConfigureAwait(false))
+            .ConfigureAwait(false);
     }
 
     // The wrapper of a screen through the context of the page: the login cookies apply.
@@ -695,7 +680,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     }
 
     // The address of the element: the first one when there are more (decision 0002 B5).
-    private static AddressResolution Ok(ILocator locator, string logical, string concrete, int count)
+    internal static AddressResolution Ok(ILocator locator, string logical, string concrete, int count)
     {
         return new()
         {
@@ -724,6 +709,6 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         Failure("unknown field: " + text, ExitCode.CheckFalse);
 
     // The answer of the caller: the address names no element.
-    private static AddressResolution Failure(string line, ExitCode code) =>
+    internal static AddressResolution Failure(string line, ExitCode code) =>
         new() { Failure = new(line, code) };
 }

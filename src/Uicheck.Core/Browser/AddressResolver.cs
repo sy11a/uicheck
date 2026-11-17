@@ -101,7 +101,7 @@ public static class AddressResolver
 
         try
         {
-            return await SelectorAsync(page, text, session).ConfigureAwait(false);
+            return await SelectorAsync(page, text, session, cancellationToken).ConfigureAwait(false);
         }
         catch (PlaywrightException exception) when (SelectorError.IsInvalidSelector(exception) && !page.IsClosed)
         {
@@ -112,7 +112,11 @@ public static class AddressResolver
     }
 
     // The address by its prefix, else the bare text.
-    private static async Task<AddressResolution> SelectorAsync(IPage page, string text, HostSession? session)
+    private static async Task<AddressResolution> SelectorAsync(
+        IPage page,
+        string text,
+        HostSession? session,
+        CancellationToken cancellationToken)
     {
         if (text.StartsWith(RolePrefix, StringComparison.Ordinal))
         {
@@ -136,7 +140,7 @@ public static class AddressResolver
 
         // The bare text means find: one match is the element, and more than one is a
         // question the agent has to narrow down.
-        return await BareAsync(page, text, session).ConfigureAwait(false);
+        return await BareAsync(page, text, session, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -243,12 +247,25 @@ public static class AddressResolver
     }
 
     // The bare text: it means find. Without a session the matches get no references.
-    private static async Task<AddressResolution> BareAsync(IPage page, string text, HostSession? session)
+    private static async Task<AddressResolution> BareAsync(
+        IPage page,
+        string text,
+        HostSession? session,
+        CancellationToken cancellationToken)
     {
         IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch.FindAsync(page, text).ConfigureAwait(false);
         if (session is not null)
         {
             SnapshotSearch.Publish(session, matches);
+        }
+
+        if (matches.Count is 0 && session is not null)
+        {
+            // Nothing the page shows: the layer may know where the text is hidden.
+            Answer none = await SnapshotSearch
+                .NoMatchAnswerAsync(session, page, text, cancellationToken)
+                .ConfigureAwait(false);
+            return Failure(none.Line, none.Code);
         }
 
         if (matches.Count is 0)

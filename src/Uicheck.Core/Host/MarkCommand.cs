@@ -5,7 +5,9 @@ namespace Uicheck.Core.Host;
 
 /// <summary>
 /// The mark command: it gives the next mark of the session and takes the tables of the
-/// session away (decision 0002 B6, B8).
+/// requests and the errors away (decision 0002 B6, B8). The references stay: they come from
+/// the last find or tree (decision 0002 B5), and a mark before an act must not lose the ref
+/// the act names (issue #141).
 /// </summary>
 internal sealed class MarkCommand : IHostCommand, IJournaledCommand
 {
@@ -20,7 +22,6 @@ internal sealed class MarkCommand : IHostCommand, IJournaledCommand
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        session.ResetRefs();
         session.Browser?.Reset();
         int mark = session.NextMark();
         string line = string.Create(CultureInfo.InvariantCulture, $"mark {mark}");

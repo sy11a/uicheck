@@ -17,7 +17,7 @@ public sealed class AcuuiSkillTests
     [Theory]
     [InlineData("`map SO301000`")]
     [InlineData("`View.Field`")]
-    [InlineData("`View[row].Field`")]
+    [InlineData("`'View[row].Field'`")]
     [InlineData("`act save`")]
     [InlineData("SM203510")]
     [InlineData("`unknown field: <addr>`")]
@@ -25,15 +25,41 @@ public sealed class AcuuiSkillTests
     public void SkillSection_Names(string text) =>
         Assert.Contains(text, new AcuuiLayer().SkillSection, StringComparison.Ordinal);
 
+    // The save check names its commands in order, with site-neutral addresses (View.Field from map) and the save
+    // request of the screen, not a fixture route (issue #141).
     [Fact]
     public void SkillSection_SevenStepExample_ListsTheSevenCommands()
     {
         string section = new AcuuiLayer().SkillSection;
+        int check = section.IndexOf("Check a save:", StringComparison.Ordinal);
+        Assert.True(check >= 0, "the section has the save check");
 
-        foreach (string step in new[] { "`open SO301000`", "`set Order.Description", "`act save`", "`net *save* status`", "`get Details`", "`cache`", "`shot Order.OrderNbr`" })
+        int at = check;
+        foreach (string step in new[] { "`open SO301000`", "`set View.Field 'lab check'`", "`mark`", "`act save`", "`net 'screen/SO301000'`", "`get Details`", "`cache`", "`shot View.Field`" })
         {
-            Assert.Contains(step, section, StringComparison.Ordinal);
+            int next = section.IndexOf(step, at, StringComparison.Ordinal);
+            Assert.True(next > at, step + " follows the step before it in the save check");
+            at = next;
         }
+    }
+
+    // The fixture's names and route do not hold on a real site (issue #141).
+    [Theory]
+    [InlineData("Order.Description")]
+    [InlineData("Order.OrderNbr")]
+    [InlineData("*save*")]
+    public void SkillSection_HoldsNoFixtureShapedExample(string text) =>
+        Assert.DoesNotContain(text, new AcuuiLayer().SkillSection, StringComparison.Ordinal);
+
+    // The skill the host installs for an acuui site: the core and the section of the layer, with a long version.
+    [Fact]
+    public void Compose_CoreAndLayerSection_StaysUnderTheSizeLimit()
+    {
+        const int limit = 5400;
+
+        string text = SkillFile.Compose("1.0.0+0123456789abcdef0123456789abcdef01234567", [new AcuuiLayer().SkillSection]);
+
+        Assert.True(text.Length <= limit, $"composed skill is {text.Length} chars (limit {limit})");
     }
 
     [Fact]
