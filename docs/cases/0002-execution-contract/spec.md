@@ -214,7 +214,9 @@ file itself until it does. Defaults taken by the session under the autonomous-ru
   holds `q<n>` in every case.
 - **Concurrency.** Every queue read-modify-write (file, answer, cancel) holds `<state>/<site>/asks/asks.lock`
   (open with no sharing, the `RunLock` pattern; wait up to 5 s, then the step records `; ask queue busy` and the
-  run goes on). Numbers are `max(n)+1` under the lock; files are created with create-new.
+  run goes on). Numbers are never reused: the next is `max(high-water mark + 1, max(n) + 1)` under the lock, the mark kept
+  in `asks/next` (0600) and raised before the ask file is created with create-new (a cancel deletes the file but
+  never frees its number; review of slice 3).
 - **Caps.** At most 100 open asks and 500 ask files per site; past a cap nothing is filed and the line ends `;
   ask queue full`. An ask file over 4 KB or not `uicheck-ask/1` is ignored by lookups and listed as `bad`.
 - **`uicheck asks --site X`**: one line per open ask, oldest first, at most 20, then `+N more`:
