@@ -81,6 +81,20 @@ internal sealed record ScreenDef(string Id, string View, string GridId, ScreenFi
 
     public string PageHtml(string build)
     {
+        return Resource("screen.html")
+            .Replace("<!--FIELDS-->", FieldsHtml(), StringComparison.Ordinal)
+            .Replace("<!--HEADERS-->", HeadersHtml(), StringComparison.Ordinal)
+            .Replace("<!--ROWS-->", RowsHtml(), StringComparison.Ordinal)
+            .Replace("__SCREEN_ID__", Id, StringComparison.Ordinal)
+            .Replace("__FORM_ID__", FormId, StringComparison.Ordinal)
+            .Replace("__GRID_ID__", GridContainerId, StringComparison.Ordinal)
+            .Replace("__ACTION_ID__", ActionId, StringComparison.Ordinal)
+            .Replace("__HASH__", LabData.ScreenHash(Id, build), StringComparison.Ordinal);
+    }
+
+    // The labelled inputs of the form, one div per field.
+    public string FieldsHtml()
+    {
         StringBuilder fields = new();
         foreach (ScreenField f in Fields)
         {
@@ -91,12 +105,24 @@ internal sealed record ScreenDef(string Id, string View, string GridId, ScreenFi
             fields.Append(input);
         }
 
+        return fields.ToString();
+    }
+
+    // The header cells of the grid.
+    public string HeadersHtml()
+    {
         StringBuilder headers = new();
         foreach (ScreenField c in Columns)
         {
             headers.Append("<th>").Append(Html(c.DisplayName)).Append("</th>");
         }
 
+        return headers.ToString();
+    }
+
+    // The 25 rows of the grid.
+    public string RowsHtml()
+    {
         StringBuilder rows = new();
         for (int r = 1; r <= 25; r++)
         {
@@ -110,15 +136,7 @@ internal sealed record ScreenDef(string Id, string View, string GridId, ScreenFi
             rows.Append("</tr>\n");
         }
 
-        return Resource("screen.html")
-            .Replace("<!--FIELDS-->", fields.ToString(), StringComparison.Ordinal)
-            .Replace("<!--HEADERS-->", headers.ToString(), StringComparison.Ordinal)
-            .Replace("<!--ROWS-->", rows.ToString(), StringComparison.Ordinal)
-            .Replace("__SCREEN_ID__", Id, StringComparison.Ordinal)
-            .Replace("__FORM_ID__", FormId, StringComparison.Ordinal)
-            .Replace("__GRID_ID__", GridContainerId, StringComparison.Ordinal)
-            .Replace("__ACTION_ID__", ActionId, StringComparison.Ordinal)
-            .Replace("__HASH__", LabData.ScreenHash(Id, build), StringComparison.Ordinal);
+        return rows.ToString();
     }
 
     public string SavePayload()

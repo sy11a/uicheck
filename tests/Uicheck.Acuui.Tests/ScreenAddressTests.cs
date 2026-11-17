@@ -77,6 +77,101 @@ public sealed class ScreenAddressTests
     public void ScreenFromUrl_Null_IsNull()
         => Assert.Null(ScreenAddress.ScreenFromUrl(url: null));
 
+    // The shapes a real site serves a screen in (#129): below a virtual directory, the screen
+    // file itself (with or without a (W(n)) segment), and the shell with a ScreenId query.
+    [Theory]
+    [InlineData("http://h:1/AcuDemo/screen/SO301000", "SO301000")]
+    [InlineData("http://h:1/Scripts/Screens/SO301000.html", "SO301000")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/SO301000.html", "SO301000")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/SO301000.html?x=1#y", "SO301000")]
+    [InlineData("http://h:1/AcuDemo/(W(1))/Scripts/Screens/SO301000.html", "SO301000")]
+    [InlineData("http://h:1/AcuDemo/(W(42))/Scripts/Screens/AR301000.html", "AR301000")]
+    [InlineData("http://h:1/AcuDemo/scripts/screens/SO301000.HTML", "SO301000")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=SO301000", "SO301000")]
+    [InlineData("http://h:1/Main?ScreenId=SO301000", "SO301000")]
+    [InlineData("http://h:1/AcuDemo/Main?a=1&screenid=SO301000&b=2", "SO301000")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=SO301000&ScreenId=SO301000", "SO301000")]
+    public void ScreenFromUrl_TheShapesOfASite_TakeTheId(string page, string expected)
+        => Assert.Equal(expected, ScreenAddress.ScreenFromUrl(new Uri(page)));
+
+    // An id that is not a screen id is refused in every shape: the URL comes from the page.
+    [Theory]
+    [InlineData("http://h:1/AcuDemo/screen/so301000")]
+    [InlineData("http://h:1/AcuDemo/screen/SO301000%22")]
+    [InlineData("http://h:1/AcuDemo/screen/SO301000%0A")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/so301000.html")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/SO301000%22%3E.html")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/SO3010000AB.html")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/.html")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=so301000")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=SO301000%22")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=SO301000%0A")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=SO301000\"")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=SO301000&ScreenId=AR301000")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=SO301000&screenid=bad")]
+    public void ScreenFromUrl_AnUnsafeId_IsNull(string page)
+        => Assert.Null(ScreenAddress.ScreenFromUrl(new Uri(page)));
+
+    // Other paths of a site name no screen.
+    [Theory]
+    [InlineData("http://h:1/AcuDemo/")]
+    [InlineData("http://h:1/AcuDemo/Main")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId")]
+    [InlineData("http://h:1/AcuDemo/Main?Screen=SO301000")]
+    [InlineData("http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/SO301000.js")]
+    [InlineData("http://h:1/Scripts/Screens/SO301000.1a2b3c4d.bundle.js")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/SO301000.html/extra")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Other/SO301000.html")]
+    [InlineData("http://h:1/AcuDemo/Screens/SO301000.html")]
+    [InlineData("http://h:1/SO301000.html")]
+    [InlineData("http://h:1/AcuDemo/screens/SO301000")]
+    public void ScreenFromUrl_OtherPaths_AreNull(string page)
+        => Assert.Null(ScreenAddress.ScreenFromUrl(new Uri(page)));
+
+    // The wrappers of a screen live below the root of the application of the site (#129).
+    [Theory]
+    [InlineData("http://h:1/", "http://h:1/ui/wrappers/SO301000")]
+    [InlineData("http://h:1", "http://h:1/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/", "http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo", "http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/?x=1#y", "http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/a/b/", "http://h:1/a/b/ui/wrappers/SO301000")]
+    [InlineData("https://h:8443/AcuDemo/", "https://h:8443/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/Main", "http://h:1/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/Main", "http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/main", "http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=AR301000", "http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/screen/SO301000", "http://h:1/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/screen/AR301000", "http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/Scripts/Screens/AR301000.html", "http://h:1/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/AR301000.html", "http://h:1/AcuDemo/ui/wrappers/SO301000")]
+    public void WrapperUrl_KeepsTheRootOfTheSite(string site, string expected)
+        => Assert.Equal(new Uri(expected), ScreenAddress.WrapperUrl(new Uri(site), "SO301000"));
+
+    // A tail that only looks like a screen is a directory of the site: it stays.
+    [Theory]
+    [InlineData("http://h:1/AcuDemo/screen/bad", "http://h:1/AcuDemo/screen/bad/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/", "http://h:1/AcuDemo/Scripts/Screens/ui/wrappers/SO301000")]
+    [InlineData("http://h:1/AcuDemo/Mainly", "http://h:1/AcuDemo/Mainly/ui/wrappers/SO301000")]
+    public void WrapperUrl_ANonScreenTail_StaysInTheRoot(string site, string expected)
+        => Assert.Equal(new Uri(expected), ScreenAddress.WrapperUrl(new Uri(site), "SO301000"));
+
+    [Theory]
+    [InlineData("so301000")]
+    [InlineData("SO301000/../x")]
+    [InlineData("")]
+    public void WrapperUrl_NotAScreenId_Throws(string screen)
+        => Assert.Throws<ArgumentException>(() => ScreenAddress.WrapperUrl(new Uri("http://h:1/AcuDemo/"), screen));
+
+    [Fact]
+    public void WrapperUrl_Null_Throws()
+    {
+        _ = Assert.Throws<ArgumentNullException>(() => ScreenAddress.WrapperUrl(site: null!, "SO301000"));
+        _ = Assert.Throws<ArgumentNullException>(() => ScreenAddress.WrapperUrl(new Uri("http://h:1/"), screen: null!));
+    }
+
     [Theory]
     [InlineData("save", true)]
     [InlineData("ed-Order_1", true)]

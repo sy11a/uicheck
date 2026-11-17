@@ -83,6 +83,13 @@ public static class AddressResolver
         // a null answer means that the text is not one of them.
         if (siteLayer is { } layer)
         {
+            // A page of the layer that is still building itself is waited for: an address
+            // read before it is built names nothing yet.
+            if (await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false) is { } notReady)
+            {
+                return Failure(notReady.Line, notReady.Code);
+            }
+
             AddressResolution? resolved = await layer
                 .ResolveAsync(page, command, text, cancellationToken)
                 .ConfigureAwait(false);

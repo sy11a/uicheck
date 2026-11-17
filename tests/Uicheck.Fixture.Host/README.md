@@ -69,6 +69,15 @@ opened; the Details grid has 98 columns (15 shown) and 20 rows. `/truth` gives:
 
 `SO301000` and the other routes are unchanged by it (a test pins the SO301000 page and wrapper).
 
+Loading screens (issues #134, #129; not in `/truth`): `LD301000` is a script application (`<body aurelia-app>`) that
+shows a splash "Screen is loading..." and builds the content of `SO301000` after 1.5 s (empty `wg-container`s at half
+of it); `LD302000` never ends its build (the splash stays); `LD303000` is no script application (a splash that never
+goes, the content there at once). Each has `/screen/<id>` and `/ui/wrappers/<id>` (the wrapper of `SO301000`), and the
+shapes of a site in the virtual directory `/AcuDemo`: `/AcuDemo/Scripts/Screens/<id>.html`,
+`/AcuDemo/(W(<n>))/Scripts/Screens/<id>.html` and `/AcuDemo/ui/wrappers/<id>`. `VD301000` builds like `LD301000` and is
+served under `/AcuDemo` only. A site profile with `"baseUrl": "http://127.0.0.1:8765/AcuDemo/"` and the acuui layer
+reads them there.
+
 ## sites.json
 
 `lab` is the core site on the lab page; `labacu` adds the acuui layer for the fake screens (open

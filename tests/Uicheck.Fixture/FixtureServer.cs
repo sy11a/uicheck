@@ -100,6 +100,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private int _counter = 1;
     private string? _pinnedBuild;
     private bool _saveBroken;
+    private long _screenBuildDelayTicks = TimeSpan.FromMilliseconds(1500).Ticks;
 
     private FixtureServer(WebApplication app)
     {
@@ -141,6 +142,17 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 return [.. _requested];
             }
         }
+    }
+
+    /// <summary>
+    /// The time a loading screen (LD301000, VD301000) takes to build itself after its page loaded: the splash shows
+    /// until then, the empty containers come at half of it. 1.5 s unless a test sets it; a page holds the delay it was
+    /// served with.
+    /// </summary>
+    public TimeSpan ScreenBuildDelay
+    {
+        get => TimeSpan.FromTicks(Interlocked.Read(ref _screenBuildDelayTicks));
+        set => Interlocked.Exchange(ref _screenBuildDelayTicks, value.Ticks);
     }
 
     public string Build
@@ -207,7 +219,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 return;
             }
 
-            if (await server.HandleNetLabAsync(context).ConfigureAwait(false))
+            if (await server.HandleLoadingScreenAsync(context).ConfigureAwait(false)
+                || await server.HandleNetLabAsync(context).ConfigureAwait(false))
             {
                 return;
             }
@@ -543,6 +556,19 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
 
         await NotFoundAsync(context).ConfigureAwait(false);
+    }
+
+    // The loading screens (LoadingScreen): a GET of their pages and wrappers, at the root and in the virtual directory.
+    private async Task<bool> HandleLoadingScreenAsync(HttpContext context)
+    {
+        if (!HttpMethods.IsGet(context.Request.Method)
+            || LoadingScreen.Serve(context.Request.Path.Value ?? "/", ScreenBuildDelay) is not (string body, string contentType))
+        {
+            return false;
+        }
+
+        await WriteTextAsync(context, 200, body, contentType, "no-store").ConfigureAwait(false);
+        return true;
     }
 
     // The net lab: its page, /__slow that answers {"n":<number of the /__slow requests so far>} after SlowDelay,

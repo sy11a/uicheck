@@ -72,4 +72,18 @@ public interface ISiteLayer
     /// <returns>The answer of the command, or null when the core answers it.</returns>
     [CLSCompliant(false)]
     Task<Answer?> CacheAsync(IPage page, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Waits until the open page is ready for a command: a page of the layer that builds
+    /// itself after its load (a script application) holds the command until it is built,
+    /// within a bound of the layer. The core asks after an open and before a command reads
+    /// or acts on the page. A layer whose pages are ready at their load keeps the default:
+    /// ready at once.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>Null when the page is ready, or is not one the layer waits for; the one-line
+    /// answer of the caller when the page did not get ready within the bound.</returns>
+    [CLSCompliant(false)]
+    Task<Answer?> ReadyAsync(IPage page, CancellationToken cancellationToken) => Task.FromResult<Answer?>(null);
 }

@@ -46,6 +46,14 @@ public sealed class FindCommand : BrowserCommand
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
+        // A page of the layer of the site that is still building itself is waited for: a
+        // find before it is built finds nothing yet.
+        if (session.Context.Options.SiteLayer is { } layer
+            && await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false) is { } notReady)
+        {
+            return notReady;
+        }
+
         string text = args[0];
         IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch
             .FindAsync(page, text)

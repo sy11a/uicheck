@@ -12,6 +12,12 @@ internal static partial class ScreenAddress
     // The time a pattern may take: the text comes from the agent and the page.
     private const int TimeoutMilliseconds = 1000;
 
+    // The file of a screen of the site: <id>.html.
+    private const string HtmlSuffix = ".html";
+
+    // The name of the query value that names the screen of the shell.
+    private const string ScreenIdKey = "ScreenId";
+
     /// <summary>
     /// Tells whether the text is a screen id, for example <c>SO301000</c>.
     /// </summary>
@@ -27,7 +33,11 @@ internal static partial class ScreenAddress
     public static bool IsSafeId(string? text) => text is not null && SafeIdPattern.IsMatch(text);
 
     /// <summary>
-    /// The screen of a URL: the id of a path <c>/screen/&lt;id&gt;</c>.
+    /// The screen of a URL, in the shapes a site serves a screen: a path that ends with
+    /// <c>screen/&lt;id&gt;</c> (the stand of the tests), a path that ends with
+    /// <c>Scripts/Screens/&lt;id&gt;.html</c> (the screen itself; a <c>(W(n))</c> segment in
+    /// front of it changes nothing), and a query <c>ScreenId=&lt;id&gt;</c> (the shell of the
+    /// site, <c>Main?ScreenId=&lt;id&gt;</c>). The id must be a screen id.
     /// </summary>
     /// <param name="url">The URL of the page.</param>
     /// <returns>The screen id, or null when the URL names no screen.</returns>
@@ -39,12 +49,85 @@ internal static partial class ScreenAddress
         }
 
         string[] parts = url.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length is not 2 || !string.Equals(parts[0], "screen", StringComparison.Ordinal))
+        if (parts.Length >= 2 && string.Equals(parts[^2], "screen", StringComparison.Ordinal))
         {
-            return null;
+            return IsScreenId(parts[^1]) ? parts[^1] : null;
         }
 
-        return IsScreenId(parts[1]) ? parts[1] : null;
+        if (parts.Length >= 3
+            && string.Equals(parts[^3], "Scripts", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(parts[^2], "Screens", StringComparison.OrdinalIgnoreCase))
+        {
+            string file = parts[^1];
+            if (!file.EndsWith(HtmlSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            string id = file[..^HtmlSuffix.Length];
+            return IsScreenId(id) ? id : null;
+        }
+
+        return ScreenFromQuery(url.Query);
+    }
+
+    /// <summary>
+    /// The URL of the wrappers of a screen: <c>ui/wrappers/&lt;id&gt;</c> under the root of the
+    /// application of the site. The root is the path of the base URL, a directory whether it
+    /// ends with a slash or not (a site in a virtual directory keeps it), without the tail
+    /// of a screen when the base is one (<c>screen/&lt;id&gt;</c>, <c>Scripts/Screens/&lt;id&gt;.html</c>)
+    /// or the shell (<c>Main</c>).
+    /// </summary>
+    /// <param name="site">The base URL of the site.</param>
+    /// <param name="screen">The screen id.</param>
+    /// <returns>The URL of the wrappers.</returns>
+    public static Uri WrapperUrl(Uri site, string screen)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(screen);
+
+        if (!IsScreenId(screen))
+        {
+            throw new ArgumentException("not a screen id", nameof(screen));
+        }
+
+        List<string> parts = [.. site.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)];
+        int tail = parts.Count switch
+        {
+            >= 2 when string.Equals(parts[^2], "screen", StringComparison.Ordinal) && IsScreenId(parts[^1]) => 2,
+            >= 3 when ScreenFromUrl(site) is not null
+                && string.Equals(parts[^3], "Scripts", StringComparison.OrdinalIgnoreCase) => 3,
+            >= 1 when string.Equals(parts[^1], "Main", StringComparison.OrdinalIgnoreCase) => 1,
+            _ => 0,
+        };
+        parts.RemoveRange(parts.Count - tail, tail);
+        string root = parts.Count is 0 ? "/" : "/" + string.Join('/', parts) + "/";
+        return new Uri(site.GetLeftPart(UriPartial.Authority) + root + "ui/wrappers/" + screen);
+    }
+
+    // The screen of a query: the value of ScreenId, the name in any case. A query that
+    // names two different screens names none.
+    private static string? ScreenFromQuery(string query)
+    {
+        string? screen = null;
+        foreach (string pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int split = pair.IndexOf('=', StringComparison.Ordinal);
+            if (split < 0 || !string.Equals(pair[..split], ScreenIdKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string value = pair[(split + 1)..];
+            if (!IsScreenId(value) || (screen is not null && !string.Equals(screen, value, StringComparison.Ordinal)))
+            {
+                return null;
+            }
+
+            screen = value;
+        }
+
+        return screen;
     }
 
     /// <summary>

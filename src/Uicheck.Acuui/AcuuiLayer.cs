@@ -41,6 +41,42 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     // The wait of a GET of the layer.
     private const float FetchTimeoutMilliseconds = 10_000;
 
+    // The time a screen may take to build itself after its page loaded, and the pause
+    // before the page is asked again after a wait that failed.
+    private static readonly TimeSpan _readyTimeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan _readyRetry = TimeSpan.FromMilliseconds(100);
+
+    // The poll of the wait for a screen: an interval, not the animation frames, which a
+    // page in the background may not get.
+    private const float ReadyPollMilliseconds = 100;
+
+    // Tells whether the screen of the page is built. A Modern UI screen is a script
+    // application on the body (aurelia-app): at its load the body is empty, then a splash
+    // ("Screen is loading...") covers the containers of the screen (wg-container) while
+    // they fill, and the splash goes when the screen is built. A page that is not such an
+    // application is ready as it is. The page may change what the script sees: that moves
+    // the end of the wait only, within its bound.
+    private const string ReadyScript = """
+        () => {
+          const body = document.body;
+          if (!body || !body.hasAttribute('aurelia-app')) {
+            return true;
+          }
+          if (!document.querySelector('[wg-container]')) {
+            return false;
+          }
+          for (const splash of document.querySelectorAll('.splash')) {
+            const shown = typeof splash.checkVisibility === 'function'
+              ? splash.checkVisibility()
+              : splash.getClientRects().length > 0;
+            if (shown) {
+              return false;
+            }
+          }
+          return true;
+        }
+        """;
+
     // The wrappers of the screens, for the life of the host.
     private readonly WrapperCache _wrappers = new();
 
@@ -147,6 +183,58 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
             && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
             ? ScreenAddress.ScreenFromUrl(uri)
             : null;
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<Answer?> ReadyAsync(IPage page, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        // A layer without a site has no screen to wait for.
+        if (Volatile.Read(ref _site) is null || SiteScreen(page) is not (_, string screen, _))
+        {
+            return null;
+        }
+
+        long start = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            double left = (_readyTimeout - TimeProvider.System.GetElapsedTime(start)).TotalMilliseconds;
+            if (left < 1)
+            {
+                return NotReady(screen);
+            }
+
+            try
+            {
+                IJSHandle handle = await page
+                    .WaitForFunctionAsync(
+                        ReadyScript,
+                        arg: null,
+                        new PageWaitForFunctionOptions { Timeout = (float)left, PollingInterval = ReadyPollMilliseconds })
+                    .ConfigureAwait(false);
+                await handle.DisposeAsync().ConfigureAwait(false);
+                return null;
+            }
+            catch (TimeoutException)
+            {
+                return NotReady(screen);
+            }
+            catch (PlaywrightException) when (!page.IsClosed)
+            {
+                // The page went to another document in the wait, or its script failed: a page
+                // that left the screens has nothing to wait for, and a screen is asked again
+                // while the bound lasts. A closed page fails the command as it is.
+                if (SiteScreen(page) is null)
+                {
+                    return null;
+                }
+
+                await Task.Delay(_readyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <inheritdoc/>
@@ -286,7 +374,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
             .GetAsync(
                 SiteOrigin.Of(site),
                 screen,
-                async () => await FetchAsync(context, new Uri(site, "/ui/wrappers/" + screen)).ConfigureAwait(false),
+                async () => await FetchAsync(context, ScreenAddress.WrapperUrl(site, screen)).ConfigureAwait(false),
                 build,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -593,6 +681,16 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
                 Count = count,
             },
         };
+    }
+
+    // The answer of the caller: the screen did not build itself within the bound. The
+    // screen id passed the rule of the ids.
+    private static Answer NotReady(string screen)
+    {
+        return new(
+            "screen not ready: " + screen + " after "
+            + _readyTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + "s",
+            ExitCode.Timeout);
     }
 
     // The answer of the caller: the screen has no such field.

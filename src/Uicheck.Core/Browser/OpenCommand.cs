@@ -150,14 +150,35 @@ public sealed class OpenCommand : BrowserCommand
             line += " status=" + status.ToString(CultureInfo.InvariantCulture);
         }
 
+        // The layer of the site holds the answer until its page has built itself: the next
+        // command finds what the page shows once it is ready.
+        Answer? notReady = layer is null
+            ? null
+            : await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false);
+
+        line += await BuildAsync(page, profile, layer, cancellationToken).ConfigureAwait(false);
+        return notReady is null
+            ? new Answer(line, ExitCode.Ok)
+            : new Answer(line + "; " + notReady.Line, notReady.Code);
+    }
+
+    // The build of the opened page as the answer shows it: the marker of the profile, else
+    // the build the layer of the site knows; empty when there is none.
+    private static async Task<string> BuildAsync(
+        IPage page,
+        SiteProfile profile,
+        ISiteLayer? layer,
+        CancellationToken cancellationToken)
+    {
         if (profile.Build?.Page is not null)
         {
             string? build = await BuildMarker
                 .ReadAsync(page, profile.Build.Page)
                 .ConfigureAwait(false);
-            line += " build=" + PageText.Quote(build);
+            return " build=" + PageText.Quote(build);
         }
-        else if (layer is not null)
+
+        if (layer is not null)
         {
             // The site does not say where its build is: the layer of the site knows the
             // build of the page it opened.
@@ -166,11 +187,11 @@ public sealed class OpenCommand : BrowserCommand
                 .ConfigureAwait(false);
             if (build is not null)
             {
-                line += " build=" + PageText.Quote(build);
+                return " build=" + PageText.Quote(build);
             }
         }
 
-        return new Answer(line, ExitCode.Ok);
+        return string.Empty;
     }
 
     // The answer of an open whose navigation failed: the site is not there, so the origin of
