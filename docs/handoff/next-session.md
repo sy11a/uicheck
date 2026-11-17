@@ -1,7 +1,13 @@
-# Handoff: sy11a_uicheck (2026-11-17 late; contract v1 `plan run` merged and proven on the real site)
+# Handoff: sy11a_uicheck (2026-11-18 night; contract v1 slice 3, the ask queue, merged)
 
 ## Position
-- master `d7389fd`, clean. Merged today, after the previous handoff:
+- master `d9eb232`, clean. Merged 2026-11-17/18 night:
+  - #153, #154: spec 5.1, the ask queue as built (no brief yet: the ask file is the cache; numbers never reused).
+  - #155: the ask queue (profile `"ask": true`; `asks/q-<n>.json`; hidden `uicheck asks`, `uicheck answer`).
+    Opus review: 1 MAJOR (numbers reused after a cancel) fixed, follow-up clean. Gate at 3f47b13: build 0,
+    Core 3257/0 fail, Cli 313, Acuui 396, sy11a-test affected small+medium exit 0 (evidence on #155).
+  - Not yet run on the real site; agents' uicheck (`~/.cache/aut-agent-runs/tools/uicheck`) is still d7389fd.
+- Earlier on 2026-11-17:
   - #142: spec `docs/cases/0002-execution-contract/spec.md` (contract v1; operator approved with the proposed
     defaults, decisions Q-A..Q-G in its section 10).
   - #150: acuui View.Field reads the value element; find matches a field by its label (closes #143).
@@ -20,11 +26,9 @@
   `acu-tunnel`. See memory `vm-not-needed.md`.
 
 ## Next step
-1. Contract v1 slice 3 (spec 9.3): the ask queue. Security and concurrency: Opus writer, separate Claude test
-   worker, Opus review.
-2. Slice 4 (spec 9.4): the skill line; unhide `plan` from `--help`.
-3. #147 (needed for R3): it is `needs-decision`; confirm with the operator before working it.
-4. Measurement: post-fix agent baseline R1-R4, a `plan-run` arm in the harness (thresholds fixed before the runs),
+1. Slice 4 (spec 9.4): the skill line; unhide `plan` from `--help`.
+2. #147 (needed for R3): it is `needs-decision`; confirm with the operator before working it.
+3. Measurement: post-fix agent baseline R1-R4, a `plan-run` arm in the harness (thresholds fixed before the runs),
    #149 row count.
 
 ## Open questions
