@@ -160,10 +160,14 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 
         if (address.Row is { } row)
         {
-            return await CellAsync(page, text, address.View, row, address.Field, wrapper).ConfigureAwait(false);
+            return await ScreenField
+                .CellAsync(page, command, text, address.View, row, address.Field, wrapper, cancellationToken)
+                .ConfigureAwait(false);
         }
 
-        return await FieldAsync(page, text, address.View, address.Field, wrapper).ConfigureAwait(false);
+        return await ScreenField
+            .FieldAsync(page, command, text, address.View, address.Field, wrapper, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -575,61 +579,6 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     // The build as the answer shows it: page text is quoted, a missing build is unknown.
     private static string QuoteBuild(string? value) => value is null ? "unknown" : PageText.Quote(value);
 
-    // The field of a view: View.Field, by its id, else by its label.
-    private static async Task<AddressResolution> FieldAsync(
-        IPage page,
-        string text,
-        string view,
-        string name,
-        ScreenWrapper wrapper)
-    {
-        WrapperField? field = wrapper.Field(view, name);
-        if (field?.Id is not { } id)
-        {
-            return UnknownField(text);
-        }
-
-        string concrete = "#" + id;
-        ILocator locator = page.Locator(concrete);
-        int count = await locator.CountAsync().ConfigureAwait(false);
-        if (count is 0 && !string.IsNullOrEmpty(field.DisplayName))
-        {
-            ILocator label = page.GetByLabel(field.DisplayName, new() { Exact = true });
-            int labelCount = await label.CountAsync().ConfigureAwait(false);
-            if (labelCount > 0)
-            {
-                // The name is page text: the answer shows it quoted; the locator keeps the raw name.
-                return Ok(label, text, "internal:label=" + PageText.Quote(field.DisplayName), labelCount);
-            }
-        }
-
-        // No element yet: the id address stays, and the wait of the command answers.
-        return Ok(locator, text, concrete, count);
-    }
-
-    // The cell of a row of a grid: View[row].Field.
-    private static async Task<AddressResolution> CellAsync(
-        IPage page,
-        string text,
-        string view,
-        int row,
-        string name,
-        ScreenWrapper wrapper)
-    {
-        WrapperContainer? grid = wrapper.Grid(view);
-        WrapperField? column = grid is null ? null : ScreenWrapper.Column(grid, name);
-        if (grid?.Id is not { } gridId || column?.Id is not { } columnId)
-        {
-            return UnknownField(text);
-        }
-
-        string concrete = "#" + gridId + " tbody tr:nth-child("
-            + row.ToString(CultureInfo.InvariantCulture) + ") td[data-field=\"" + columnId + "\"]";
-        ILocator locator = page.Locator(concrete);
-        int count = await locator.CountAsync().ConfigureAwait(false);
-        return Ok(locator, text, concrete, count);
-    }
-
     /// <inheritdoc/>
     [CLSCompliant(false)]
     public async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken)
@@ -658,6 +607,27 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
                         cancellationToken)
                     .ConfigureAwait(false))
             .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IPage page, string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(text);
+
+        if (text.Length is 0 || SiteScreen(page) is not (Uri site, string screen, _))
+        {
+            return [];
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        string build = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty;
+        ScreenWrapper? wrapper = await WrapperAsync(page.Context, site, screen, build, cancellationToken)
+            .ConfigureAwait(false);
+        return wrapper is null
+            ? []
+            : await ScreenField.LabeledAsync(page, text, wrapper, cancellationToken).ConfigureAwait(false);
     }
 
     // The wrapper of a screen through the context of the page: the login cookies apply.
@@ -703,10 +673,6 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
             + _readyTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + "s",
             ExitCode.Timeout);
     }
-
-    // The answer of the caller: the screen has no such field.
-    private static AddressResolution UnknownField(string text) =>
-        Failure("unknown field: " + text, ExitCode.CheckFalse);
 
     // The answer of the caller: the address names no element.
     internal static AddressResolution Failure(string line, ExitCode code) =>

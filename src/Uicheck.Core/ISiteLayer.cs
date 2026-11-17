@@ -100,4 +100,19 @@ public interface ISiteLayer
     [CLSCompliant(false)]
     Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<HiddenMatch>>([]);
+
+    /// <summary>
+    /// The elements the page shows whose label holds the text of a find, but whose
+    /// accessible name does not: the page does not tie the label to them, so the snapshot of
+    /// the page does not find them (issue #143). A find and a bare-text address count them
+    /// with the matches of the snapshot, each one by the address of the layer that names it.
+    /// A layer that does not know labels of its own keeps the default: none.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="text">The text of the find, as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The labeled elements, in the order the layer knows them; empty when there are none.</returns>
+    [CLSCompliant(false)]
+    Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IPage page, string text, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<LabeledMatch>>([]);
 }

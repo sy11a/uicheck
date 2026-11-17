@@ -2,7 +2,8 @@ namespace Uicheck.Fixture;
 
 // The screens served by classes of their own, in front of the server: the loading screens (LoadingScreen, GET only),
 // the screen with real-shaped actions (ToolbarScreen, its page, its wrapper and the POSTs of its toolbar) and the screen
-// with real-shaped tabs and grids (TabScreen, GET only).
+// with real-shaped tabs and grids (TabScreen, GET only) and the screen with real-shaped field controls (FieldValueScreen,
+// GET only).
 internal static class SideScreens
 {
     // The status, the body and the content type of a request, or null when no such screen has the path.
@@ -16,6 +17,12 @@ internal static class SideScreens
         if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && TabScreen.Serve(path) is (string page, string type))
         {
             return (200, page, type);
+        }
+
+        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
+            && FieldValueScreen.Serve(path) is (string fieldPage, string fieldType))
+        {
+            return (200, fieldPage, fieldType);
         }
 
         return string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)

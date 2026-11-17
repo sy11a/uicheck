@@ -97,13 +97,34 @@ public static class SnapshotSearch
         HostSession session,
         string text,
         IReadOnlyList<SnapshotMatch> matches,
+        ExitCode code) =>
+        FindAnswer(session, text, matches, [], code);
+
+    /// <summary>
+    /// The answer of a find with the labeled elements of the layer: the matches of the
+    /// snapshot first, with their references, then the labeled elements, each one by the
+    /// address of the layer that names it (issue #143).
+    /// </summary>
+    /// <param name="session">The session the command runs in: its writer holds the spill.</param>
+    /// <param name="text">The text the agent looks for.</param>
+    /// <param name="matches">The matches of the page.</param>
+    /// <param name="labeled">The labeled elements of the layer; their addresses passed <see cref="LabeledAsync"/>.</param>
+    /// <param name="code">The exit code of the answer.</param>
+    /// <returns>The answer of the caller.</returns>
+    public static Answer FindAnswer(
+        HostSession session,
+        string text,
+        IReadOnlyList<SnapshotMatch> matches,
+        IReadOnlyList<LabeledMatch> labeled,
         ExitCode code)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(matches);
+        ArgumentNullException.ThrowIfNull(labeled);
 
-        if (matches.Count is 0)
+        int count = matches.Count + labeled.Count;
+        if (count is 0)
         {
             return new Answer("0 matches: \"" + text + "\"", ExitCode.CheckFalse);
         }
@@ -114,9 +135,55 @@ public static class SnapshotSearch
             items.Add(match.Role + " " + PageText.Quote(match.Name) + " " + match.Reference);
         }
 
-        string noun = matches.Count is 1 ? "match" : "matches";
+        foreach (LabeledMatch match in labeled)
+        {
+            items.Add(LabeledItem(match));
+        }
+
+        string noun = count is 1 ? "match" : "matches";
         return session.Writer.List("find", noun, items, code);
     }
+
+    /// <summary>
+    /// The labeled elements of the layer for the text of a find: only the ones whose
+    /// address is a word of the layer and whose label is not empty; none without a layer.
+    /// </summary>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="text">The text of the find.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The labeled elements; empty when there are none.</returns>
+    [CLSCompliant(false)]
+    public static async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(
+        ISiteLayer? layer,
+        IPage page,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(text);
+
+        if (layer is null || text.Length is 0)
+        {
+            return [];
+        }
+
+        IReadOnlyList<LabeledMatch> found = await layer.LabeledAsync(page, text, cancellationToken).ConfigureAwait(false);
+        List<LabeledMatch> kept = [];
+        foreach (LabeledMatch match in found ?? [])
+        {
+            if (match is { Label.Length: > 0 } && IsActWord(match.Address))
+            {
+                kept.Add(match);
+            }
+        }
+
+        return kept;
+    }
+
+    // One labeled element as the answer shows it: its label is page text, its address is a
+    // word of the layer.
+    private static string LabeledItem(LabeledMatch match) => "field " + PageText.Quote(match.Label) + " " + match.Address;
 
     /// <summary>
     /// The answer of a find that matched nothing the page shows: the layer of the site is
@@ -175,9 +242,9 @@ public static class SnapshotSearch
 
     // Tells whether an act address of the layer may reach the answer as it is: a letter,
     // then letters, digits, _, -, . and @, at most 128 characters.
-    private static bool IsActWord(string act)
+    private static bool IsActWord(string? act)
     {
-        if (act.Length is 0 or > 128 || !char.IsAsciiLetter(act[0]))
+        if (act is null || act.Length is 0 or > 128 || !char.IsAsciiLetter(act[0]))
         {
             return false;
         }

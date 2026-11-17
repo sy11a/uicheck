@@ -101,7 +101,7 @@ public static class AddressResolver
 
         try
         {
-            return await SelectorAsync(page, text, session, cancellationToken).ConfigureAwait(false);
+            return await SelectorAsync(page, text, session, siteLayer, command, cancellationToken).ConfigureAwait(false);
         }
         catch (PlaywrightException exception) when (SelectorError.IsInvalidSelector(exception) && !page.IsClosed)
         {
@@ -116,6 +116,8 @@ public static class AddressResolver
         IPage page,
         string text,
         HostSession? session,
+        ISiteLayer? siteLayer,
+        string command,
         CancellationToken cancellationToken)
     {
         if (text.StartsWith(RolePrefix, StringComparison.Ordinal))
@@ -140,7 +142,7 @@ public static class AddressResolver
 
         // The bare text means find: one match is the element, and more than one is a
         // question the agent has to narrow down.
-        return await BareAsync(page, text, session, cancellationToken).ConfigureAwait(false);
+        return await BareAsync(page, text, session, siteLayer, command, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -246,17 +248,30 @@ public static class AddressResolver
         return Ok(locator, text, selector, count);
     }
 
-    // The bare text: it means find. Without a session the matches get no references.
+    // The bare text: it means find. Without a session the matches get no references. The
+    // fields the layer knows by a label the page does not tie to them count as matches too:
+    // one of them alone is the element of its address in the layer (issue #143).
     private static async Task<AddressResolution> BareAsync(
         IPage page,
         string text,
         HostSession? session,
+        ISiteLayer? siteLayer,
+        string command,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch.FindAsync(page, text).ConfigureAwait(false);
         if (session is not null)
         {
             SnapshotSearch.Publish(session, matches);
+        }
+
+        IReadOnlyList<LabeledMatch> labeled = await SnapshotSearch
+            .LabeledAsync(siteLayer, page, text, cancellationToken)
+            .ConfigureAwait(false);
+        if (labeled.Count > 0)
+        {
+            return await LabeledBareAsync(page, text, session, siteLayer!, command, matches, labeled, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         if (matches.Count is 0 && session is not null)
@@ -291,6 +306,46 @@ public static class AddressResolver
         SnapshotMatch match = matches[0];
         ILocator locator = page.Locator(SnapshotSearch.Selector(match));
         return Ok(locator, text, SnapshotSearch.Selector(match), 1);
+    }
+
+    // The bare text when the layer knows labeled fields for it: one match in all is the
+    // element of the address of the layer, the answer keeps the text of the agent; more
+    // are a question the agent has to narrow down.
+    private static async Task<AddressResolution> LabeledBareAsync(
+        IPage page,
+        string text,
+        HostSession? session,
+        ISiteLayer siteLayer,
+        string command,
+        IReadOnlyList<SnapshotMatch> matches,
+        IReadOnlyList<LabeledMatch> labeled,
+        CancellationToken cancellationToken)
+    {
+        int count = matches.Count + labeled.Count;
+        if (count > 1 && session is null)
+        {
+            return Failure(
+                count.ToString(CultureInfo.InvariantCulture) + " matches: \"" + text + "\" (ambiguous)",
+                ExitCode.Usage);
+        }
+
+        if (count > 1 && session is not null)
+        {
+            Answer answer = SnapshotSearch.FindAnswer(session, text, matches, labeled, ExitCode.Usage);
+            return Failure(answer.Line + " (ambiguous: use a ref or a field address)", answer.Code);
+        }
+
+        AddressResolution? resolved = await siteLayer
+            .ResolveAsync(page, command, labeled[0].Address, cancellationToken)
+            .ConfigureAwait(false);
+        if (resolved is null)
+        {
+            return Failure("not found: " + text, ExitCode.CheckFalse);
+        }
+
+        return resolved.Address is { } address
+            ? resolved with { Address = address with { Logical = text } }
+            : resolved;
     }
 
     // The answer of a selector the browser refuses. A css: address that holds the prefix

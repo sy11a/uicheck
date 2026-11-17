@@ -62,12 +62,17 @@ public sealed class FindCommand : BrowserCommand
         // The table of the session holds the references of these matches, and only of
         // them: the table is replaced by every find.
         SnapshotSearch.Publish(session, matches);
-        if (matches.Count is 0)
+
+        // The layer may know fields the page shows whose label it does not tie to them.
+        IReadOnlyList<LabeledMatch> labeled = await SnapshotSearch
+            .LabeledAsync(session.Context.Options.SiteLayer, page, text, cancellationToken)
+            .ConfigureAwait(false);
+        if (matches.Count is 0 && labeled.Count is 0)
         {
             // Nothing the page shows: the layer may know where the text is hidden.
             return await SnapshotSearch.NoMatchAnswerAsync(session, page, text, cancellationToken).ConfigureAwait(false);
         }
 
-        return SnapshotSearch.FindAnswer(session, text, matches, ExitCode.Ok);
+        return SnapshotSearch.FindAnswer(session, text, matches, labeled, ExitCode.Ok);
     }
 }
