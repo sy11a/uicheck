@@ -2,7 +2,7 @@
 version: 1
 layers:
   Uicheck-Core:
-    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser", "Uicheck.Core.Skill", "Uicheck.Core.Park", "Uicheck.Core.Shots", "Uicheck.Core.Run"]
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser", "Uicheck.Core.Skill", "Uicheck.Core.Park", "Uicheck.Core.Shots", "Uicheck.Core.Run", "Uicheck.Core.Plan"]
   Uicheck-Acuui:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:

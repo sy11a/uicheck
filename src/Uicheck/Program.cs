@@ -187,7 +187,7 @@ internal static partial class Program
         InstallBrowsersCommand.Add(rootCommand);
         IReadOnlyDictionary<string, Func<ParseResult, string[]>> browser =
             AddHostCommands(rootCommand, siteOption, session);
-        DoCommand.Add(rootCommand, siteOption, session, browser);
+        StepCommands.Add(rootCommand, siteOption, session, browser);
         host = AddHost(rootCommand, siteOption);
 
         site = siteOption;
@@ -453,17 +453,25 @@ internal static partial class Program
         bool startIfMissing,
         CancellationToken cancellationToken)
     {
+        HostReply reply = await SendCapturedAsync(client, command, args, startIfMissing, cancellationToken)
+            .ConfigureAwait(false);
+        await Console.Out.WriteLineAsync(reply.Line).ConfigureAwait(false);
+        return reply.Code;
+    }
+
+    // One command to the host, with its answer captured instead of printed (the plan run).
+    // No host, when none was asked for, answers "no host" with exit 0.
+    internal static async Task<HostReply> SendCapturedAsync(
+        HostClient client,
+        string command,
+        string[] args,
+        bool startIfMissing,
+        CancellationToken cancellationToken)
+    {
         HostReply? reply = await client
             .SendAsync(command, args, startIfMissing, cancellationToken)
             .ConfigureAwait(false);
-        if (reply is null)
-        {
-            await Console.Out.WriteLineAsync("no host").ConfigureAwait(false);
-            return (int)ExitCode.Ok;
-        }
-
-        await Console.Out.WriteLineAsync(reply.Line).ConfigureAwait(false);
-        return reply.Code;
+        return reply ?? new HostReply("no host", (int)ExitCode.Ok);
     }
 
     // The host command: the host runs in the foreground of this process.

@@ -173,10 +173,26 @@ internal static class DoCommand
         command = string.Empty;
         args = [];
         string[]? words = Split(step);
-        if (words is null)
-        {
-            return UnbalancedQuote;
-        }
+        return words is null
+            ? UnbalancedQuote
+            : ParseWords(rootCommand, site, session, browser, words, out command, out args);
+    }
+
+    // The words of one step, already split: they go through the parser of the command line,
+    // so that the host gets the very words the single command would forward. The plan run
+    // checks its steps here too (docs/cases/0002-execution-contract). Returns the reason the
+    // words are refused, or null with the command and the words it forwards.
+    internal static string? ParseWords(
+        RootCommand rootCommand,
+        Option<string> site,
+        Option<string> session,
+        IReadOnlyDictionary<string, Func<ParseResult, string[]>> browser,
+        string[] words,
+        out string command,
+        out string[] args)
+    {
+        command = string.Empty;
+        args = [];
 
         // Only a command of the browser: the first word is checked before the parser sees
         // the words, so that no other command, directive or option starts the step.
