@@ -53,7 +53,7 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
 
         string[] lines = (await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)).Split('\n');
         Assert.Equal(24, lines.Length);
-        Assert.Equal("actions: save", lines[^1]);
+        Assert.Equal("actions: Save", lines[^1]);
         Assert.Contains(lines, line => line.StartsWith("Doc.F01 edDoc-F01 p\"Field 01\"", StringComparison.Ordinal));
 
         // `uicheck more <seq>` is local to the cli: it reads the out directory of the session.
@@ -62,7 +62,7 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
 
         Assert.Equal(ExitCode.Ok, more.Code);
         Assert.Contains("Doc.F01 edDoc-F01 p\"Field 01\"", more.Line, StringComparison.Ordinal);
-        Assert.Contains("actions: save", more.Line, StringComparison.Ordinal);
+        Assert.Contains("actions: Save", more.Line, StringComparison.Ordinal);
     }
 
     [Fact]

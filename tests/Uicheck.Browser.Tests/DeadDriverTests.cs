@@ -181,30 +181,35 @@ public sealed class DeadDriverTests
         Assert.Equal("cache cleared origin=" + lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority) + " context=new", clear.Line);
     }
 
+    // The unexplained failure is a real failure of Playwright in a command: on /__trap the tag of #crashed is read by a
+    // getter of the page that throws (its words decide nothing, FailureMapTests). A selector the browser refuses is
+    // explained (issue #138) and never asks the driver: SelectorErrorTests.
     [Theory]
-    [InlineData("tree", "css:[[[")]
-    [InlineData("set", "css:#status", "x")]
+    [InlineData("/__trap", "css:#plain", "get", "css:#crashed")]
+    [InlineData("/", "css:#desc", "set", "css:#status", "x")]
     public async Task UnexplainedFailureOrTimeout_DriverDead_AnswersBrowserClosed_NextCommandSaysBrowserRestartedAsync(
+        string path,
+        string probe,
         string command,
         string address,
         string? value = null)
     {
         await using LabHost lab = await LabHost.StartAsync(login: true);
-        Assert.Equal(0, (await lab.AskAsync("d", Open, "/")).Code);
+        Assert.Equal(0, (await lab.AskAsync("d", Open, path)).Code);
         CountingBrowser counting = lab.Counting!;
         int generation = counting.Generation;
 
         counting.DriverDead(dead: true);
         HostReply failed = await lab.AskAsync("d", value is null ? [command, address] : [command, address, value]);
         counting.DriverDead(dead: false);
-        HostReply next = await lab.AskAsync("d", "get", "css:#desc");
-        HostReply after = await lab.AskAsync("d", "get", "css:#desc");
+        HostReply next = await lab.AskAsync("d", "get", probe);
+        HostReply after = await lab.AskAsync("d", "get", probe);
 
         Assert.Equal(Closed, failed.Line);
         Assert.Equal(3, failed.Code);
         Assert.Equal(1, counting.DriverChecks);
         Assert.Equal(0, next.Code);
-        Assert.StartsWith(Restarted(lab, "browser", "/"), next.Line, StringComparison.Ordinal);
+        Assert.StartsWith(Restarted(lab, "browser", path), next.Line, StringComparison.Ordinal);
         Assert.Equal(0, after.Code);
         Assert.DoesNotContain("restarted", after.Line, StringComparison.Ordinal);
         Assert.Equal(1, counting.Restarts);
@@ -213,17 +218,19 @@ public sealed class DeadDriverTests
     }
 
     [Theory]
-    [InlineData("command failed: tree", 3, "tree", "css:[[[")]
-    [InlineData("timeout: set", 4, "set", "css:#status", "x")]
+    [InlineData("command failed: get", 3, "/__trap", "css:#plain", "get", "css:#crashed")]
+    [InlineData("timeout: set", 4, "/", "css:#desc", "set", "css:#status", "x")]
     public async Task UnexplainedFailureOrTimeout_DriverAnswers_NormalAnswerAndNothingDroppedAsync(
         string expected,
         int code,
+        string path,
+        string probe,
         string command,
         string address,
         string? value = null)
     {
         await using LabHost lab = await LabHost.StartAsync(login: true);
-        Assert.Equal(0, (await lab.AskAsync("d", Open, "/")).Code);
+        Assert.Equal(0, (await lab.AskAsync("d", Open, path)).Code);
         Assert.Equal("mark 1", (await lab.AskAsync("d", "mark")).Line);
         CountingBrowser counting = lab.Counting!;
         int generation = counting.Generation;
@@ -231,7 +238,7 @@ public sealed class DeadDriverTests
 
         // the check is the real probe of the host on a live driver
         HostReply failed = await lab.AskAsync("d", value is null ? [command, address] : [command, address, value]);
-        HostReply next = await lab.AskAsync("d", "get", "css:#desc");
+        HostReply next = await lab.AskAsync("d", "get", probe);
         HostReply mark = await lab.AskAsync("d", "mark");
 
         Assert.Equal(expected, failed.Line);

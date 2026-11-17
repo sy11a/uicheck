@@ -66,7 +66,7 @@ public sealed class MapFormatTests
                 "Order.Description edOrder-Description p\"Description\"",
                 "Order.Status edOrder-Status p\"Status\"",
                 "Details.Quantity grid-Details_Quantity_editor p\"Quantity\"",
-                "actions: save release",
+                "actions: Save release",
             ],
             lines);
     }

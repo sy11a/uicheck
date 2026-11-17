@@ -99,6 +99,21 @@ public static class AddressResolver
             }
         }
 
+        try
+        {
+            return await SelectorAsync(page, text, session).ConfigureAwait(false);
+        }
+        catch (PlaywrightException exception) when (SelectorError.IsInvalidSelector(exception) && !page.IsClosed)
+        {
+            // The browser refused to parse the selector of the address: the address of the
+            // agent is wrong, the site is fine (issue #138).
+            return Failure(BadSelector(text), ExitCode.Usage);
+        }
+    }
+
+    // The address by its prefix, else the bare text.
+    private static async Task<AddressResolution> SelectorAsync(IPage page, string text, HostSession? session)
+    {
         if (text.StartsWith(RolePrefix, StringComparison.Ordinal))
         {
             return await RoleAsync(page, text).ConfigureAwait(false);
@@ -259,6 +274,17 @@ public static class AddressResolver
         SnapshotMatch match = matches[0];
         ILocator locator = page.Locator(SnapshotSearch.Selector(match));
         return Ok(locator, text, SnapshotSearch.Selector(match), 1);
+    }
+
+    // The answer of a selector the browser refuses. A css: address that holds the prefix
+    // again is a selector list written with a prefix per item: the whole list takes one.
+    private static string BadSelector(string text)
+    {
+        string line = "bad selector: " + text;
+        return text.StartsWith(CssPrefix, StringComparison.Ordinal)
+            && text.IndexOf(CssPrefix, CssPrefix.Length, StringComparison.Ordinal) >= 0
+            ? line + " (one css: prefix for the whole selector list)"
+            : line;
     }
 
     // The selector of a role: role=button[name="Save" s].

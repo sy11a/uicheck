@@ -10,7 +10,8 @@ Sessions live until `stop`, at most 32 per host (`too many sessions (max 32)`): 
 
 ## Addresses
 `role:button[name="Save"]`, `testid:<id>`, `css:<selector>`, `ref:e12`. Refs come from the last `find`; a new
-`find` replaces them (`unknown ref: e12 (run find or tree)` is exit 2).
+`find` replaces them (`unknown ref: e12 (run find or tree)` is exit 2). One `css:` per list (`css:.a, .b`);
+`bad selector: <addr>` is exit 2: fix the address.
 
 ## Commands -> answers
 - `open <url>` -> `opened <url> status=404 build=p"b7"` (status when 400 or more; build when the site has one)

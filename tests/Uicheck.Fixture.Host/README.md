@@ -78,6 +78,15 @@ shapes of a site in the virtual directory `/AcuDemo`: `/AcuDemo/Scripts/Screens/
 served under `/AcuDemo` only. A site profile with `"baseUrl": "http://127.0.0.1:8765/AcuDemo/"` and the acuui layer
 reads them there.
 
+Real-shaped actions (issue #137; not in `/truth`): `TB301000` has the form and grid of `SO301000` and the actions of a
+real Acumatica 2026 R2 screen. Its wrapper `/ui/wrappers/TB301000` lists the toolbar actions in `allActions`
+(`{"id":"MainToolbarts_Save","actionName":"Save","displayName":"Save"}`, `SaveCloseToList` "Save & Close",
+`CopyPaste@SaveTemplate` "Save as Template..." under `MainToolbarts_CopyPaste`, `putOnHold` "Hold", `Cancel`) and only
+non-screen items in `actions`; the page `/screen/TB301000` shows them as icon buttons without a name,
+`[data-cmd="<actionName>"]` (no element has the id of an action; a hidden copy of Save sits in a closed overflow menu,
+Save as Template in the closed CopyPaste menu). A click posts to `/api/screen/TB301000/<route>` (`save`, `saveclose`,
+`savetemplate`, `hold`, `cancel`), which answers `{"status":"Saved"}`.
+
 ## sites.json
 
 `lab` is the core site on the lab page; `labacu` adds the acuui layer for the fake screens (open

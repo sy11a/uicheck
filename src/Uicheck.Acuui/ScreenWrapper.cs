@@ -72,13 +72,7 @@ internal sealed class ScreenWrapper
                     fields));
             }
 
-            List<WrapperAction> actions = [];
-            foreach (JsonElement item in Items(root, "actions"))
-            {
-                actions.Add(new(Text(item, "id"), Text(item, "displayName")));
-            }
-
-            return new(containers, actions);
+            return new(containers, ReadActions(root));
         }
         catch (JsonException)
         {
@@ -158,7 +152,9 @@ internal sealed class ScreenWrapper
     }
 
     /// <summary>
-    /// The action of a word: by id, else by display name, ignoring the case.
+    /// The action of a word: by action name, else by display name, else by id; the names
+    /// ignore the case and match whole (<c>save</c> is Save, never Save &amp; Close). Only an
+    /// action the layer can address counts: a safe action name or a safe id.
     /// </summary>
     /// <param name="word">The word the agent typed.</param>
     /// <returns>The action, or null when there is no safe one.</returns>
@@ -166,7 +162,7 @@ internal sealed class ScreenWrapper
     {
         foreach (WrapperAction action in Actions)
         {
-            if (string.Equals(action.Id, word, StringComparison.Ordinal) && ScreenAddress.IsSafeId(action.Id))
+            if (string.Equals(action.ActionName, word, StringComparison.OrdinalIgnoreCase) && IsAddressable(action))
             {
                 return action;
             }
@@ -174,14 +170,53 @@ internal sealed class ScreenWrapper
 
         foreach (WrapperAction action in Actions)
         {
-            if (string.Equals(action.DisplayName, word, StringComparison.OrdinalIgnoreCase)
-                && ScreenAddress.IsSafeId(action.Id))
+            if (string.Equals(action.DisplayName, word, StringComparison.OrdinalIgnoreCase) && IsAddressable(action))
+            {
+                return action;
+            }
+        }
+
+        foreach (WrapperAction action in Actions)
+        {
+            if (string.Equals(action.Id, word, StringComparison.Ordinal) && IsAddressable(action))
             {
                 return action;
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Tells whether an action can reach a selector: its action name or its id is safe.
+    /// </summary>
+    /// <param name="action">The action.</param>
+    /// <returns>True when the layer can address the action.</returns>
+    public static bool IsAddressable(WrapperAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return ScreenAddress.IsSafeActionName(action.ActionName) || ScreenAddress.IsSafeId(action.Id);
+    }
+
+    // The actions of the wrapper: the toolbar actions of the screen are in allActions,
+    // actions holds the ones outside the screen (and all of them in a smaller wrapper). An
+    // id is kept once.
+    private static List<WrapperAction> ReadActions(JsonElement root)
+    {
+        List<WrapperAction> actions = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (JsonElement item in Items(root, "allActions").Concat(Items(root, "actions")))
+        {
+            string? id = Text(item, "id");
+            if (id is not null && !seen.Add(id))
+            {
+                continue;
+            }
+
+            actions.Add(new(id, Text(item, "actionName"), Text(item, "displayName")));
+        }
+
+        return actions;
     }
 
     // The items of an array property; a missing or wrong-typed property is empty.

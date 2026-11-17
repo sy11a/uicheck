@@ -120,8 +120,12 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(command);
 
-        // A text that is not an address of the layer is never fetched for.
-        LayerAddress? address = ScreenAddress.Parse(text);
+        // A text that is not an address of the layer is never fetched for. An action name
+        // may hold more than a view name does (a menu item, CopyPaste@SaveTemplate).
+        LayerAddress? address = ScreenAddress.Parse(text)
+            ?? (string.Equals(command, "act", StringComparison.Ordinal) && ScreenAddress.IsSafeActionName(text)
+                ? new LayerAddress(View: text, Row: null, Field: null)
+                : null);
         if (address is null)
         {
             return null;
@@ -622,6 +626,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     }
 
     // A bare word: the rows of a grid for get, an action for act; else the core answers.
+    // Only an addressable action comes back from the wrapper: one candidate at least.
     private static async Task<AddressResolution?> BareAsync(
         IPage page,
         string command,
@@ -638,15 +643,36 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
             };
         }
 
-        if (!string.Equals(command, "act", StringComparison.Ordinal) || wrapper.Action(word)?.Id is not { } actionId)
+        if (!string.Equals(command, "act", StringComparison.Ordinal) || wrapper.Action(word) is not { } action)
         {
             return null;
         }
 
-        string concrete = "#" + actionId;
-        ILocator locator = page.Locator(concrete);
-        int count = await locator.CountAsync().ConfigureAwait(false);
-        return Ok(locator, text, concrete, count);
+        // The visible toolbar button of the action, else the element of its id; with
+        // neither on the page yet, the first of them stays, and the wait of the command answers.
+        List<string> candidates = [];
+        if (ScreenAddress.IsSafeActionName(action.ActionName))
+        {
+            candidates.Add(ScreenAddress.CommandSelector(action.ActionName!));
+        }
+
+        if (ScreenAddress.IsSafeId(action.Id))
+        {
+            candidates.Add("#" + action.Id);
+        }
+
+        foreach (string candidate in candidates)
+        {
+            ILocator found = page.Locator(candidate);
+            int count = await found.CountAsync().ConfigureAwait(false);
+            if (count > 0)
+            {
+                return Ok(found, text, candidate, count);
+            }
+        }
+
+        string concrete = candidates[0];
+        return Ok(page.Locator(concrete), text, concrete, 0);
     }
 
     // The wrapper of a screen through the context of the page: the login cookies apply.

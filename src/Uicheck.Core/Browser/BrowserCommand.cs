@@ -185,7 +185,9 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         CancellationToken cancellationToken)
     {
         bool explained = exception is not TimeoutException
-            && (SiteLogin.IsBrowserMissing(exception) || IsClosed(exception, session));
+            && (SiteLogin.IsBrowserMissing(exception)
+                || IsClosed(exception, session)
+                || SelectorError.IsInvalidSelector(exception));
         if (explained || await _host.CheckDriverAsync(cancellationToken).ConfigureAwait(false))
         {
             return Failure(exception, session);
@@ -486,8 +488,16 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
+        if (SelectorError.IsInvalidSelector(exception))
+        {
+            // The browser refused a selector of the command: the arguments are wrong, the
+            // site is fine (issue #138). The text of the failure stays out of the answer.
+            return new Answer("bad selector: " + Name, ExitCode.Usage);
+        }
+
         // A site that is not there is answered at the navigation call itself: here the
-        // failure may come from any call, and its message never decides.
+        // failure may come from any call, and its message decides nothing but the refused
+        // selector above.
         return new Answer("command failed: " + Name, ExitCode.Unavailable);
     }
 

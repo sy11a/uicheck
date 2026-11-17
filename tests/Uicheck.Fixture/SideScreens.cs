@@ -1,0 +1,20 @@
+namespace Uicheck.Fixture;
+
+// The screens served by classes of their own, in front of the server: the loading screens (LoadingScreen, GET only)
+// and the screen with real-shaped actions (ToolbarScreen, its page, its wrapper and the POSTs of its toolbar).
+internal static class SideScreens
+{
+    // The status, the body and the content type of a request, or null when no such screen has the path.
+    public static (int Status, string Body, string ContentType)? Serve(string method, string path, TimeSpan buildDelay)
+    {
+        if (ToolbarScreen.Serve(method, path) is { } toolbar)
+        {
+            return toolbar;
+        }
+
+        return string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
+            && LoadingScreen.Serve(path, buildDelay) is (string body, string contentType)
+            ? (200, body, contentType)
+            : null;
+    }
+}

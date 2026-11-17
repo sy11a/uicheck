@@ -61,7 +61,8 @@ internal static partial class MapFormat
 
     /// <summary>
     /// The full map: one line per field <c>&lt;view&gt;.&lt;fieldName&gt; &lt;id&gt; p"&lt;label&gt;"</c>,
-    /// then one line of the actions when there are any.
+    /// then one line of the actions when there are any: their action names (the id of an
+    /// action without a safe one), the words <c>act</c> takes.
     /// </summary>
     /// <param name="wrapper">The wrapper of the screen.</param>
     /// <returns>The lines of the map.</returns>
@@ -87,12 +88,14 @@ internal static partial class MapFormat
             }
         }
 
+        // The actions by the name act takes: the action name, else the id. A name is listed once.
         StringBuilder actions = new();
+        HashSet<string> listed = new(StringComparer.OrdinalIgnoreCase);
         foreach (WrapperAction action in wrapper.Actions)
         {
-            if (ScreenAddress.IsSafeId(action.Id))
+            if (ActName(action) is { } name && listed.Add(name))
             {
-                actions.Append(' ').Append(action.Id);
+                actions.Append(' ').Append(name);
             }
         }
 
@@ -145,6 +148,17 @@ internal static partial class MapFormat
         }
 
         return views;
+    }
+
+    // The name act takes for an action: its action name, else its id; null when neither is safe.
+    private static string? ActName(WrapperAction action)
+    {
+        if (ScreenAddress.IsSafeActionName(action.ActionName))
+        {
+            return action.ActionName;
+        }
+
+        return ScreenAddress.IsSafeId(action.Id) ? action.Id : null;
     }
 
     // A field the map shows: a safe name and a safe id.

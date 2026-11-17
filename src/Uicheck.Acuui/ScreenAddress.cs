@@ -33,6 +33,36 @@ internal static partial class ScreenAddress
     public static bool IsSafeId(string? text) => text is not null && SafeIdPattern.IsMatch(text);
 
     /// <summary>
+    /// Tells whether an action name of the wrappers response may reach a selector or an
+    /// answer: a letter, then letters, digits, <c>_</c>, <c>-</c>, <c>.</c> and <c>@</c> (a menu
+    /// item, <c>CopyPaste@SaveTemplate</c>). None of them needs an escape in a quoted
+    /// attribute value.
+    /// </summary>
+    /// <param name="text">The action name to check.</param>
+    /// <returns>True when the action name is safe.</returns>
+    public static bool IsSafeActionName(string? text) => text is not null && SafeActionNamePattern.IsMatch(text);
+
+    /// <summary>
+    /// The selector of the visible toolbar button of an action: <c>[data-cmd="Save"]:visible</c>.
+    /// </summary>
+    /// <param name="actionName">The action name; it must be safe.</param>
+    /// <returns>The selector.</returns>
+    public static string CommandSelector(string actionName)
+    {
+        ArgumentNullException.ThrowIfNull(actionName);
+        if (!IsSafeActionName(actionName))
+        {
+            throw new ArgumentException("not a safe action name", nameof(actionName));
+        }
+
+        // The pattern keeps the quote, the backslash and the line breaks out; the escape
+        // stands for the rule of a CSS string all the same.
+        string value = actionName.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal);
+        return "[data-cmd=\"" + value + "\"]:visible";
+    }
+
+    /// <summary>
     /// The screen of a URL, in the shapes a site serves a screen: a path that ends with
     /// <c>screen/&lt;id&gt;</c> (the stand of the tests), a path that ends with
     /// <c>Scripts/Screens/&lt;id&gt;.html</c> (the screen itself; a <c>(W(n))</c> segment in
@@ -178,6 +208,9 @@ internal static partial class ScreenAddress
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_-]{0,127}\z", RegexOptions.CultureInvariant, TimeoutMilliseconds)]
     private static partial Regex SafeIdPattern { get; }
+
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_.@-]{0,127}\z", RegexOptions.CultureInvariant, TimeoutMilliseconds)]
+    private static partial Regex SafeActionNamePattern { get; }
 
     [GeneratedRegex(
         @"^(?<view>[A-Za-z][A-Za-z0-9_]{0,127})(?:\[(?<row>[0-9]{1,9})\])?(?:\.(?<field>[A-Za-z][A-Za-z0-9_]{0,127}))?\z",

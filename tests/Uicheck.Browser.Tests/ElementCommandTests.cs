@@ -58,14 +58,16 @@ public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
         Assert.DoesNotMatch(@"\(1 of 1\)", reply.Line);
     }
 
+    // Issue #138: a selector the browser refuses is the address of the agent (exit 2), never the site (exit 3).
     [Fact]
-    public async Task Tree_InvalidSelector_AnswersCommandFailedNotExceptionTextAsync()
+    public async Task Tree_InvalidSelector_AnswersBadSelectorExit2NotExceptionTextAsync()
     {
         string s = await OpenAsync("tree-bad");
 
         HostReply reply = await _lab.AskAsync(s, "tree", "css:[[[");
 
-        AssertMappedFailure(reply, "tree");
+        Assert.Equal(2, reply.Code);
+        Assert.Equal("bad selector: css:[[[", reply.Line);
     }
 
     [Fact]

@@ -558,16 +558,17 @@ public sealed partial class FixtureServer : IAsyncDisposable
         await NotFoundAsync(context).ConfigureAwait(false);
     }
 
-    // The loading screens (LoadingScreen): a GET of their pages and wrappers, at the root and in the virtual directory.
+    // The screens of their own classes (SideScreens): the loading screens, at the root and in the virtual directory,
+    // and the screen with real-shaped actions with the routes its toolbar posts to.
     private async Task<bool> HandleLoadingScreenAsync(HttpContext context)
     {
-        if (!HttpMethods.IsGet(context.Request.Method)
-            || LoadingScreen.Serve(context.Request.Path.Value ?? "/", ScreenBuildDelay) is not (string body, string contentType))
+        if (SideScreens.Serve(context.Request.Method, context.Request.Path.Value ?? "/", ScreenBuildDelay)
+            is not (int status, string body, string contentType))
         {
             return false;
         }
 
-        await WriteTextAsync(context, 200, body, contentType, "no-store").ConfigureAwait(false);
+        await WriteTextAsync(context, status, body, contentType, "no-store").ConfigureAwait(false);
         return true;
     }
 
