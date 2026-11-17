@@ -30,6 +30,9 @@ public sealed class SkillFileTests
     [InlineData("stop and tell the operator")]
     [InlineData("Never run `login` or `install-browsers` yourself")]
     [InlineData("A `run` may make other sessions answer `busy` for a moment.")]
+    [InlineData("Run a known flow as one `do` call, not one call per step.")]
+    [InlineData("`do '<step>' ...` (one quoted command per step, at most 20)")]
+    [InlineData("`stopped at step 3 of 4`")]
     public void CoreText_HoldsTheBudgetRule(string rule) =>
         Assert.Contains(rule, SkillFile.CoreText, StringComparison.Ordinal);
 

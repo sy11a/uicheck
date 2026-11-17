@@ -25,6 +25,8 @@ Sessions live until `stop`, at most 32 per host (`too many sessions (max 32)`): 
 - `cache` -> `build=p"b7" page=p"b6" stale=yes from_cache=yes transfer=0 delivery=cache`; stale is exit 1
 - `shot <addr>` -> `<path> 160x22 tokens=6`
 - `diff-shot <a.png> <b.png> [--tolerance 0-255]` -> `diff=37 of 2880 1.28% size=120x24`; a difference is exit 1
+- `do '<step>' ...` (one quoted command per step, at most 20), e.g. `do 'open <url>' mark "net '*save*' status"`
+  -> each step's answer in order; a failing step ends it with `stopped at step 3 of 4` and its exit
 - `more <seq> [--from n]` -> `4 lines 0-49 of 214: ...`; `stop` -> `stopped`
 - `park <session> --name SalesOrderSave [--steps a-b] [--assert-shot n]` -> `parked <path> steps=7 ...` (only
   when the operator asks)
@@ -37,6 +39,7 @@ Sessions live until `stop`, at most 32 per host (`too many sessions (max 32)`): 
 
 ## Budget rules
 - One question per command.
+- Run a known flow as one `do` call, not one call per step.
 - Never the whole tree: always a region, `--depth 3` or less. Prefer `get` and `find` before `tree`.
 - One body field (`net '<glob>' <json path>`), never a whole body.
 - `shot` one element, never the page.

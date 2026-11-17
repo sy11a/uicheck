@@ -185,7 +185,9 @@ internal static partial class Program
         LoginCommand.Add(rootCommand);
         SkillCommand.Add(rootCommand);
         InstallBrowsersCommand.Add(rootCommand);
-        AddHostCommands(rootCommand, siteOption, session);
+        IReadOnlyDictionary<string, Func<ParseResult, string[]>> browser =
+            AddHostCommands(rootCommand, siteOption, session);
+        DoCommand.Add(rootCommand, siteOption, session, browser);
         host = AddHost(rootCommand, siteOption);
 
         site = siteOption;
@@ -211,29 +213,32 @@ internal static partial class Program
         rootCommand.Add(more);
     }
 
-    // The commands of the host: they talk to the pipe of the site.
-    private static void AddHostCommands(RootCommand rootCommand, Option<string> site, Option<string> session)
+    // The commands of the host: they talk to the pipe of the site. Returns the commands of
+    // the browser, each with the words it forwards to the host.
+    private static IReadOnlyDictionary<string, Func<ParseResult, string[]>> AddHostCommands(
+        RootCommand rootCommand, Option<string> site, Option<string> session)
     {
-        AddHostCommand(
+        _ = AddHostCommand(
             rootCommand,
             site,
             session,
             "ping",
             "Asks the host of the site whether it runs.",
             startIfMissing: true);
-        AddHostCommand(
+        _ = AddHostCommand(
             rootCommand,
             site,
             session,
             "stop",
             "Stops the host of the site.",
             startIfMissing: false);
-        AddBrowserCommands(rootCommand, site, session);
+        return AddBrowserCommands(rootCommand, site, session);
     }
 
     // The commands of the browser: they start the host when there is none, and they
-    // forward their arguments to it.
-    private static void AddBrowserCommands(RootCommand rootCommand, Option<string> site, Option<string> session)
+    // forward their arguments to it. Returns them by name, each with the words it forwards.
+    private static Dictionary<string, Func<ParseResult, string[]>> AddBrowserCommands(
+        RootCommand rootCommand, Option<string> site, Option<string> session)
     {
         (string Name, string Description, bool WithArgs, bool WithDepth)[] commands =
         [
@@ -251,9 +256,10 @@ internal static partial class Program
             ("map", "Maps the views and fields of a screen of the site.", true, false),
         ];
 
+        Dictionary<string, Func<ParseResult, string[]>> forwards = new(StringComparer.Ordinal);
         foreach ((string name, string description, bool withArgs, bool withDepth) in commands)
         {
-            AddHostCommand(
+            forwards[name] = AddHostCommand(
                 rootCommand,
                 site,
                 session,
@@ -263,11 +269,13 @@ internal static partial class Program
                 withArgs,
                 withDepth);
         }
+
+        return forwards;
     }
 
-
     // One command of the host: it starts the host when there is none, or it leaves it be.
-    private static void AddHostCommand(
+    // Returns the words the command forwards to the host out of its parse.
+    private static Func<ParseResult, string[]> AddHostCommand(
         RootCommand rootCommand,
         Option<string> site,
         Option<string> session,
@@ -297,17 +305,24 @@ internal static partial class Program
         }
 
         command.SetAction(async (result, cancellationToken) =>
-        {
-            string[] forwarded = args is null ? [] : result.GetValue(args) ?? [];
-            if (depth is not null && result.GetResult(depth) is { Implicit: false })
-            {
-                forwarded = [.. forwarded, "--depth", result.GetValue(depth).ToString(CultureInfo.InvariantCulture)];
-            }
-
-            return await RunHostCommandAsync(result, site, session, name, startIfMissing, forwarded, cancellationToken)
-                .ConfigureAwait(false);
-        });
+            await RunHostCommandAsync(
+                result, site, session, name, startIfMissing, Forwarded(result, args, depth), cancellationToken)
+                .ConfigureAwait(false));
         rootCommand.Add(command);
+        return result => Forwarded(result, args, depth);
+    }
+
+    // The words a command of the host forwards to the host: its arguments, and the depth
+    // of the tree when the command line gave one.
+    private static string[] Forwarded(ParseResult result, Argument<string[]>? args, Option<int>? depth)
+    {
+        string[] forwarded = args is null ? [] : result.GetValue(args) ?? [];
+        if (depth is not null && result.GetResult(depth) is { Implicit: false })
+        {
+            forwarded = [.. forwarded, "--depth", result.GetValue(depth).ToString(CultureInfo.InvariantCulture)];
+        }
+
+        return forwarded;
     }
 
     // The host command: the host runs in the foreground of this process. The command has
@@ -398,6 +413,18 @@ internal static partial class Program
         string[] args,
         CancellationToken cancellationToken)
     {
+        HostClient? client = await ClientAsync(result, site, session).ConfigureAwait(false);
+        return client is null
+            ? (int)ExitCode.Usage
+            : await SendAsync(client, command, args, startIfMissing, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The client of the host of the site and the session of the command line. Null when
+    // the command line names a session that may not be, or the user has no home
+    // directory: the line of it is on the console then.
+    internal static async Task<HostClient?> ClientAsync(
+        ParseResult result, Option<string> site, Option<string> session)
+    {
         string siteName = result.GetValue(site) ?? DefaultSite;
         string sessionName = result.GetValue(session) ?? DefaultSession;
         if (!HostSession.IsValidName(sessionName))
@@ -405,17 +432,27 @@ internal static partial class Program
             // The name of a session is the name of a directory of the state: a fixed
             // line, and the name itself never reaches the console.
             await Console.Out.WriteLineAsync(BadSessionName).ConfigureAwait(false);
-            return (int)ExitCode.Usage;
+            return null;
         }
 
         string? stateDirectory = StateDirectory(siteName);
         if (stateDirectory is null)
         {
             await Console.Out.WriteLineAsync(NoHomeDirectory).ConfigureAwait(false);
-            return (int)ExitCode.Usage;
+            return null;
         }
 
-        HostClient client = new(new HostPaths(stateDirectory, siteName), sessionName);
+        return new HostClient(new HostPaths(stateDirectory, siteName), sessionName);
+    }
+
+    // One command to the host, and its answer line on the console.
+    internal static async Task<int> SendAsync(
+        HostClient client,
+        string command,
+        string[] args,
+        bool startIfMissing,
+        CancellationToken cancellationToken)
+    {
         HostReply? reply = await client
             .SendAsync(command, args, startIfMissing, cancellationToken)
             .ConfigureAwait(false);
