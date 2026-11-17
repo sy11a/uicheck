@@ -177,7 +177,7 @@ public static class PlanResultFile
             NullableString(json, "answer", record.Answer is null ? null : Cut(record.Answer, PlanContract.MaxAnswerChars));
             NullableString(json, "want", record.Want is null ? null : Cut(record.Want, PlanContract.MaxWantChars));
             NullableString(json, "src", step.Src);
-            json.WriteNull("ask");
+            NullableString(json, "ask", record.Ask);
             NullableString(json, "shot", step.Command is "shot" && record.Exit is 0 ? FirstWord(record.Answer) : null);
             NullableString(json, "spill", Spill(record.Answer));
         }

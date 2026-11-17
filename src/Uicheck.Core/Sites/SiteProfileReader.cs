@@ -37,6 +37,9 @@ internal ref struct SiteProfileReader
     // The name of the property that holds the directory where the tests of a site are parked.
     private const string ParkDirProperty = "parkDir";
 
+    // The name of the property that turns on the asks of a plan run of a site.
+    private const string AskProperty = "ask";
+
     // The longest path of the directory of the park that the reader takes.
     private const int MaxParkDirLength = 1024;
 
@@ -320,6 +323,10 @@ internal ref struct SiteProfileReader
         {
             values.ParkDir = ReadParkDir();
         }
+        else if (property == AskProperty)
+        {
+            values.Ask = ReadFlag();
+        }
         else
         {
             Fail(UnknownProperty(property));
@@ -538,6 +545,23 @@ internal ref struct SiteProfileReader
         return Path.IsPathFullyQualified(text);
     }
 
+    // The value of a property, when it is true or false: null when the value is null.
+    private bool? ReadFlag()
+    {
+        if (_reader.TokenType is JsonTokenType.Null)
+        {
+            return null;
+        }
+
+        if (_reader.TokenType is JsonTokenType.True or JsonTokenType.False)
+        {
+            return _reader.TokenType is JsonTokenType.True;
+        }
+
+        Fail("the value must be true or false");
+        return null;
+    }
+
     // The value of a property, when it is a whole number: null when the value is null.
     private int? ReadNumber()
     {
@@ -648,6 +672,7 @@ internal ref struct SiteProfileReader
             IdleMinutes = values.IdleMinutes,
             Build = build,
             ParkDir = values.ParkDir,
+            Ask = values.Ask ?? false,
         };
     }
 
@@ -850,6 +875,7 @@ internal ref struct SiteProfileReader
         internal int? IdleMinutes;
         internal BuildValues? Build;
         internal string? ParkDir;
+        internal bool? Ask;
     }
 
     // The values of the properties of the build of a site, before they are checked.

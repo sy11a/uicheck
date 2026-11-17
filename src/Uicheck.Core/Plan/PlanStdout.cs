@@ -81,7 +81,8 @@ public static class PlanStdout
         return PageText.CutBetweenCodePoints(line, PlanContract.MaxSummaryChars);
     }
 
-    // One non-pass line: s5 get Document.Status fail value: want "Open" got p"On Hold" 10.0s.
+    // One non-pass line: s5 get Document.Status fail value: want "Open" got p"On Hold" 10.0s,
+    // then what the ask queue did ("; asked q7"), which is never cut: the answer is.
     private static string Line(StepRecord record)
     {
         string head = record.Step.Id + " " + record.Step.Command
@@ -89,14 +90,23 @@ public static class PlanStdout
             + " " + PlanRunner.Status(record.Status) + " " + record.Why + ": ";
         string want = record.Want is null ? string.Empty : "want " + PageText.QuoteOwn(record.Want, 60) + " got ";
         string time = string.Create(CultureInfo.InvariantCulture, $" {record.Ms / 1000.0:0.0}s");
+        string suffix = record.AskSuffix ?? string.Empty;
         string answer = record.Answer ?? string.Empty;
-        int room = PlanContract.MaxLineChars - head.Length - want.Length - time.Length;
+        int room = PlanContract.MaxLineChars - head.Length - want.Length - time.Length - suffix.Length;
         if (answer.Length > room)
         {
             answer = PageText.CutBetweenCodePoints(answer, Math.Max(room - 1, 0)) + "…";
         }
 
-        return head + want + answer + time;
+        string body = head + want + answer;
+        int bodyRoom = PlanContract.MaxLineChars - time.Length - suffix.Length;
+        if (suffix.Length > 0 && body.Length > bodyRoom)
+        {
+            // Still too long with the answer cut away: the rest of the head goes, never the suffix.
+            body = PageText.CutBetweenCodePoints(body, Math.Max(bodyRoom - 1, 0)) + "…";
+        }
+
+        return body + time + suffix;
     }
 
     // The line of the non-pass steps the stdout does not show.
@@ -104,7 +114,7 @@ public static class PlanStdout
         string.Create(CultureInfo.InvariantCulture, $"+{rest} more: {where}");
 
     // The plan's own text as a line shows it: as it is when it is one plain word, quoted otherwise.
-    private static string Own(string text, int max)
+    internal static string Own(string text, int max)
     {
         bool plain = text.Length <= max && !text.Any(character => character is ' ' or '"' || char.IsWhiteSpace(character));
         return plain ? text : PageText.QuoteOwn(text, max);

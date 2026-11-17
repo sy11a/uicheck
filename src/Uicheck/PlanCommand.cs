@@ -140,7 +140,10 @@ internal static class PlanCommand
         try
         {
             HostClient client = new(new HostPaths(stateDirectory, plan.Site), plan.Session);
-            outcome = await PlanRunner.RunAsync(plan, new PlanSender(client), TimeProvider.System, cancellationToken)
+
+            // The asks are the profile's choice (section 5.1): off unless the site says "ask": true.
+            IAskStore? asks = AsksOn(plan.Site) ? new AskStore(stateDirectory, TimeProvider.System) : null;
+            outcome = await PlanRunner.RunAsync(plan, new PlanSender(client), TimeProvider.System, asks, cancellationToken)
                 .ConfigureAwait(false);
             await WriteAsync(stateDirectory, outcome, ctrf, now).ConfigureAwait(false);
             return outcome.Exit;
@@ -151,6 +154,11 @@ internal static class PlanCommand
             return outcome?.Exit ?? (int)ExitCode.Unavailable;
         }
     }
+
+    // Tells whether the profile of the site turns the asks on. The file of the sites already
+    // loaded once for the command line; a site with no profile has them off.
+    private static bool AsksOn(string site) =>
+        SiteConfig.Load().Profiles?.Find(site) is { Ask: true };
 
     // The result file, the stdout and the CTRF report of a run.
     private static async Task WriteAsync(string stateDirectory, PlanRunResult outcome, string? ctrf, DateTimeOffset now)

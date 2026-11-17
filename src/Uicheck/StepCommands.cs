@@ -15,5 +15,8 @@ internal static class StepCommands
     {
         DoCommand.Add(rootCommand, site, session, browser);
         PlanCommand.Add(rootCommand, site, session, browser);
+
+        // The asks a plan run files, and their answers (contract section 5.1).
+        AskCommand.Add(rootCommand, site);
     }
 }

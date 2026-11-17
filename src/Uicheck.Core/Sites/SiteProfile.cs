@@ -57,4 +57,10 @@ public sealed record SiteProfile
     /// whether it exists: the guard of the park does (decision 0002 B8).
     /// </summary>
     public string? ParkDir { get; init; }
+
+    /// <summary>
+    /// Tells whether a plan run of the site files an ask for a step whose address missed
+    /// (execution contract, section 5.1). False when the profile does not say.
+    /// </summary>
+    public bool Ask { get; init; }
 }

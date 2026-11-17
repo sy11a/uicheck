@@ -26,6 +26,13 @@ internal sealed class StepRecord
     // The weight of the record in the run's exit: 3 > 4 > 1 > 0 (section 5).
     internal int Severity { get; init; }
 
+    // The ask of a step whose address missed, q<n>; null when none is named (section 5.1).
+    internal string? Ask { get; set; }
+
+    // The end of the non-pass line that tells what the ask queue did ("; asked q7"); null when
+    // the step asked nothing.
+    internal string? AskSuffix { get; set; }
+
     // Tells whether the record belongs to the main phases (pre and steps).
     internal bool IsMain => Step.Phase is PlanPhase.Pre or PlanPhase.Steps;
 

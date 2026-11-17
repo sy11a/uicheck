@@ -106,6 +106,36 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     public string SkillSection => _skillSection;
 
     /// <inheritdoc/>
+    public string? AnswerRefusal(string addr)
+    {
+        ArgumentNullException.ThrowIfNull(addr);
+
+        // View.Field, View[n].Field or a bare view or grid name; else an action name.
+        return ScreenAddress.Parse(addr) is not null || IsActionName(addr)
+            ? null
+            : "acuui takes View.Field, View[n].Field, a grid name or an action name";
+    }
+
+    // Tells whether the text is an action name of an answer: [A-Za-z_][A-Za-z0-9_]*, at most 128.
+    private static bool IsActionName(string text)
+    {
+        if (text.Length is 0 or > 128 || !(char.IsAsciiLetter(text[0]) || text[0] is '_'))
+        {
+            return false;
+        }
+
+        foreach (char character in text)
+        {
+            if (!char.IsAsciiLetterOrDigit(character) && character is not '_')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <inheritdoc/>
     [CLSCompliant(false)]
     public IReadOnlyList<IHostCommand> Commands(IHostBrowser host) => [new AcuuiMapCommand(host, this)];
 

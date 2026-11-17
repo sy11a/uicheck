@@ -14,21 +14,23 @@ public sealed class PlanRunner
     private readonly CompiledPlan _plan;
     private readonly IPlanHost _host;
     private readonly TimeProvider _time;
+    private readonly IAskStore? _asks;
     private readonly List<StepRecord> _records = [];
     private readonly List<string> _warnings = [];
     private bool _markTaken;
     private bool _siteGone;
     private string? _build;
 
-    private PlanRunner(CompiledPlan plan, IPlanHost host, TimeProvider time)
+    private PlanRunner(CompiledPlan plan, IPlanHost host, TimeProvider time, IAskStore? asks)
     {
         _plan = plan;
         _host = host;
         _time = time;
+        _asks = asks;
     }
 
     /// <summary>
-    /// Runs the plan.
+    /// Runs the plan with the asks off.
     /// </summary>
     /// <param name="plan">The compiled plan.</param>
     /// <param name="host">The commands of the host.</param>
@@ -36,13 +38,27 @@ public sealed class PlanRunner
     /// <param name="cancellationToken">The token of the run: a cancel stops it like a lost site.</param>
     /// <returns>The outcome of the run.</returns>
     public static async Task<PlanRunResult> RunAsync(
-        CompiledPlan plan, IPlanHost host, TimeProvider time, CancellationToken cancellationToken)
+        CompiledPlan plan, IPlanHost host, TimeProvider time, CancellationToken cancellationToken) =>
+        await RunAsync(plan, host, time, asks: null, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Runs the plan. A step of pre or steps whose final verdict is a miss or a hidden address
+    /// files an ask in the queue, when there is one (section 5.1); the run never waits for it.
+    /// </summary>
+    /// <param name="plan">The compiled plan.</param>
+    /// <param name="host">The commands of the host.</param>
+    /// <param name="time">The clock of the run.</param>
+    /// <param name="asks">The ask queue of the site; null when the profile has the asks off.</param>
+    /// <param name="cancellationToken">The token of the run: a cancel stops it like a lost site.</param>
+    /// <returns>The outcome of the run.</returns>
+    public static async Task<PlanRunResult> RunAsync(
+        CompiledPlan plan, IPlanHost host, TimeProvider time, IAskStore? asks, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(time);
 
-        PlanRunner runner = new(plan, host, time);
+        PlanRunner runner = new(plan, host, time, asks);
         long start = time.GetTimestamp();
         await runner.MainAsync(start, cancellationToken).ConfigureAwait(false);
         await runner.SideAsync(plan.Evidence, start, plan.RunTime, cancellationToken).ConfigureAwait(false);
@@ -82,7 +98,9 @@ public sealed class PlanRunner
                 continue;
             }
 
-            StepRecord record = await StepAsync(step, start + Ticks(_plan.RunTime), cancellationToken).ConfigureAwait(false);
+            long deadline = start + Ticks(_plan.RunTime);
+            StepRecord record = await StepAsync(step, deadline, cancellationToken).ConfigureAwait(false);
+            await AskAsync(record, deadline, cancellationToken).ConfigureAwait(false);
             _records.Add(record);
             if (record.Status is StepStatus.Pass)
             {
@@ -94,6 +112,79 @@ public sealed class PlanRunner
                 && record.Why is not ("restart" or "judge") && errors < PlanContract.BreakerErrors;
             stop = goOn ? null : "stopped";
         }
+    }
+
+    // The ask of a main step whose final verdict missed its address (section 5.1): filed, or
+    // found filed before under the same key, once per step; the record ends its line with what
+    // the queue did. Evidence and cleanup never ask, and a run with the asks off asks nothing. The
+    // wait for the lock of the queue never runs past the deadline of the step; with no time left,
+    // nothing is filed.
+    private async Task AskAsync(StepRecord record, long deadline, CancellationToken cancellationToken)
+    {
+        if (_asks is null || !record.IsMain || record.Why is not ("miss" or "hidden") || record.Target.Length is 0)
+        {
+            return;
+        }
+
+        AskRequest request = new()
+        {
+            Plan = _plan.Id,
+            PlanSha256 = _plan.Sha256,
+            Run = _plan.RunId,
+            Step = record.Step.Id,
+            Command = record.Step.Command,
+            Addr = record.Target,
+            Screen = Screen(record.Step),
+            BriefKey = _plan.BriefKey,
+            Why = record.Why,
+        };
+        AskOutcome outcome;
+        long left = deadline - _time.GetTimestamp();
+        try
+        {
+            outcome = left <= 0
+                ? new AskOutcome(AskOutcomeKind.Failed)
+                : await _asks.FileAsync(request, Span(left), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // A queue that failed in a way nobody foresaw, or a run stopped from outside while it
+            // asked: nothing was filed, and the run goes on as it would have.
+            outcome = new AskOutcome(AskOutcomeKind.Failed);
+        }
+
+        record.Ask = outcome.Id;
+        record.AskSuffix = outcome.Kind switch
+        {
+            AskOutcomeKind.Asked or AskOutcomeKind.AlreadyAsked => "; asked " + outcome.Id,
+            AskOutcomeKind.Answered => "; answered " + outcome.Id + ": " + PlanStdout.Own(outcome.Addr ?? string.Empty, 60),
+            AskOutcomeKind.Declined => "; declined " + outcome.Id,
+            AskOutcomeKind.Busy => "; ask queue busy",
+            AskOutcomeKind.Full => "; ask queue full",
+            _ => "; ask not filed",
+        };
+    }
+
+    // The screen of a step: the address of the plan's last open before it, in the order of pre
+    // and steps, up to its '?'; empty when there is none. Plan text, never page text.
+    private string Screen(PlanStep step)
+    {
+        string screen = string.Empty;
+        foreach (PlanStep earlier in _plan.Pre.Concat(_plan.Steps))
+        {
+            if (ReferenceEquals(earlier, step))
+            {
+                break;
+            }
+
+            if (earlier.Command is "open" && earlier.Addr is { } addr)
+            {
+                int query = addr.IndexOf('?', StringComparison.Ordinal);
+                screen = query < 0 ? addr : addr[..query];
+            }
+        }
+
+        return screen;
     }
 
     // The evidence or the cleanup: always tried unless the site went away, within their own time;
@@ -259,6 +350,9 @@ public sealed class PlanRunner
 
     // The ticks of the clock in a span of time.
     private long Ticks(TimeSpan span) => (long)(span.TotalSeconds * _time.TimestampFrequency);
+
+    // The span of time of a count of ticks of the clock.
+    private TimeSpan Span(long ticks) => TimeSpan.FromSeconds((double)ticks / _time.TimestampFrequency);
 
     // The name of a phase as the result file writes it.
     internal static string PhaseName(PlanPhase phase)

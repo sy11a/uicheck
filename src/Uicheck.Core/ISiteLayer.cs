@@ -115,4 +115,14 @@ public interface ISiteLayer
     [CLSCompliant(false)]
     Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IPage page, string text, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<LabeledMatch>>([]);
+
+    /// <summary>
+    /// Tells why an address may not be the answer of an ask (execution contract, section 5.1):
+    /// the command <c>uicheck answer</c> asks after the address passed the plan schema's rule.
+    /// A layer that knows the shapes of its addresses refuses the others; a layer that does
+    /// not keeps the default: none refused.
+    /// </summary>
+    /// <param name="addr">The address of the answer.</param>
+    /// <returns>Null when the address is taken; a short reason otherwise, without the address.</returns>
+    string? AnswerRefusal(string addr) => null;
 }
