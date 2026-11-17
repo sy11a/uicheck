@@ -50,6 +50,25 @@ the grid rows of the page, the save status and row count, and its fields and gri
 display name, control and data type, value). The display names of `UT100000` hold quotes, a line feed and
 invisible code points on purpose: page content is data.
 
+`largeScreen` is `SO301500` "Sales Orders (large)", an entry screen of the size of a real Acumatica sales order
+(issue #120; sizes from public sources only). Page `/screen/SO301500`, wrapper `/ui/wrappers/SO301500`, save
+`POST /api/screen/SO301500/save` (`Saved`, 500 `Error` under `/break-save` like the other saves), bundle and build
+marker like the other screens. All 16 tabs, the More menu (39 actions) and 24 dialogs are in the DOM, hidden until
+opened; the Details grid has 98 columns (15 shown) and 20 rows. `/truth` gives:
+
+| Key | Holds |
+|---|---|
+| `id`, `page`, `wrapper`, `saveRoute`, `action` | `SO301500`, the routes, the Save button id `save` |
+| `saveStatus`, `saveRows` | `Saved`, the 20 Details rows of the save answer |
+| `pageBytes` | the size of the page in bytes |
+| `description` | the summary field Description: view `Document`, name `OrderDesc`, id `edDocument-OrderDesc`, selector, label (empty value) |
+| `shipVia` | the field Ship Via on the Shipping tab (`tabShipping`, hidden until opened): id `edDeliverySettings-ShipVia`, selector, its value |
+| `details` | the Details grid `grid-Transactions` (view `Transactions`): rows, columns, visible columns |
+| `detailsRow` | row 13 of the Details grid: its Inventory ID (unique in the grid), its Quantity, and the cell selectors |
+| `counts` | tabs, direct toolbar buttons, More actions, dialogs, visible summary fields |
+
+`SO301000` and the other routes are unchanged by it (a test pins the SO301000 page and wrapper).
+
 ## sites.json
 
 `lab` is the core site on the lab page; `labacu` adds the acuui layer for the fake screens (open

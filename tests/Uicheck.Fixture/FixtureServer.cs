@@ -479,9 +479,9 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 return;
             }
 
-            if (path is "/api/save")
+            if (path is "/api/save" or LargeScreen.SaveRoute)
             {
-                await WriteTextAsync(context, 200, LabData.SavePayload(build), "application/json", "no-store").ConfigureAwait(false);
+                await WriteTextAsync(context, 200, path is LargeScreen.SaveRoute ? LargeScreen.SavePayload() : LabData.SavePayload(build), "application/json", "no-store").ConfigureAwait(false);
                 return;
             }
 
@@ -655,7 +655,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return true;
         }
 
-        bool isSave = path is "/api/save" ||
+        bool isSave = path is "/api/save" or LargeScreen.SaveRoute ||
             (path.StartsWith("/api/screen/", StringComparison.Ordinal) && path.EndsWith("/save", StringComparison.Ordinal) &&
                 LabData.FindScreen(path["/api/screen/".Length..^"/save".Length]) is not null);
         if (!saveBroken || !isSave)
@@ -740,7 +740,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
 
         if (await HandleEdgeScreensAsync(context, path).ConfigureAwait(false)
-            || await HandleWordScreensAsync(context, path).ConfigureAwait(false))
+            || await HandleWordScreensAsync(context, path).ConfigureAwait(false)
+            || await HandleLargeScreenAsync(context, path, build).ConfigureAwait(false))
         {
             return;
         }
@@ -774,7 +775,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
 
         Match bundle = BundlePath.Match(path);
-        if (bundle.Success && LabData.FindScreen(bundle.Groups["id"].Value) is not null)
+        if (bundle.Success && (LabData.FindScreen(bundle.Groups["id"].Value) is not null || bundle.Groups["id"].Value is LargeScreen.Id))
         {
             // Any hash is served, so a page holding an old bundle url keeps running the old bundle.
             string js = LabData.Resource("screen.bundle.js").Replace(HashPlaceholder, bundle.Groups["hash"].Value, StringComparison.Ordinal);
@@ -810,6 +811,25 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
         string padding = new('x', 5 * 1024 * 1024);
         await WriteTextAsync(context, 200, "{\"containers\":[],\"pad\":\"" + padding + "\"}", "application/json", "no-store").ConfigureAwait(false);
+        return true;
+    }
+
+    // The Acumatica-sized screen SO301500 (LargeScreen): its page is a shell like the other screens, its wrapper
+    // lists every container of the page. Its save route and bundle go with the others.
+    private static async Task<bool> HandleLargeScreenAsync(HttpContext context, string path, string build)
+    {
+        if (path is LargeScreen.PagePath)
+        {
+            await ShellAsync(context, ScreenETag, LargeScreen.PageHtml(build)).ConfigureAwait(false);
+            return true;
+        }
+
+        if (path is not LargeScreen.WrapperPath)
+        {
+            return false;
+        }
+
+        await WriteTextAsync(context, 200, LargeScreen.WrapperJson(), "application/json", "no-store").ConfigureAwait(false);
         return true;
     }
 

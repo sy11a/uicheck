@@ -150,6 +150,7 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
     [InlineData("/api/save")]
     [InlineData("/api/screen/SO301000/save")]
     [InlineData("/api/screen/AR301000/save")]
+    [InlineData("/api/screen/SO301500/save")]
     public async Task BrokenSave_AnswersAn500ThenRepairsOnResetAsync(string savePath)
     {
         string before = await (await PostResponseAsync(savePath, "{}")).Content.ReadAsStringAsync(Ct);

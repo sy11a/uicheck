@@ -185,6 +185,47 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Truth_LargeScreenFactsMatchItsPageAsync()
+    {
+        JsonElement large = (await ControlJsonAsync(HttpMethod.Get, "/truth")).GetProperty("largeScreen");
+        using HttpResponseMessage page = await SendAsync(HttpMethod.Get, _site, large.GetProperty("page").GetString()!);
+        byte[] bytes = await page.Content.ReadAsByteArrayAsync(Ct);
+        string html = System.Text.Encoding.UTF8.GetString(bytes);
+        using HttpResponseMessage save = await SendAsync(HttpMethod.Post, _site, large.GetProperty("saveRoute").GetString()!);
+        string saved = await save.Content.ReadAsStringAsync(Ct);
+        JsonElement description = large.GetProperty("description");
+        JsonElement shipVia = large.GetProperty("shipVia");
+        JsonElement details = large.GetProperty("details");
+        JsonElement row = large.GetProperty("detailsRow");
+        string shipping = LargeScreenTests.Section(html, $"<qp-tab id=\"{shipVia.GetProperty("tabId").GetString()}\"", "</qp-tab>");
+        string grid = LargeScreenTests.Section(html, $"<qp-grid id=\"{details.GetProperty("grid").GetString()}\"", "</qp-grid>");
+        string row13 = LargeScreenTests.Section(grid, "<tr data-row=\"13\">", "</tr>");
+        string itemCell = $"_InventoryID_editor\">{row.GetProperty("inventoryId").GetString()}</td>";
+
+        Assert.Equal("SO301500", large.GetProperty("id").GetString());
+        Assert.Equal("/api/screen/SO301500/save", large.GetProperty("saveRoute").GetString());
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+        Assert.Contains("\"status\":\"Saved\"", saved, StringComparison.Ordinal);
+        Assert.Equal("Saved", large.GetProperty("saveStatus").GetString());
+        Assert.Equal(bytes.Length, large.GetProperty("pageBytes").GetInt32());
+        Assert.Equal("#edDocument-OrderDesc", description.GetProperty("selector").GetString());
+        Assert.Contains($"<label for=\"{description.GetProperty("id").GetString()}\">Description</label>", html, StringComparison.Ordinal);
+        Assert.Equal("Shipping", shipVia.GetProperty("tab").GetString());
+        Assert.False(string.IsNullOrEmpty(shipVia.GetProperty("value").GetString()));
+        Assert.Contains($"<label for=\"{shipVia.GetProperty("id").GetString()}\">Ship Via</label>", shipping, StringComparison.Ordinal);
+        Assert.Contains($"id=\"{shipVia.GetProperty("id").GetString()}\" type=\"text\" value=\"{shipVia.GetProperty("value").GetString()}\"", shipping, StringComparison.Ordinal);
+        Assert.Equal(20, details.GetProperty("rows").GetInt32());
+        Assert.Equal(details.GetProperty("rows").GetInt32(), grid.Split("<tr data-row=").Length - 1);
+        Assert.Equal(13, row.GetProperty("row").GetInt32());
+        Assert.Contains(itemCell, row13, StringComparison.Ordinal);
+        Assert.Equal(1, html.Split(itemCell).Length - 1);
+        Assert.Contains($"_Quantity_editor\">{row.GetProperty("quantity").GetString()}</td>", row13, StringComparison.Ordinal);
+        Assert.Equal(39, large.GetProperty("counts").GetProperty("moreActions").GetInt32());
+        Assert.Equal(16, large.GetProperty("counts").GetProperty("tabs").GetInt32());
+        Assert.Equal(24, large.GetProperty("counts").GetProperty("dialogs").GetInt32());
+    }
+
+    [Fact]
     public async Task Control_UnknownRouteIs404AndWrongMethodIs405Async()
     {
         using HttpResponseMessage unknown = await SendAsync(HttpMethod.Get, _control, "/");

@@ -44,6 +44,71 @@ internal static class Truth
                 cookie = "lab_session",
             },
             screens = LabData.Screens.Select(s => Screen(s)).ToArray(),
+            largeScreen = Large(),
+        };
+    }
+
+    // SO301500, the Acumatica-sized screen (LargeScreen): the facts a grader checks, and the sizes of the page.
+    private static object Large()
+    {
+        const int row = 13;
+        using JsonDocument save = JsonDocument.Parse(LargeScreen.SavePayload());
+        string page = LargeScreen.PageHtml(AnyBuild);
+        return new
+        {
+            id = LargeScreen.Id,
+            title = LargeScreen.Title,
+            page = LargeScreen.PagePath,
+            wrapper = LargeScreen.WrapperPath,
+            saveRoute = LargeScreen.SaveRoute,
+            action = ScreenDef.ActionId,
+            saveStatus = save.RootElement.GetProperty("status").GetString(),
+            saveRows = save.RootElement.GetProperty("rows").GetArrayLength(),
+            pageBytes = System.Text.Encoding.UTF8.GetByteCount(page),
+            description = new
+            {
+                view = LargeScreen.SummaryView,
+                name = LargeScreen.DescriptionName,
+                id = LargeScreen.DescriptionId,
+                selector = "#" + LargeScreen.DescriptionId,
+                label = "Description",
+            },
+            shipVia = new
+            {
+                tab = LargeScreen.ShippingTab,
+                tabId = LargeScreen.TabId(LargeScreen.ShippingTab),
+                view = LargeScreen.ShipViaView,
+                name = LargeScreen.ShipViaName,
+                id = LargeScreen.ShipViaId,
+                selector = "#" + LargeScreen.ShipViaId,
+                label = "Ship Via",
+                value = LargeScreen.ShipViaValue,
+            },
+            details = new
+            {
+                tab = "Details",
+                view = LargeScreen.DetailsView,
+                grid = LargeScreen.DetailsGridId,
+                rows = LargeScreen.DetailsRows,
+                columns = LargeScreen.DetailsColumnCount,
+                visibleColumns = LargeScreen.DetailsVisibleColumnCount,
+            },
+            detailsRow = new
+            {
+                row,
+                inventoryId = LargeScreen.DetailsCell(row, "InventoryID"),
+                quantity = LargeScreen.DetailsCell(row, "Quantity"),
+                inventoryIdSelector = LargeScreen.DetailsCellSelector(row, "InventoryID"),
+                quantitySelector = LargeScreen.DetailsCellSelector(row, "Quantity"),
+            },
+            counts = new
+            {
+                tabs = LargeScreen.TabCount,
+                toolbarButtons = LargeScreen.ToolbarButtonCount,
+                moreActions = LargeScreen.MoreActionCount,
+                dialogs = LargeScreen.DialogCount,
+                summaryVisibleFields = LargeScreen.SummaryVisibleFieldCount,
+            },
         };
     }
 

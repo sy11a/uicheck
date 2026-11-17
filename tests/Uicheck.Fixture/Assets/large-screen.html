@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__SCREEN_ID__ - __TITLE__</title>
+<style>
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 13px/1.4 "Segoe UI", Arial, sans-serif; color: #1f2933; }
+  .qp-shell { display: flex; min-height: 100vh; }
+  #mainMenu { width: 220px; flex: none; background: #26323f; color: #fff; padding: 8px 0; overflow-y: auto; }
+  #mainMenu a { display: block; color: #e4e8ec; text-decoration: none; padding: 3px 14px; }
+  #mainMenu ul { list-style: none; margin: 0; padding: 0; }
+  #mainMenu ul ul a { padding-left: 28px; font-size: 12px; }
+  #screen { flex: 1; min-width: 0; padding: 0 12px 24px; }
+  .qp-title-bar, .qp-toolbar, .qp-info-area { display: flex; align-items: center; gap: 6px; padding: 6px 0; flex-wrap: wrap; }
+  .qp-title-bar h1 { font-size: 18px; margin: 0 12px 0 0; }
+  .qp-toolbar-more { position: relative; }
+  #menuMore { position: absolute; z-index: 5; background: #fff; border: 1px solid #c9ced6; padding: 6px; min-width: 260px; }
+  #menuMore button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 2px 6px; }
+  .qp-menu-caption { font-weight: 600; color: #52606d; margin-top: 4px; }
+  qp-template { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 6px 18px; }
+  qp-fieldset { display: block; border: 1px solid #e4e7eb; padding: 6px 10px; margin: 6px 0; }
+  field { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+  field label { width: 150px; flex: none; color: #52606d; }
+  .num { text-align: right; }
+  qp-tabbar, qp-tab, qp-grid, qp-panel { display: block; }
+  .qp-tabbar-header { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid #c9ced6; margin-top: 10px; }
+  .qp-tabbar-header [aria-selected="true"] { border-bottom: 2px solid #0b6bcb; font-weight: 600; }
+  .qp-grid-toolbar, .qp-grid-footer { display: flex; gap: 4px; padding: 4px 0; flex-wrap: wrap; }
+  .qp-grid-scroll { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #dcdfe4; padding: 2px 6px; text-align: left; white-space: nowrap; }
+  #sidePanel { width: 40px; flex: none; border-left: 1px solid #c9ced6; padding: 6px 2px; }
+  qp-panel { position: fixed; z-index: 10; top: 60px; left: 50%; transform: translateX(-50%); background: #fff; border: 1px solid #9aa5b1; padding: 10px; max-width: 90vw; max-height: 80vh; overflow: auto; }
+</style>
+</head>
+<body data-screen="__SCREEN_ID__">
+<!--BODY-->
+<script>
+(function () {
+  'use strict';
+  function show(el, on) { if (!el) { return; } if (on) { el.removeAttribute('hidden'); } else { el.setAttribute('hidden', ''); } }
+  function closeMore() {
+    show(document.getElementById('menuMore'), false);
+    document.getElementById('toolbarMore').setAttribute('aria-expanded', 'false');
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button, a');
+    if (!t) { return; }
+    if (t.getAttribute('role') === 'tab') {
+      t.closest('[role="tablist"]').querySelectorAll('[role="tab"]').forEach(function (b) {
+        var on = b === t;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        show(document.getElementById(b.getAttribute('aria-controls')), on);
+      });
+      return;
+    }
+    if (t.id === 'toolbarMore') {
+      var menu = document.getElementById('menuMore');
+      var open = menu.hasAttribute('hidden');
+      show(menu, open);
+      t.setAttribute('aria-expanded', open ? 'true' : 'false');
+      return;
+    }
+    if (t.hasAttribute('data-open')) {
+      show(document.getElementById(t.getAttribute('data-open')), true);
+      closeMore();
+      return;
+    }
+    if (t.hasAttribute('data-close')) {
+      show(t.closest('qp-panel'), false);
+      return;
+    }
+    if (t.hasAttribute('aria-expanded') && t.hasAttribute('aria-controls')) {
+      var sub = document.getElementById(t.getAttribute('aria-controls'));
+      var expand = sub.hasAttribute('hidden');
+      show(sub, expand);
+      t.setAttribute('aria-expanded', expand ? 'true' : 'false');
+      e.preventDefault();
+      return;
+    }
+    if (t.getAttribute('role') === 'menuitem') {
+      closeMore();
+    }
+  });
+})();
+</script>
+<script src="/Scripts/Screens/__SCREEN_ID__.__HASH__.bundle.js" defer></script>
+</body>
+</html>

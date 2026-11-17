@@ -23,6 +23,7 @@
     <EmbeddedResource Include="Assets\app.js" LogicalName="app.js" />
     <EmbeddedResource Include="Assets\screen.html" LogicalName="screen.html" />
     <EmbeddedResource Include="Assets\screen.bundle.js" LogicalName="screen.bundle.js" />
+    <EmbeddedResource Include="Assets\large-screen.html" LogicalName="large-screen.html" />
   </ItemGroup>
 
 </Project>
