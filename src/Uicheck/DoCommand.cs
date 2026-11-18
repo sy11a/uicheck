@@ -202,7 +202,8 @@ internal static class DoCommand
         }
 
         // The site and the session belong to the do command: a step does not name its own.
-        ParseResult parsed = rootCommand.Parse(words);
+        // A word that starts with '@' stays a plain word: no response file is read (#148).
+        ParseResult parsed = StepCommands.Parse(rootCommand, words);
         if (parsed.Errors.Count > 0 ||
             parsed.Action is HelpAction ||
             !string.Equals(parsed.CommandResult.Command.Name, words[0], StringComparison.Ordinal) ||

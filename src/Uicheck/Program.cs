@@ -44,8 +44,12 @@ internal static partial class Program
     internal static int Run(string[] args)
     {
         RootCommand rootCommand = BuildRootCommand(
-            out HostCommand host, out RunCommand run, out Option<string> site, out Option<string> session);
-        ParseResult parseResult = rootCommand.Parse(args);
+            out HostCommand host,
+            out RunCommand run,
+            out StepCommands steps,
+            out Option<string> site,
+            out Option<string> session);
+        ParseResult parseResult = StepCommands.Parse(rootCommand, args);
         if (parseResult.Errors.Count > 0)
         {
             // A wrong command line is a usage error, and it says so on one line (decision 0002 B2).
@@ -85,6 +89,13 @@ internal static partial class Program
             return (int)ExitCode.Usage;
         }
 
+        return Dispatch(parseResult, profile, host, run, steps);
+    }
+
+    // The command the command line asked for, with the profile of its site.
+    private static int Dispatch(
+        ParseResult parseResult, SiteProfile? profile, HostCommand host, RunCommand run, StepCommands steps)
+    {
         // The host runs outside the pipeline of the command line: the pipeline takes the
         // signals of the terminal itself and ends the process two seconds after them, and
         // a host that a client started must survive the Ctrl+C of the terminal. The host
@@ -98,6 +109,13 @@ internal static partial class Program
         if (run.Matches(parseResult))
         {
             return run.Run(parseResult, profile);
+        }
+
+        // A plan run runs outside the pipeline too: a signal interrupts it, and the process
+        // waits for its result file (issue #151).
+        if (steps.MatchesPlanRun(parseResult))
+        {
+            return steps.RunPlan(parseResult);
         }
 
         return parseResult.Invoke();
@@ -159,7 +177,11 @@ internal static partial class Program
 
     // The root command with its subcommands and its global options.
     private static RootCommand BuildRootCommand(
-        out HostCommand host, out RunCommand run, out Option<string> site, out Option<string> sessionOption)
+        out HostCommand host,
+        out RunCommand run,
+        out StepCommands steps,
+        out Option<string> site,
+        out Option<string> sessionOption)
     {
         RootCommand rootCommand = new("Question-shaped UI checks for an agent");
 
@@ -187,7 +209,7 @@ internal static partial class Program
         InstallBrowsersCommand.Add(rootCommand);
         IReadOnlyDictionary<string, Func<ParseResult, string[]>> browser =
             AddHostCommands(rootCommand, siteOption, session);
-        StepCommands.Add(rootCommand, siteOption, session, browser);
+        steps = StepCommands.Add(rootCommand, siteOption, session, browser);
         host = AddHost(rootCommand, siteOption);
 
         site = siteOption;

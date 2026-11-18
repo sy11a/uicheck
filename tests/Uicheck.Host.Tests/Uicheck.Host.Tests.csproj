@@ -49,6 +49,8 @@
     <!-- The one builder of the test results files the fake children write. -->
     <Compile Include="..\Uicheck.Core.Tests\Run\TrxText.cs" Link="Template\TrxText.cs" />
     <Compile Include="..\Uicheck.Core.Tests\Run\TrxTest.cs" Link="Template\TrxTest.cs" />
+    <!-- The scripted host of the CLI tests (open and cache): the plan run of PlanRunSignalTests talks to it. -->
+    <Compile Include="..\Uicheck.Cli.Tests\FakeHost.cs" Link="Cli\FakeHost.cs" />
   </ItemGroup>
 
   <ItemGroup>

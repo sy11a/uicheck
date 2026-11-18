@@ -119,8 +119,8 @@ internal sealed class RunCommand
 
     // Takes the signals that stop a run: the default action of each goes away (the process
     // is not ended by it), and the run is cancelled instead. A signal the system does not
-    // offer is left as it is.
-    private static List<PosixSignalRegistration> TakeSignals(CancellationTokenSource stop)
+    // offer is left as it is. The plan run takes the same signals (PlanCommand).
+    internal static List<PosixSignalRegistration> TakeSignals(CancellationTokenSource stop)
     {
         List<PosixSignalRegistration> taken = [];
         foreach (PosixSignal signal in _stopSignals)
@@ -388,7 +388,8 @@ internal sealed class RunCommand
         (int)Math.Round(TimeProvider.System.GetElapsedTime(start).TotalSeconds, MidpointRounding.AwayFromZero);
 
     // The line of the answer on the console; a console that is gone leaves the code alone.
-    private static void Say(string line)
+    // The plan run writes its lines the same way (PlanCommand).
+    internal static void Say(string line)
     {
         try
         {
