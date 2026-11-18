@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
 
@@ -64,6 +65,21 @@ internal sealed class CliSandbox : IDisposable
     {
         MakeStateRoot();
         MakeOwnerOnly(StateOf(site));
+    }
+
+    // The end of the summary line of a plan run, as a pattern: " result " and the result file of the plan, either its full
+    // path under <state>/<site>/plans/results ('/' or '\') or its file name alone when the path does not fit the line.
+    public static string ResultTailPattern(string site, string id)
+    {
+        return @" result (?:\S+[/\\]" + Regex.Escape(SitePaths.SafeName(site)) + @"[/\\]plans[/\\]results[/\\])?" + Regex.Escape(id)
+            + @"-\d{8}-\d{9}-[a-z0-9]{6}\.json$";
+    }
+
+    // The result file a summary line names: its full path, or its file name alone under <state>/<site>/plans/results.
+    public string ResultPathOf(string site, string summary)
+    {
+        string shown = summary[(summary.LastIndexOf(" result ", StringComparison.Ordinal) + " result ".Length)..];
+        return Path.IsPathRooted(shown) ? shown : Path.Combine(StateOf(site), "plans", "results", shown);
     }
 
     // Prepares spill 1 of a session through the writer, in an owner-only state directory.

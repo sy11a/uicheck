@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Xunit;
 
 namespace Uicheck.Cli.Tests;
@@ -7,7 +8,6 @@ namespace Uicheck.Cli.Tests;
 // content of the file it names is never read. The file holds one word that would pass every check, so that a read of it
 // would change the answer: the host would get the word of the file instead of the '@' word.
 [Collection("console")]
-[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public sealed class ResponseFileTests
 {
     // The content of the file: a plain word, a valid target and a valid session name.
@@ -36,7 +36,8 @@ public sealed class ResponseFileTests
         await using FakeHost host = await FakeHost.StartAsync(sandbox.StatePath, "default");
         string word = "@" + WriteWords(sandbox);
 
-        (int code, string output, string error) = sandbox.Run("do", "open " + word);
+        // Single quotes keep the word as it is for the step splitter (the backslashes of a Windows path too).
+        (int code, string output, string error) = sandbox.Run("do", "open '" + word + "'");
 
         Assert.Equal((0, word + " loaded\n", string.Empty), (code, output, error));
         Assert.Equal(["default open " + word], host.Requests);
@@ -73,8 +74,9 @@ public sealed class ResponseFileTests
 
         (int code, string output, string error) = sandbox.Run("plan", "run", "@" + words);
 
-        // "@/..." is a relative path below a directory "@" that is not there.
-        Assert.Equal((2, "plan refused: plan file not read: DirectoryNotFoundException\n", string.Empty), (code, output, error));
+        // "@/..." is a relative path below a directory "@" that is not there; "@C:\..." is no valid path on Windows.
+        string why = OperatingSystem.IsWindows() ? "IOException" : "DirectoryNotFoundException";
+        Assert.Equal((2, "plan refused: plan file not read: " + why + "\n", string.Empty), (code, output, error));
         Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
@@ -87,8 +89,8 @@ public sealed class ResponseFileTests
         string plan = Path.Combine(sandbox.Root, "plan.json");
         File.WriteAllText(
             plan,
-            "{\"contract\":\"uicheck-plan/1\",\"id\":\"p1\",\"site\":\"lab\",\"steps\":[{\"id\":\"s1\",\"cmd\":\"get\",\"addr\":\""
-            + word + "\"}]}");
+            "{\"contract\":\"uicheck-plan/1\",\"id\":\"p1\",\"site\":\"lab\",\"steps\":[{\"id\":\"s1\",\"cmd\":\"get\",\"addr\":"
+            + JsonSerializer.Serialize(word) + "}]}");
 
         (int code, string output, string error) = sandbox.Run("plan", "run", plan);
 

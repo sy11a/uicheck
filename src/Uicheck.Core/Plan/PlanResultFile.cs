@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -37,23 +38,61 @@ public static class PlanResultFile
         ArgumentNullException.ThrowIfNull(stateDirectory);
         ArgumentNullException.ThrowIfNull(result);
         path = null;
+        string? temporary = null;
         try
         {
             string directory = Directory(stateDirectory, "plans");
             directory = Directory(directory, "results");
             string name = result.Plan.Id + "-" + result.Plan.RunId["r-".Length..] + ".json";
             string target = Path.Combine(directory, name);
-            using (FileStream stream = new(target, ParkFile.CreateNewOptions()))
+
+            // Made new under a random name no lookup reads (never a <id>-*.json), then renamed to
+            // the target without overwrite. FileMode.CreateNew straight at the target refuses a
+            // link only on Unix (O_CREAT|O_EXCL fails on any link); on Windows CreateFileW
+            // CREATE_NEW follows a dangling link and makes its target. So a link (dangling or not)
+            // or a reparse point at the target is refused before the rename, and the rename itself
+            // never follows nor replaces what stands there: File.Move with overwrite false is
+            // MoveFileEx without MOVEFILE_REPLACE_EXISTING on Windows (fails on any existing entry,
+            // a link included) and link(2) then unlink(2) on Unix (EEXIST). The random part is 48
+            // bits from the system's CSPRNG (as AskStore's names).
+            temporary = Path.Combine(
+                directory, "." + name + "." + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6)) + ".tmp");
+            using (FileStream stream = new(temporary, ParkFile.CreateNewOptions()))
             {
                 stream.Write(Bytes(result));
             }
 
+            ParkFile.RefuseLinkOrOther(target);
+            File.Move(temporary, target, overwrite: false);
+            temporary = null;
             path = target;
             return null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return "result file not written: " + exception.GetType().Name;
+        }
+        finally
+        {
+            Remove(temporary);
+        }
+    }
+
+    // Removes the temporary file of a result that was not renamed; quietly.
+    private static void Remove(string? temporary)
+    {
+        if (temporary is null)
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(temporary);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The name is no result file's: a leftover is never read.
         }
     }
 

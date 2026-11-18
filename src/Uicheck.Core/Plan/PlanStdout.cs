@@ -67,15 +67,18 @@ public static class PlanStdout
             + (result.Plan.From is { } from ? " from " + from : string.Empty);
         string where = resultPath is null ? " result not written" : " result " + PageText.LocalPath(resultPath, 200);
         string line = head + first + tail + where;
-        if (line.Length > PlanContract.MaxSummaryChars)
-        {
-            line = head + tail + where;
-        }
-
         if (line.Length > PlanContract.MaxSummaryChars && resultPath is not null)
         {
-            // A path too long for the line: the name of the file alone, under <state>/<site>/plans/results.
-            line = head + tail + " result " + PageText.LocalPath(Path.GetFileName(resultPath), 80);
+            // A path too long for the line (a Windows path under AppData often is): the name of the
+            // file alone, under <state>/<site>/plans/results; the first non-pass step stays.
+            where = " result " + PageText.LocalPath(Path.GetFileName(resultPath), 80);
+            line = head + first + tail + where;
+        }
+
+        if (line.Length > PlanContract.MaxSummaryChars)
+        {
+            // Still too long: the first non-pass step goes, which the lines below show anyway.
+            line = head + tail + where;
         }
 
         return PageText.CutBetweenCodePoints(line, PlanContract.MaxSummaryChars);

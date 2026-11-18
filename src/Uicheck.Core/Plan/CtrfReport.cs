@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Uicheck.Core.Park;
 
@@ -32,7 +33,10 @@ public static class CtrfReport
         {
             string full = Path.GetFullPath(path);
             string directory = Path.GetDirectoryName(full) ?? throw new IOException("no directory");
-            temporary = Path.Combine(directory, "." + Path.GetFileName(full) + "." + PlanPlaceholders.NewNonce() + ".tmp");
+            // 12 hex characters (48 bits) from the system's CSPRNG, as AskStore's names.
+            temporary = Path.Combine(
+                directory,
+                "." + Path.GetFileName(full) + "." + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6)) + ".tmp");
             using (FileStream stream = new(temporary, ParkFile.CreateNewOptions()))
             {
                 stream.Write(Bytes(result, startedAt));

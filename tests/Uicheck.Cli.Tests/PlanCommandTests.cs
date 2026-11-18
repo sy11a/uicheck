@@ -7,7 +7,6 @@ namespace Uicheck.Cli.Tests;
 // exit 2 that run nothing, --from without a previous run, --session refused, and a run through a fake host of the site
 // (the real pipe; "open" and "cache" scripted) with its session, its result file, its CTRF report and its exit.
 [Collection("console")]
-[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public sealed class PlanCommandTests
 {
     private const string Plan =
@@ -159,14 +158,18 @@ public sealed class PlanCommandTests
         Assert.Equal((0, string.Empty), (code, error));
         string[] lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         string result = Assert.Single(lines);
-        Assert.Matches(@"^plan p1: 2/2 pass 0 fail 0 skip \d+\.\ds exit 0 result .*/plans/results/p1-\d{8}-\d{9}-[a-z0-9]{6}\.json$", result);
+        Assert.Matches(@"^plan p1: 2/2 pass 0 fail 0 skip \d+\.\ds exit 0" + CliSandbox.ResultTailPattern("lab", "p1"), result);
         string nonce = result[^11..^5];
         Assert.Equal(["plan-p1 open SO301000?OrderNbr=SO1 " + nonce, "plan-p1 cache", "plan-p1 open /"], host.Requests);
-        string path = result[(result.IndexOf(" result ", StringComparison.Ordinal) + 8)..];
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        string path = sandbox.ResultPathOf("lab", result);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(ctrf));
+        }
+
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
         Assert.Equal("plan-p1", document.RootElement.GetProperty("session").GetString());
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(ctrf));
         using JsonDocument report = JsonDocument.Parse(await File.ReadAllBytesAsync(ctrf, TestContext.Current.CancellationToken));
         Assert.Equal(2, report.RootElement.GetProperty("results").GetProperty("summary").GetProperty("passed").GetInt32());
     }
@@ -182,7 +185,9 @@ public sealed class PlanCommandTests
         (int code, string output, _) = sandbox.Run("--site", "other", "plan", "run", WritePlan(sandbox, Plan));
 
         Assert.Equal(0, code);
-        Assert.Contains("/other/plans/results/p1-", output, StringComparison.Ordinal);
+        string summary = output.Split('\n', StringSplitOptions.RemoveEmptyEntries)[0];
+        Assert.Matches(CliSandbox.ResultTailPattern("other", "p1"), summary);
+        Assert.True(File.Exists(sandbox.ResultPathOf("other", summary)), summary);
         Assert.Equal(3, host.Requests.Count);
     }
 
@@ -223,7 +228,7 @@ public sealed class PlanCommandTests
         Assert.Equal((0, 0), (first, code));
         Assert.Matches(@"^plan p1: 1/1 pass 0 fail 0 skip \d+\.\ds exit 0 from s2 result .*-" + nonce + @"\.json\n$", output);
         Assert.Equal("plan-p1 open SO301000?n=SO1 " + nonce, host.Requests[^2]);
-        string path = output.TrimEnd('\n')[(output.IndexOf(" result ", StringComparison.Ordinal) + 8)..];
+        string path = sandbox.ResultPathOf("lab", output.TrimEnd('\n'));
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
         Assert.Matches("^r-\\d{8}-\\d{9}-" + nonce + "$", document.RootElement.GetProperty("resumedFrom").GetString());
         Assert.Equal("s2", document.RootElement.GetProperty("from").GetString());

@@ -10,7 +10,6 @@ namespace Uicheck.Cli.Tests;
 // exit 1, the entry refused by the plan schema's rule or by the layer of the site; and `plan run` filing an ask only
 // when the profile says "ask": true.
 [Collection("console")]
-[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public sealed class AskCommandTests
 {
     private const string Usage = "answer takes <q> and exactly one of <entry.json>, --none, --cancel\n";
@@ -92,7 +91,11 @@ public sealed class AskCommandTests
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllBytesAsync(AskPath(sandbox, 1), TestContext.Current.CancellationToken));
         Assert.Equal("accepted", document.RootElement.GetProperty("state").GetString());
         Assert.Equal("{\"addr\":\"Document.ShipVia\"}", document.RootElement.GetProperty("answer").GetRawText());
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(AskPath(sandbox, 1)));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(AskPath(sandbox, 1)));
+        }
+
         Assert.Equal((0, "no open asks\n"), Pick(sandbox.Run("asks", "--site", "lab")));
     }
 

@@ -10,7 +10,7 @@ namespace Uicheck.Core.Tests.Plan;
 // The ask queue of a site (execution contract, section 5.1): <state>/asks/q-<n>.json, 0600 under a 0700 directory,
 // contract uicheck-ask/1; the key (briefKey or "", screen, cmd, addr); lookups before filing; answers, declines and
 // cancels of open asks only; the caps; bad files ignored and listed as bad; the lock and its 5 s wait; numbers never reused (max(mark + 1, max(n) + 1), the mark in asks/next).
-[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+// The modes are Unix permissions: on Windows they are neither set up nor checked, the rest of each test runs.
 public sealed class AskStoreTests : IDisposable
 {
     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -31,14 +31,23 @@ public sealed class AskStoreTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task File_FirstAsk_IsQ1InAsksQ1JsonForTheUserAloneAsync()
+    public async Task File_FirstAsk_IsQ1InAsksQ1JsonAsync()
     {
         AskOutcome outcome = await FileAsync(Store(), Request(), Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 1, "q1"), (outcome.Kind, outcome.Number, outcome.Id));
-        string file = Path.Combine(Asks, "q-1.json");
-        Assert.True(File.Exists(file));
-        Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(file));
+        Assert.True(File.Exists(Path.Combine(Asks, "q-1.json")));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task File_FirstAsk_IsForTheUserAloneAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+
+        _ = await FileAsync(Store(), Request(), Token);
+
+        Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(Path.Combine(Asks, "q-1.json")));
         Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(Asks));
     }
 
@@ -130,6 +139,11 @@ public sealed class AskStoreTests : IDisposable
         Assert.Equal("accepted", document.RootElement.GetProperty("state").GetString());
         Assert.Equal("{\"addr\":\"Document.ShipVia\"}", document.RootElement.GetProperty("answer").GetRawText());
         Assert.Equal("2026-01-01T12:00:00Z", document.RootElement.GetProperty("answered").GetString());
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(Path.Combine(Asks, "q-1.json")));
     }
 
@@ -373,8 +387,11 @@ public sealed class AskStoreTests : IDisposable
     }
 
     [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task File_FirstAsk_WritesTheMarkForTheUserAloneAsync()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+
         _ = await FileAsync(Store(), Request(), Token);
 
         Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(MarkPath));
@@ -663,6 +680,11 @@ public sealed class AskStoreTests : IDisposable
     private void MakeAsks()
     {
         _ = Directory.CreateDirectory(Asks);
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         File.SetUnixFileMode(Asks, OwnerOnlyDirectory);
     }
 

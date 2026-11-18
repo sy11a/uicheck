@@ -71,4 +71,32 @@ public static class ParkFile
 
         return info.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
+
+    // Throws when a link (dangling or not), a reparse point or a directory stands at the path a
+    // file is renamed to; anything else passes here. This is no full "regular file" test: on Unix
+    // .NET never sets FileAttributes.Device, so a FIFO, socket or device node passes. The real
+    // guard for any entry that is no link is the rename without overwrite that follows (MoveFileEx
+    // without MOVEFILE_REPLACE_EXISTING on Windows, link(2) failing with EEXIST on Unix), which
+    // refuses whatever stands there. The look never follows a link: FileSystemInfo.LinkTarget reads
+    // the link itself and is non-null for a dangling one too, where File.Exists is false on Windows
+    // (a dangling link names no file there) and FileMode.CreateNew (CreateFileW CREATE_NEW) follows
+    // the reparse point and makes its target. On Unix CreateNew is O_CREAT|O_EXCL, which fails on
+    // any link: this check keeps both systems the same.
+    internal static void RefuseLinkOrOther(string path)
+    {
+        const FileAttributes NotRegular = FileAttributes.Directory | FileAttributes.Device | FileAttributes.ReparsePoint;
+        FileInfo info = new(path);
+        if (info.LinkTarget is not null)
+        {
+            throw new IOException("a link stands where the file goes");
+        }
+
+        bool there = info.Exists || Directory.Exists(path);
+        if (!there || (info.Attributes & NotRegular) is FileAttributes.None)
+        {
+            return;
+        }
+
+        throw new IOException("no regular file stands where the file goes");
+    }
 }

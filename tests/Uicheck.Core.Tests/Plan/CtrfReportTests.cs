@@ -8,8 +8,8 @@ namespace Uicheck.Core.Tests.Plan;
 
 // The CTRF 0.2.0 report of a run (section 3): one test per step of pre and steps, pass -> passed, fail -> failed,
 // skipped -> skipped, error -> other; written new for the user alone and renamed over its path, so a link at the path
-// is replaced, never followed (security review, finding 2).
-[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+// is replaced, never followed (security review, finding 2). The modes are Unix permissions: on Windows they are neither
+// set up nor checked.
 public sealed class CtrfReportTests : IDisposable
 {
     private static readonly DateTimeOffset _started = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
@@ -48,21 +48,46 @@ public sealed class CtrfReportTests : IDisposable
     }
 
     [Fact]
-    public async Task Write_NewPath_MakesTheFileForTheUserAloneAsync()
+    public async Task Write_NewPath_MakesTheReportAndNothingElseAsync()
     {
         string path = Path.Combine(_temp.Path, "report.json");
 
         Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
 
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
         Assert.Equal("CTRF", document.RootElement.GetProperty("reportFormat").GetString());
         Assert.Equal(["report.json"], Directory.EnumerateFileSystemEntries(_temp.Path).Select(entry => Path.GetFileName(entry)), StringComparer.Ordinal);
     }
 
     [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task Write_NewPath_MakesTheFileForTheUserAloneAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+        string path = Path.Combine(_temp.Path, "report.json");
+
+        Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+    }
+
+    [Fact]
+    public async Task Write_ExistingFile_IsReplacedByTheReportAsync()
+    {
+        string path = Path.Combine(_temp.Path, "report.json");
+        await File.WriteAllTextAsync(path, "old", TestContext.Current.CancellationToken);
+
+        Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
+
+        Assert.StartsWith("{\"reportFormat\":\"CTRF\"", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(["report.json"], Directory.EnumerateFileSystemEntries(_temp.Path).Select(entry => Path.GetFileName(entry)), StringComparer.Ordinal);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task Write_ExistingFileOpenToOthers_EndsTheUsersAloneAsync()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         string path = Path.Combine(_temp.Path, "report.json");
         await File.WriteAllTextAsync(path, "old", TestContext.Current.CancellationToken);
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
@@ -91,7 +116,11 @@ public sealed class CtrfReportTests : IDisposable
         Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
 
         Assert.Null(new FileInfo(path).LinkTarget);
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        }
+
         Assert.StartsWith("{\"reportFormat\":\"CTRF\"", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Equal(targetExists, File.Exists(victim));
         Assert.Equal(targetExists ? "keep" : null, targetExists ? await File.ReadAllTextAsync(victim, TestContext.Current.CancellationToken) : null);

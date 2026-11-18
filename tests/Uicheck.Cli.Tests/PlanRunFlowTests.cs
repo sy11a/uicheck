@@ -16,7 +16,6 @@ namespace Uicheck.Cli.Tests;
 // of the fixture, signed in: a field check, a save check, a failing plan with its exact non-pass lines, a resume with
 // --from and a CTRF report.
 [Collection("console")]
-[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public sealed partial class PlanRunFlowTests : IAsyncLifetime
 {
     private const string Head = "{\"contract\":\"uicheck-plan/1\",\"site\":\"lab\",\"targets\":[\"SO301000\"],";
@@ -193,7 +192,11 @@ public sealed partial class PlanRunFlowTests : IAsyncLifetime
 
         Assert.Equal(0, code);
         _ = Assert.Single(lines);
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(ctrf));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(ctrf));
+        }
+
         using JsonDocument report = JsonDocument.Parse(await File.ReadAllBytesAsync(ctrf, TestContext.Current.CancellationToken));
         JsonElement results = report.RootElement.GetProperty("results");
         Assert.Equal("0.2.0", report.RootElement.GetProperty("specVersion").GetString());
@@ -211,13 +214,16 @@ public sealed partial class PlanRunFlowTests : IAsyncLifetime
     [GeneratedRegex(@"-(?<nonce>[a-z0-9]{6})\.json$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Nonce { get; }
 
-    private static string SummaryOf(string id, string middle) =>
-        "^plan " + id + ": " + middle + @" result /\S+/lab/plans/results/" + id + @"-\d{8}-\d{9}-[a-z0-9]{6}\.json$";
+    private static string SummaryOf(string id, string middle) => "^plan " + id + ": " + middle + CliSandbox.ResultTailPattern("lab", id);
 
-    private static async Task<JsonDocument> ResultAsync(string summary)
+    private async Task<JsonDocument> ResultAsync(string summary)
     {
-        string path = summary[(summary.LastIndexOf(" result ", StringComparison.Ordinal) + 8)..];
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        string path = _sandbox.ResultPathOf("lab", summary);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        }
+
         return JsonDocument.Parse(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
     }
 

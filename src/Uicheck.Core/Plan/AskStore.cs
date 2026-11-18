@@ -617,6 +617,10 @@ public sealed class AskStore : IAskStore
                 stream.Flush(flushToDisk: true);
             }
 
+            // A link (dangling or not) or an entry that is no regular file at the target is never
+            // replaced nor written through, on every system (see ParkFile.RefuseLinkOrOther); a
+            // rename without overwrite also refuses a regular file there.
+            ParkFile.RefuseLinkOrOther(target);
             File.Move(temp, target, overwrite: replace);
             temp = null;
         }

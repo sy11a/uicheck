@@ -9,7 +9,7 @@ namespace Uicheck.Core.Tests.Plan;
 
 // The result file uicheck-result/1 (section 3): <state>/plans/results/<id>-<ts>-<nonce>.json, made new for the user
 // alone under directories of the user alone, never through a link, at most 64 KB with its records cut in a fixed order.
-[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+// The modes are Unix permissions: their tests are skipped on Windows.
 public sealed class PlanResultFileTests : IDisposable
 {
     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -22,23 +22,38 @@ public sealed class PlanResultFileTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
-    public async Task Write_Run_MakesTheFileForTheUserAloneUnderPlansResultsAsync()
+    public async Task Write_Run_MakesTheFileUnderPlansResultsAsync()
     {
         PlanRunResult result = await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost());
 
         string? refusal = PlanResultFile.Write(_temp.Path, result, out string? path);
 
         Assert.Null(refusal);
+        Assert.Equal(Path.Combine(_temp.Path, "plans", "results", "p1-20260101-120000000-abc123.json"), path);
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task Write_Run_MakesTheFileForTheUserAloneUnderPlansResultsAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
+        PlanRunResult result = await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost());
+
+        string? refusal = PlanResultFile.Write(_temp.Path, result, out string? path);
+
+        Assert.Null(refusal);
         string results = Path.Combine(_temp.Path, "plans", "results");
-        Assert.Equal(Path.Combine(results, "p1-20260101-120000000-abc123.json"), path);
         Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(path!));
         Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(results));
         Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(Path.Combine(_temp.Path, "plans")));
     }
 
     [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task Write_DirectoriesOpenToOthers_AreMadeTheUsersAloneAsync()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         string results = Path.Combine(_temp.Path, "plans", "results");
         _ = Directory.CreateDirectory(results);
         File.SetUnixFileMode(Path.Combine(_temp.Path, "plans"), OwnerOnlyDirectory | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
