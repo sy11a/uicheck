@@ -6,7 +6,8 @@ namespace Uicheck.Core.Tests.Skill;
 // The text of the skill (decision 0002 B9): the rules of the core, the sections after them, the version last.
 public sealed class SkillFileTests
 {
-    private const int Limit = 5400;
+    // The composed skill budget: 6,000 chars (operator decision 2026-11-18, issue #139 Q2).
+    private const int Limit = 6000;
 
     // The text with its line breaks as spaces: a rule may wrap anywhere.
     private static string OneLine(string text) =>

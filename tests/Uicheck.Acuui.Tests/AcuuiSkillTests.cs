@@ -55,7 +55,8 @@ public sealed class AcuuiSkillTests
     [Fact]
     public void Compose_CoreAndLayerSection_StaysUnderTheSizeLimit()
     {
-        const int limit = 5400;
+        // The composed skill budget: 6,000 chars (operator decision 2026-11-18, issue #139 Q2).
+        const int limit = 6000;
 
         string text = SkillFile.Compose("1.0.0+0123456789abcdef0123456789abcdef01234567", [new AcuuiLayer().SkillSection]);
 
