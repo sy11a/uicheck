@@ -1,28 +1,29 @@
-# Handoff: sy11a_uicheck (2026-11-18 night; v0.2.1 released, skill budget 6,000)
+# Handoff: sy11a_uicheck (2026-11-18 late night; spec 9 measurement done on the real site)
 
 ## Position
-- master `6f6bad5`, clean apart from this file. Tags `v0.2.0` (20e65fb) and `v0.2.1` (9a3afef, #171: parallel ask
-  filings never fail; ParkFile link checks look once). Releases verified (`verify-release: OK`).
-- After the tag: #172 skill budget 6,000 chars (operator, #139 Q2); the audit cut the skill to 5,027 chars.
-- Contract v1 complete (slices 1-4). Closed 2026-11-18: #124 #128 #130 #135 #144 #147 #148 #149 #151; Windows result
-  writing (#166).
-- Evidence: real Acumatica 2026 R2 (harness sandbox): grid cells 7/7, row counts 7/7, R1/R2/R4 pass (warm). Windows 11
-  VM full suite on master b622cdd (0.2.0 code): 5,219 tests, 0 failed; not re-run for #171/#172 (runner
-  `run-suite.ps1`, scheduled task `uicheck-suite` `/RL LIMITED`, `C:\work\uicheck`).
-- Agents' uicheck (`~/.cache/aut-agent-runs/tools/uicheck`) = 0.1.0-dirty-ac61ace: reinstall from master before the
-  next harness run.
-- VM promto-twin shut off (6 GB; shut it down when idle, it blocks host builds); tunnel `acu-tunnel` stopped. After a
-  boot, warm up with one `open` (#162).
+- master: this handoff PR on top of `7fbeed9`. Tags `v0.2.0` (20e65fb), `v0.2.1` (9a3afef). #172 (skill budget 6,000) is
+  after the tag.
+- Spec 9 measurement, real site, uicheck 0.2.1+7fbeed9 (report: #139 comment; sy11a_investigations note G sections
+  "Matrix 3"; thresholds fixed first in investigations #74):
+  - harness arm `plan-run` built (investigations #76: code Opus, tests a separate Opus run, Opus security review
+    0 MAJOR / 6 minors fixed). Suite 1111 tests, 1 failure = investigations #75 (pre-existing, needs-decision).
+  - plan-run R1-R4 3/3 each, P4 seeded defect caught 3/3; read 42-45 tokens per run, 6-10 s; deterministic.
+    Thresholds 1-5 met (4 assumes one pw-mcp run as the compile allowance). Round 1 caught a plan defect (r1 cleanup
+    saved without waiting), fixed in #77.
+  - agent arms with 0.2.1 (#78): uicheck 9/12 (mean 116.8k tokens), uicheck-inline 11/12 (66.6k); fails are R2
+    answers not quoted.
+- Agents' uicheck (`~/.cache/aut-agent-runs/tools/uicheck`) = 0.2.1+7fbeed9 (park template not refreshed: T7 only).
+- Measurement files: `~/.cache/uicheck-measure/` (logs, round-1 R1 records, section-11 backups, plan_demo.py).
+- VM promto-twin left running (the acutools session uses it); my tunnel `acu-tunnel` stopped. Warm-up after a boot:
+  `run.py --sandbox-check --tasks R1` twice (#162).
 
 ## Next step
-1. Measurement (spec 9): agent baseline R1-R4 with the current build, a `plan-run` arm in the harness, thresholds
-   fixed before the runs.
-2. Optional: a Windows suite run covering #171/#172.
+1. Spec 9 remainder, if wanted: `agent+plan` arm, fixture tasks (L/P), a measured compile cost (orchestrator tokens
+   to write a plan from the stand's code). Thresholds for them go into design section 12 before the runs.
+2. Optional: Windows suite run covering #171/#172.
 
 ## Open questions
-- `needs-decision`: #162 (cold-start open exit 3 vs 4), #163 (same-user link gaps: asks.lock, asks dir),
-  #164 (Windows CTRF report not user-only), #165 (Windows Browser timing flakes), #170 (ParkDirGuard.IsLink race
-  copy); investigations #58, #62, #63, #64.
+- `needs-decision`: #162, #163, #164, #165, #170; investigations #75 (summary byte test), #58, #62, #63, #64.
 - #139: Q3, Q4, Q7, Q8. Spec 5.1 ask-queue defaults were the session's choices.
 - Operator: VM e1000 NIC resets (virtio-net); `mitmdump` credential in argv (rotate); D-T0; Windows checklist
   items 35 and 50.
