@@ -116,16 +116,18 @@ public sealed class PlanCommandTests
         Assert.Equal(2, code);
     }
 
-    // plan stays out of --help until the skill names it.
+    // The skill names plan run, asks and answer (issue #124), so --help lists them like every other command.
     [Fact]
-    public void Help_DoesNotListPlan()
+    public void Help_ListsPlanAsksAndAnswer()
     {
         using CliSandbox sandbox = new();
 
         (int code, string output, _) = sandbox.Run("--help");
 
         Assert.Equal(0, code);
-        Assert.DoesNotMatch(@"(?m)^\s+plan\b", output);
+        Assert.Matches(@"(?m)^ {2}plan\b", output);
+        Assert.Matches(@"(?m)^ {2}asks\b", output);
+        Assert.Matches(@"(?m)^ {2}answer\b", output);
         Assert.Matches(@"(?m)^\s+do\b", output);
     }
 

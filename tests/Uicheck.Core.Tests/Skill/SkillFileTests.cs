@@ -8,6 +8,10 @@ public sealed class SkillFileTests
 {
     private const int Limit = 5400;
 
+    // The text with its line breaks as spaces: a rule may wrap anywhere.
+    private static string OneLine(string text) =>
+        text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\n', ' ');
+
     [Fact]
     public void CoreText_FrontMatter_NamesTheSkillUicheck()
     {
@@ -97,6 +101,36 @@ public sealed class SkillFileTests
     public void CoreText_AloneIsUnderTheSizeLimit()
     {
         string text = SkillFile.Compose("1.0.0+0123456789abcdef0123456789abcdef01234567", []);
+
+        Assert.True(text.Length <= Limit, $"core alone is {text.Length} chars (limit {Limit})");
+    }
+
+    // The help lists plan, asks and answer (issue #124): the skill names each of them, with what it answers.
+    [Theory]
+    [InlineData("`plan run <file> [--from <step>]`")]
+    [InlineData("read the result file only for a failing step")]
+    [InlineData("A compiled one: `plan run`.")]
+    [InlineData("`asks` lists them")]
+    [InlineData("(`answer <q> <entry.json>|--none|--cancel`)")]
+    [InlineData("uicheck never applies an answer")]
+    public void CoreText_NamesPlanRunAsksAndAnswer(string text) =>
+        Assert.Contains(text, OneLine(SkillFile.CoreText), StringComparison.Ordinal);
+
+    // A ref is never guessed (issue #128): it exists only after a find or tree in the same session.
+    [Fact]
+    public void CoreText_SaysRefsExistOnlyAfterFindOrTreeInTheSameSession()
+    {
+        string text = OneLine(SkillFile.CoreText);
+
+        Assert.Contains("Refs exist only after a `find` (or `tree`) in the same session", text, StringComparison.Ordinal);
+        Assert.Contains("Never guess a ref", text, StringComparison.Ordinal);
+    }
+
+    // The core alone with the longest realistic version: a release number and the full sha of its commit.
+    [Fact]
+    public void CoreText_AloneWithAReleaseVersionAndAFullSha_IsUnderTheSizeLimit()
+    {
+        string text = SkillFile.Compose("0.2.0+" + new string('f', 40), []);
 
         Assert.True(text.Length <= Limit, $"core alone is {text.Length} chars (limit {Limit})");
     }

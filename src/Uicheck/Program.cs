@@ -205,7 +205,7 @@ internal static partial class Program
         run = RunCommand.Add(rootCommand, siteOption);
         DiffShotCommand.Add(rootCommand);
         LoginCommand.Add(rootCommand);
-        SkillCommand.Add(rootCommand);
+        SkillCommand.Add(rootCommand, siteOption);
         InstallBrowsersCommand.Add(rootCommand);
         IReadOnlyDictionary<string, Func<ParseResult, string[]>> browser =
             AddHostCommands(rootCommand, siteOption, session);

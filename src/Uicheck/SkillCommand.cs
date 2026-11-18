@@ -18,7 +18,7 @@ internal static class SkillCommand
     internal const string DirTakesOneTarget = "--dir takes one target";
 
     // Adds the skill command and its install command to the root command.
-    internal static void Add(RootCommand rootCommand)
+    internal static void Add(RootCommand rootCommand, Option<string> site)
     {
         Option<bool> claude = new("--claude")
         {
@@ -39,17 +39,22 @@ internal static class SkillCommand
             Description = "Replaces a file that the tool did not write.",
             DefaultValueFactory = _ => false,
         };
+        Option<string> block = new("--block")
+        {
+            Description = "Writes the essentials of --site between the uicheck markers of this CLAUDE.md or AGENTS.md.",
+        };
 
         Command install = new("install") { Description = "Installs the skill of the tool for an agent." };
         install.Add(claude);
         install.Add(openCode);
         install.Add(directory);
         install.Add(force);
+        install.Add(block);
         install.Validators.Add(result =>
         {
             bool forClaude = result.GetValue(claude);
             bool forOpenCode = result.GetValue(openCode);
-            if (!forClaude && !forOpenCode)
+            if (!forClaude && !forOpenCode && result.GetResult(block) is null)
             {
                 result.AddError(NeedsAgent);
             }
@@ -58,7 +63,7 @@ internal static class SkillCommand
                 result.AddError(DirTakesOneTarget);
             }
         });
-        install.SetAction(result => Run(result, claude, openCode, directory, force));
+        install.SetAction(result => Run(result, new(claude, openCode, directory, force, block, site)));
 
         Command skill = new("skill") { Description = "The skill of the tool for an agent (decision 0002 B9)." };
         skill.Add(install);
@@ -73,26 +78,21 @@ internal static class SkillCommand
             ?? "0.0.0";
     }
 
-    // The install command: one line per agent, and the worst code of them.
-    private static int Run(
-        ParseResult result,
-        Option<bool> claude,
-        Option<bool> openCode,
-        Option<string> directory,
-        Option<bool> force)
+    // The install command: one line per agent, one for the essentials block, and the worst code of them.
+    private static int Run(ParseResult result, InstallOptions options)
     {
         string version = Version();
         string content = SkillFile.Compose(version, Sections());
-        string? dir = result.GetValue(directory);
-        bool forced = result.GetValue(force);
+        string? dir = result.GetValue(options.Directory);
+        bool forced = result.GetValue(options.Force);
 
         List<SkillAgent> agents = [];
-        if (result.GetValue(claude))
+        if (result.GetValue(options.Claude))
         {
             agents.Add(SkillAgent.Claude);
         }
 
-        if (result.GetValue(openCode))
+        if (result.GetValue(options.OpenCode))
         {
             agents.Add(SkillAgent.OpenCode);
         }
@@ -105,8 +105,25 @@ internal static class SkillCommand
             code = Math.Max(code, (int)answer.Code);
         }
 
+        if (result.GetResult(options.Block) is not null)
+        {
+            // The name of the site was checked by the entry point before any command ran.
+            string site = result.GetValue(options.Site) ?? Program.DefaultSite;
+            Answer answer = SkillBlock.Write(
+                result.GetValue(options.Block) ?? string.Empty,
+                site,
+                OperatingSystem.IsLinux() ? path => OpenRegularFile(path) : path => OpenPlain(path));
+            Console.Out.WriteLine(answer.Line);
+            code = Math.Max(code, (int)answer.Code);
+        }
+
         return code;
     }
+
+    // Opens a file for reading where no call tells its kind from the handle: the core has checked
+    // its attributes (no link, directory, device or reparse point) just before.
+    private static FileStream OpenPlain(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
     // Installs the skill for one agent.
     private static Answer Install(SkillAgent agent, string? dir, string content, string version, bool force)
@@ -243,4 +260,13 @@ internal static class SkillCommand
             }
         }
     }
+
+    // The options of the install command.
+    private sealed record InstallOptions(
+        Option<bool> Claude,
+        Option<bool> OpenCode,
+        Option<string> Directory,
+        Option<bool> Force,
+        Option<string> Block,
+        Option<string> Site);
 }

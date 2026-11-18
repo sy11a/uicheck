@@ -25,11 +25,10 @@ internal static class AskCommand
     // Adds the asks and answer commands to the root command.
     internal static void Add(RootCommand rootCommand, Option<string> site)
     {
-        // Hidden like plan, until the skill names them.
+        // Listed by the help, like plan: the skill names them.
         Command asks = new("asks")
         {
             Description = "Lists the open asks of the plan runs of the site.",
-            Hidden = true,
         };
         asks.SetAction(result => RunAsks(result.GetValue(site) ?? Program.DefaultSite));
         rootCommand.Add(asks);
@@ -45,7 +44,6 @@ internal static class AskCommand
         Command answer = new("answer")
         {
             Description = "Answers an open ask of the site.",
-            Hidden = true,
         };
         answer.Add(id);
         answer.Add(entry);

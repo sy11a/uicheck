@@ -41,7 +41,7 @@ public static class SkillInstall
     private const int HeadBytes = (HeadChars * 4) + 4;
 
     // The bits of the mode that a replaced file keeps: read, write and execute of all three.
-    private const UnixFileMode PermissionBits =
+    internal const UnixFileMode PermissionBits =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
         UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
         UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
@@ -203,8 +203,9 @@ public static class SkillInstall
     // its place is never followed and a file of someone else is never touched; it is removed
     // when the write or the move fails. When the target is a regular file whose mode is
     // kept (read from its handle), its permission bits are set on the temporary file before
-    // the move, so that the target never has another mode.
-    private static void Replace(string target, byte[] bytes, UnixFileMode? keptMode)
+    // the move, so that the target never has another mode. The essentials block (SkillBlock)
+    // writes its file the same way.
+    internal static void Replace(string target, byte[] bytes, UnixFileMode? keptMode)
     {
         string folder = Path.GetDirectoryName(target)!;
         Directory.CreateDirectory(folder);

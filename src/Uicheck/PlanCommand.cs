@@ -35,12 +35,11 @@ internal static class PlanCommand
         PlanParser parser = new(rootCommand, site, session, browser);
         PlanRunCommand planRun = new(run, parser, file, from, ctrf);
 
-        // Hidden until the skill names it (contract section 9, item 4: one skill line): the skill
+        // Listed by the help: the skill names it (contract section 9, item 4: one skill line), as it
         // names every command the help lists.
         Command plan = new("plan")
         {
             Description = "Runs a compiled plan of checks with no model in the loop.",
-            Hidden = true,
         };
         plan.Add(run);
         rootCommand.Add(plan);

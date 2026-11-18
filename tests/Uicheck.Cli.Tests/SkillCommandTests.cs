@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Text;
+using Uicheck.Core.Skill;
 using Xunit;
 
 namespace Uicheck.Cli.Tests;
@@ -238,6 +239,47 @@ public sealed class SkillCommandTests
         Assert.True(text.Length <= Limit, $"composed skill is {text.Length} chars (limit {Limit})");
         Assert.Contains("## acuui (Acumatica Modern UI)", text, StringComparison.Ordinal);
         Assert.Contains("p\"...\"", text, StringComparison.Ordinal);
+    }
+
+    // The skill the executable installs (the core and the sections of its layers) with the longest realistic version:
+    // a release number and the full sha of its commit.
+    [Fact]
+    public void ComposedSkill_WithAReleaseVersionAndAFullSha_IsAtMost5400Chars()
+    {
+        string[] sections = [.. Program.Layers.OfType<ISkillSection>().Select(layer => layer.SkillSection)];
+
+        string text = SkillFile.Compose("0.2.0+" + new string('f', 40), sections);
+
+        Assert.NotEmpty(sections);
+        Assert.True(text.Length <= Limit, $"composed skill is {text.Length} chars (limit {Limit})");
+    }
+
+    // The composed skill names plan run, asks and answer (issue #124) and the rule for refs (issue #128).
+    [Theory]
+    [InlineData("`plan run <file>")]
+    [InlineData("`asks`")]
+    [InlineData("`answer <q>")]
+    [InlineData("Refs exist only after a `find` (or `tree`) in the same session")]
+    public void ComposedSkill_NamesPlanRunAsksAnswerAndTheRefRule(string text)
+    {
+        using CliSandbox sandbox = new();
+
+        string skill = Installed(sandbox).Replace('\n', ' ');
+
+        Assert.Contains(text, skill, StringComparison.Ordinal);
+    }
+
+    // After the instance of the site restarts, its first page is slow: the skill says to warm it up with an `open`
+    // before any check (issue #162).
+    [Fact]
+    public void ComposedSkill_SaysToWarmUpWithAnOpenAfterAnInstanceRestart()
+    {
+        using CliSandbox sandbox = new();
+
+        string skill = Installed(sandbox).Replace('\n', ' ');
+
+        Assert.Matches("(?i)instance[^.;]*restart|restart[^.;]*instance", skill);
+        Assert.Matches(@"(?i)warm[- ]?up[^.;]*`open\b|`open\b[^`]*`[^.;]*warm[- ]?up", skill);
     }
 
     [Theory]
