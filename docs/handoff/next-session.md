@@ -1,42 +1,32 @@
-# Handoff: sy11a_uicheck (2026-11-18 night; contract v1 slice 3, the ask queue, merged)
+# Handoff: sy11a_uicheck (2026-11-18 evening; v0.2.0 released)
 
 ## Position
-- master `d9eb232`, clean. Merged 2026-11-17/18 night:
-  - #153, #154: spec 5.1, the ask queue as built (no brief yet: the ask file is the cache; numbers never reused).
-  - #155: the ask queue (profile `"ask": true`; `asks/q-<n>.json`; hidden `uicheck asks`, `uicheck answer`).
-    Opus review: 1 MAJOR (numbers reused after a cancel) fixed, follow-up clean. Gate at 3f47b13: build 0,
-    Core 3257/0 fail, Cli 313, Acuui 396, sy11a-test affected small+medium exit 0 (evidence on #155).
-  - Not yet run on the real site; agents' uicheck (`~/.cache/aut-agent-runs/tools/uicheck`) is still d7389fd.
-- Earlier on 2026-11-17:
-  - #142: spec `docs/cases/0002-execution-contract/spec.md` (contract v1; operator approved with the proposed
-    defaults, decisions Q-A..Q-G in its section 10).
-  - #150: acuui View.Field reads the value element; find matches a field by its label (closes #143).
-  - #152: `uicheck plan run` (`uicheck-plan/1` in, `uicheck-result/1` out; result file, CTRF, `--from`). Hidden
-    from `--help` until slice 4.
-- Real-site proof (uicheck d7389fd, harness sandbox, 3 reps each; sy11a_investigations #71, e991d0e, note G,
-  plans `agent-ui-testing/agent-runs/plans/r1..r4.json`):
-  - R1 7/7, R2 3/3, R4 2/2 every rep; 5-16 s per run; zero agent tokens; R1 restored "Keurig Order" (API check).
-  - R3 fails `not found: Transactions[3].OrderQty` -> #147 (grid cells on the real grid).
-  - Result posted on #139.
-- Agents' uicheck: `~/.cache/aut-agent-runs/tools/uicheck` = d7389fd.
-- Run worktree `~/Repository_v2/.worktrees/sy11a_investigations/real` is detached at 863c6cd (behind master
-  e991d0e; update before the next run).
-- VM promto-twin: 6 GB, shut off; tunnel unit `acu-tunnel` stopped. Restart: `virsh -c qemu:///session start
-  promto-twin`, wait a few minutes (SQL delayed start; the first `open` after boot may time out once), then start
-  `acu-tunnel`. See memory `vm-not-needed.md`.
+- master `20e65fb`, tag `v0.2.0` (release: zip, Uicheck.Testing nupkg, sha256; `verify-release: OK`).
+- Contract v1 complete: slices 1-4 (#142, #152, #155, #167). The goldfish/elephant roles are in spec section 1 (#160).
+- Fixed and closed today (operator: "go through this and fix"): #144 (#157), #148 #151 (#158), #135 #130 (#159),
+  #147 (#161), #149 (no change: 1 row = API truth), #124 #128 (#167), Windows result writing (#166).
+- Evidence:
+  - Real Acumatica 2026 R2 (harness sandbox, uicheck 0.1.0+ac61ace): grid cells 7/7 and row counts 7/7 twice
+    (warm); R1 7/7, R2 3/3, R4 2/2. Plan driver: `/tmp/claude-1000/.../437b3809.../scratchpad/plan_demo.py` (from the
+    previous session's scratchpad; copy it before it is cleaned). Corrected `plans/r3.json` (row 2) in
+    sy11a_investigations #73.
+  - Windows 11 VM, master b622cdd: 5,219 tests, 0 failed (runner `run-suite.ps1`, scheduled task `uicheck-suite`,
+    `/RL LIMITED`; work folder `C:\work\uicheck`).
+- Agents' uicheck: `~/.cache/aut-agent-runs/tools/uicheck` = 0.1.0-dirty-ac61ace (before #166/#167); reinstall 0.2.0
+  before the next harness run.
+- VM promto-twin: shut off; tunnel unit `acu-tunnel` stopped. Host memory is tight: the VM (6 GB) blocks other
+  builds; shut it down when idle. The first opens after a boot fail (#162): warm up with one `open`.
+- Skill budget full: 5,397 of 5,400 chars (#139 Q2 taken as "cut"; the next skill line needs a decision).
 
 ## Next step
-1. Slice 4 (spec 9.4): the skill line; unhide `plan` from `--help`.
-2. #147 (needed for R3): it is `needs-decision`; confirm with the operator before working it.
-3. Measurement: post-fix agent baseline R1-R4, a `plan-run` arm in the harness (thresholds fixed before the runs),
-   #149 row count.
+1. Measurement (spec 9): agent baseline R1-R4 with 0.2.0, a `plan-run` arm in the harness (thresholds fixed before
+   the runs).
+2. Operator decisions below.
 
 ## Open questions
-- `needs-decision`: #124, #128, #130, #135, #144 (flaky CacheClearTests), #147, #148 (`do` reads local files via
-  `@`, security), #149 (SO003105 rows 3 vs 1), #151 (`plan run` result lost on SIGTERM); investigations #58, #62,
-  #63, #64.
-- #139 still open: Q2 (skill budget), Q3 (extractor location), Q4 (`b"` quote), Q7 (plan cleanup via API), Q8
-  (custom-field truth).
-- Operator: VM e1000 NIC resets (virtio-net); `mitmdump` upstream credential in argv (rotate); host memory tight
-  while the VM runs.
-- D-T0 stays open; Windows checklist items 35 (operator) and 50 (unverified).
+- `needs-decision`: #162 (cold-start open: exit 3 vs 4), #163 (asks.lock open can follow a swapped link),
+  #164 (Windows CTRF report not user-only), #165 (two Browser timing tests flaky on Windows under memory pressure),
+  older: #124-era items done; investigations #58, #62, #63, #64.
+- #139: Q2 (skill budget, now full), Q3, Q4, Q7, Q8; spec 5.1 ask-queue defaults were the session's choices.
+- Operator: VM e1000 NIC resets (virtio-net); `mitmdump` upstream credential in argv (rotate); D-T0; Windows
+  checklist items 35 (operator) and 50 (unverified).
