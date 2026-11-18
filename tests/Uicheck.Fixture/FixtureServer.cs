@@ -219,6 +219,10 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 return;
             }
 
+            // A screen itself, the URL the acuui layer opens (#135): /Scripts/Screens/<id>.html serves what
+            // /screen/<id> serves, its query kept. RequestedPaths holds the path as it came.
+            ScreenPagePath(context);
+
             if (await server.HandleLoadingScreenAsync(context).ConfigureAwait(false)
                 || await server.HandleNetLabAsync(context).ConfigureAwait(false))
             {
@@ -349,6 +353,27 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
     [GeneratedRegex(@"^/Scripts/Screens/(?<id>[A-Z0-9]+)\.(?<hash>[0-9a-f]+)\.bundle\.js$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex BundlePath { get; }
+
+    [GeneratedRegex(@"^/Scripts/Screens/(?<id>[A-Z0-9]+)\.html$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ScreenPage { get; }
+
+    // The page of a screen at the root, /Scripts/Screens/<id>.html, goes on as /screen/<id>, the route of every screen
+    // of the lab; the old /screen/<id> stays for the records and tests that open it.
+    private static void ScreenPagePath(HttpContext context)
+    {
+        if (!HttpMethods.IsGet(context.Request.Method))
+        {
+            return;
+        }
+
+        Match page = ScreenPage.Match(context.Request.Path.Value ?? "/");
+        if (!page.Success)
+        {
+            return;
+        }
+
+        context.Request.Path = "/screen/" + page.Groups["id"].Value;
+    }
 
     [GeneratedRegex(@"^/__big/(?<kind>length|chunked)/(?<bytes>[0-9]{2,8})$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex BigBodyPath { get; }

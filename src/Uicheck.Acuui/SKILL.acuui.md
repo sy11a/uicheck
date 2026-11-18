@@ -1,7 +1,7 @@
 ## acuui (Acumatica Modern UI)
 For a site whose profile says `"layer": "acuui"`.
-- `open SO301000` (a ScreenID) -> `opened SO301000 build=p"<hash>"`; commands wait for a loading screen,
-  `screen not ready: SO301000 after 20s` is exit 4
+- `open SO301000` (a ScreenID; `open 'SO301000?OrderNbr=X'` too) opens the screen itself, never build its URL
+  -> `opened SO301000 build=p"<hash>"`; commands wait for a loading screen, `screen not ready: ... 20s` is exit 4
 - `map SO301000`, once per screen -> `SO301000: 12 views, 214 fields; top: ... (spilled <path>; uicheck more 4)`;
   the spill lists `View.Field <id> p"<label>"` and `actions: Save ...`
 - Addresses come from `map`, never guessed: `View.Field`, `'View[row].Field'` (rows from 1); for `get` a grid

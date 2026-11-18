@@ -30,6 +30,15 @@ public sealed class ParkLayerTests
     public void Category_AScreenUrl_IsTheScreenId(string target, string screen) =>
         Assert.Equal(screen, Layer().Category(target));
 
+    // The form the layer builds now (#135), a screen id with a query, and the shell (#130).
+    [Theory]
+    [InlineData("http://h/Scripts/Screens/SO301000.html", "SO301000")]
+    [InlineData("http://h/AcuDemo/Scripts/Screens/SO301000.html?OrderType=SO", "SO301000")]
+    [InlineData("SO301000?OrderType=SO", "SO301000")]
+    [InlineData("http://h/AcuDemo/Main?ScreenId=AR302000&x=1", "AR302000")]
+    public void Category_TheScreenUrlOrAQueryOrTheShell_IsTheScreenId(string target, string screen) =>
+        Assert.Equal(screen, Layer().Category(target));
+
     [Theory]
     [InlineData("ftp://h/screen/SO301000")]
     [InlineData("file:///screen/SO301000")]

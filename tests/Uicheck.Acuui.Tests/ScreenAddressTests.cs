@@ -172,6 +172,54 @@ public sealed class ScreenAddressTests
         _ = Assert.Throws<ArgumentNullException>(() => ScreenAddress.WrapperUrl(new Uri("http://h:1/"), screen: null!));
     }
 
+    // The screen itself lives below the root of the site, where the wrappers are (#135).
+    [Theory]
+    [InlineData("http://h:1/", "", "http://h:1/Scripts/Screens/SO301000.html")]
+    [InlineData("http://h:1/AcuDemo/", "", "http://h:1/AcuDemo/Scripts/Screens/SO301000.html")]
+    [InlineData("http://h:1/AcuDemo", "OrderType=SO", "http://h:1/AcuDemo/Scripts/Screens/SO301000.html?OrderType=SO")]
+    [InlineData("http://h:1/AcuDemo/Main", "", "http://h:1/AcuDemo/Scripts/Screens/SO301000.html")]
+    [InlineData("http://h:1/AcuDemo/Scripts/Screens/AR301000.html", "", "http://h:1/AcuDemo/Scripts/Screens/SO301000.html")]
+    [InlineData("http://h:1/screen/AR301000", "", "http://h:1/Scripts/Screens/SO301000.html")]
+    public void ScreenUrl_KeepsTheRootOfTheSite(string site, string query, string expected)
+        => Assert.Equal(expected, ScreenAddress.ScreenUrl(new Uri(site), "SO301000", query)?.AbsoluteUri);
+
+    [Fact]
+    public void ScreenUrl_NotAScreenId_Throws()
+        => Assert.Throws<ArgumentException>(() => ScreenAddress.ScreenUrl(new Uri("http://h:1/"), "../x", string.Empty));
+
+    [Theory]
+    [InlineData("SO301000", "SO301000", "")]
+    [InlineData("SO301000?OrderType=SO&OrderNbr=X", "SO301000", "OrderType=SO&OrderNbr=X")]
+    [InlineData("SO301000?", "SO301000", "")]
+    public void ScreenTarget_AScreenIdAndAQuery_SplitsThem(string text, string screen, string query)
+        => Assert.Equal((screen, query), ScreenAddress.ScreenTarget(text));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("so301000")]
+    [InlineData("?OrderType=SO")]
+    [InlineData("SO301000/x?a=1")]
+    [InlineData("Main?ScreenId=SO301000")]
+    public void ScreenTarget_AnythingElse_IsNull(string? text)
+        => Assert.Null(ScreenAddress.ScreenTarget(text));
+
+    [Theory]
+    [InlineData("http://h:1/Main?ScreenId=SO301000", "")]
+    [InlineData("http://h:1/AcuDemo/(W(7))/main?a=1&screenid=SO301000&b=2", "a=1&b=2")]
+    [InlineData("http://h:1/AcuDemo/Main?ScreenId=SO301000&b=2&a=1#f", "b=2&a=1")]
+    public void ShellTarget_TheShell_IsTheScreenAndTheOtherKeys(string shell, string query)
+        => Assert.Equal(("SO301000", query), ScreenAddress.ShellTarget(new Uri(shell)));
+
+    [Theory]
+    [InlineData("http://h:1/Main")]
+    [InlineData("http://h:1/Mainly?ScreenId=SO301000")]
+    [InlineData("http://h:1/Scripts/Screens/SO301000.html")]
+    [InlineData("http://h:1/Main?ScreenId=SO301000&ScreenId=AR301000")]
+    [InlineData("http://h:1/Main?ScreenId=bad")]
+    public void ShellTarget_NotTheShellOfAScreen_IsNull(string page)
+        => Assert.Null(ScreenAddress.ShellTarget(new Uri(page)));
+
     [Theory]
     [InlineData("save", true)]
     [InlineData("ed-Order_1", true)]

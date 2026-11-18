@@ -228,6 +228,50 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
         Assert.Matches(BundleSrc, page);
     }
 
+    // The screen itself, as the acuui layer opens it (#135): the same page as /screen/<id>, with any query.
+    [Theory]
+    [InlineData("SO301000", "")]
+    [InlineData("AR301000", "?OrderType=SO&OrderNbr=SO003105")]
+    [InlineData("SO301500", "")]
+    [InlineData("TB301000", "?x=1")]
+    [InlineData("TS301000", "")]
+    [InlineData("FV301000", "")]
+    [InlineData("LD303000", "?v=2")]
+    [InlineData("WORDS001", "")]
+    public async Task ScreenFile_ServesThePageOfTheScreenAsync(string screenId, string query)
+    {
+        string path = "/Scripts/Screens/" + screenId + ".html";
+        using HttpResponseMessage response = await GetResponseAsync(path + query);
+        string page = await response.Content.ReadAsStringAsync(Ct);
+        string old = await GetStringAsync("/screen/" + screenId + query);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(old, page);
+        Assert.Contains(path, _server.RequestedPaths, StringComparer.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/Scripts/Screens/ZZ000000.html")]
+    [InlineData("/Scripts/Screens/so301000.html")]
+    [InlineData("/Scripts/Screens/SO301000.htm")]
+    [InlineData("/Scripts/Screens/SO301000.html/x")]
+    [InlineData("/Other/Scripts/Screens/SO301000.html")]
+    public async Task ScreenFile_NotAScreenOfTheLab_Is404Async(string path)
+    {
+        using HttpResponseMessage response = await GetResponseAsync(path);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ScreenFile_PostIsNotThePage_Is404Async()
+    {
+        using HttpResponseMessage response = await PostResponseAsync("/Scripts/Screens/SO301000.html", "{}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("SO301000")]
     [InlineData("AR301000")]

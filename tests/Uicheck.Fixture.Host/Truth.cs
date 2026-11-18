@@ -58,7 +58,7 @@ internal static class Truth
         {
             id = LargeScreen.Id,
             title = LargeScreen.Title,
-            page = LargeScreen.PagePath,
+            page = ScreenPage(LargeScreen.Id),
             wrapper = LargeScreen.WrapperPath,
             saveRoute = LargeScreen.SaveRoute,
             action = ScreenDef.ActionId,
@@ -112,13 +112,16 @@ internal static class Truth
         };
     }
 
+    // The page of a screen as the acuui layer opens it (#135); the old /screen/<id> serves the same page.
+    private static string ScreenPage(string id) => "/Scripts/Screens/" + id + ".html";
+
     private static object Screen(ScreenDef screen)
     {
         using JsonDocument save = JsonDocument.Parse(screen.SavePayload());
         return new
         {
             id = screen.Id,
-            page = "/screen/" + screen.Id,
+            page = ScreenPage(screen.Id),
             wrapper = "/ui/wrappers/" + screen.Id,
             saveRoute = "/api/screen/" + screen.Id + "/save",
             view = screen.View,

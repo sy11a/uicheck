@@ -54,6 +54,17 @@ public interface ISiteLayer
     Uri? OpenUrl(SiteProfile profile, string text);
 
     /// <summary>
+    /// A short note the open answer adds after its line when the layer opened another URL
+    /// than the target names (a page of the site that serves the same content better). The
+    /// core asks only for a target the layer owns. A layer that opens what is typed keeps the
+    /// default: none.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <returns>The note, a fixed text of the layer without page content; null for none.</returns>
+    string? OpenNote(SiteProfile profile, string text) => null;
+
+    /// <summary>
     /// The build of the open page: the marker of the layer, asked when the profile of the
     /// site does not name one. A null answer means that the page has no build.
     /// </summary>

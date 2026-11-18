@@ -64,7 +64,7 @@ internal static partial class ScreenAddress
 
     /// <summary>
     /// The screen of a URL, in the shapes a site serves a screen: a path that ends with
-    /// <c>screen/&lt;id&gt;</c> (the stand of the tests), a path that ends with
+    /// <c>screen/&lt;id&gt;</c> (the old stand of the tests, still read in old records), a path that ends with
     /// <c>Scripts/Screens/&lt;id&gt;.html</c> (the screen itself; a <c>(W(n))</c> segment in
     /// front of it changes nothing), and a query <c>ScreenId=&lt;id&gt;</c> (the shell of the
     /// site, <c>Main?ScreenId=&lt;id&gt;</c>). The id must be a screen id.
@@ -121,6 +121,86 @@ internal static partial class ScreenAddress
             throw new ArgumentException("not a screen id", nameof(screen));
         }
 
+        return new Uri(Root(site) + "ui/wrappers/" + screen);
+    }
+
+    /// <summary>
+    /// The URL of a screen itself: <c>Scripts/Screens/&lt;id&gt;.html</c> under the root of the
+    /// application of the site (the root of <see cref="WrapperUrl"/>), with the query given.
+    /// The one form the layer opens on every site.
+    /// </summary>
+    /// <param name="site">The base URL of the site.</param>
+    /// <param name="screen">The screen id.</param>
+    /// <param name="query">The query without its <c>?</c>; empty for none.</param>
+    /// <returns>The URL of the screen, or null when the query makes no URL.</returns>
+    public static Uri? ScreenUrl(Uri site, string screen, string query)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(query);
+
+        if (!IsScreenId(screen))
+        {
+            throw new ArgumentException("not a screen id", nameof(screen));
+        }
+
+        string text = Root(site) + "Scripts/Screens/" + screen + HtmlSuffix + (query.Length is 0 ? string.Empty : "?" + query);
+        return Uri.TryCreate(text, UriKind.Absolute, out Uri? url) ? url : null;
+    }
+
+    /// <summary>
+    /// The screen of an open target typed as a screen id, with an optional query:
+    /// <c>SO301000</c> or <c>SO301000?OrderType=SO&amp;OrderNbr=SO003105</c>.
+    /// </summary>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <returns>The screen id and the query without its <c>?</c>, or null when the text is not one.</returns>
+    public static (string Screen, string Query)? ScreenTarget(string? text)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        int mark = text.IndexOf('?', StringComparison.Ordinal);
+        string screen = mark < 0 ? text : text[..mark];
+        return IsScreenId(screen) ? (screen, mark < 0 ? string.Empty : text[(mark + 1)..]) : null;
+    }
+
+    /// <summary>
+    /// The screen of a URL of the shell of the site: a path that ends with <c>Main</c> (any
+    /// case, a <c>(W(n))</c> segment in front of it or not) and a query <c>ScreenId=&lt;id&gt;</c>
+    /// (the name in any case). The shell shows the screen in a child frame; the screen URL
+    /// serves it alone.
+    /// </summary>
+    /// <param name="url">The URL.</param>
+    /// <returns>The screen id and the other keys of the query (without ScreenId, in their
+    /// order, joined by <c>&amp;</c>), or null when the URL is not the shell of a screen.</returns>
+    public static (string Screen, string Query)? ShellTarget(Uri? url)
+    {
+        if (url is not { IsAbsoluteUri: true })
+        {
+            return null;
+        }
+
+        string[] parts = url.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length is 0
+            || !string.Equals(parts[^1], "Main", StringComparison.OrdinalIgnoreCase)
+            || ScreenFromQuery(url.Query) is not { } screen)
+        {
+            return null;
+        }
+
+        IEnumerable<string> rest = url.Query.TrimStart('?')
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(pair => !string.Equals(Key(pair), ScreenIdKey, StringComparison.OrdinalIgnoreCase));
+        return (screen, string.Join('&', rest));
+    }
+
+    // The root of the application of the site, with the authority: the path of the base URL,
+    // a directory whether it ends with a slash or not, without the tail of a screen or the
+    // shell. It ends with a slash.
+    private static string Root(Uri site)
+    {
         List<string> parts = [.. site.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)];
         int tail = parts.Count switch
         {
@@ -132,7 +212,14 @@ internal static partial class ScreenAddress
         };
         parts.RemoveRange(parts.Count - tail, tail);
         string root = parts.Count is 0 ? "/" : "/" + string.Join('/', parts) + "/";
-        return new Uri(site.GetLeftPart(UriPartial.Authority) + root + "ui/wrappers/" + screen);
+        return site.GetLeftPart(UriPartial.Authority) + root;
+    }
+
+    // The name of a pair of a query: the text before its '=', or the whole pair.
+    private static string Key(string pair)
+    {
+        int split = pair.IndexOf('=', StringComparison.Ordinal);
+        return split < 0 ? pair : pair[..split];
     }
 
     // The screen of a query: the value of ScreenId, the name in any case. A query that

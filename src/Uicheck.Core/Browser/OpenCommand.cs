@@ -88,7 +88,8 @@ public sealed class OpenCommand : BrowserCommand
         // The layer of the site is asked first: it owns the targets of its own site, and
         // a null answer means that the text is not one of them.
         Uri? url = layer?.OpenUrl(profile, args[0]);
-        string shown = args[0];
+        string shown;
+        string? note = url is null ? null : layer?.OpenNote(profile, args[0]);
         if (url is null)
         {
             url = Resolve(profile, args[0]);
@@ -99,21 +100,27 @@ public sealed class OpenCommand : BrowserCommand
 
             shown = SiteAddress.Shown(url);
         }
+        else
+        {
+            shown = ShownTarget(profile, args[0], url);
+        }
 
         if (page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
-        return await OpenAsync(page, url, profile, shown, layer, cancellationToken).ConfigureAwait(false);
+        return await OpenAsync(page, url, profile, shown, note, layer, cancellationToken).ConfigureAwait(false);
     }
 
-    // Goes to the URL of the page and tells what the site answered.
+    // Goes to the URL of the page and tells what the site answered; the note of the layer
+    // follows the line of a page that loaded.
     private static async Task<Answer> OpenAsync(
         IPage page,
         Uri url,
         SiteProfile profile,
         string shown,
+        string? note,
         ISiteLayer? layer,
         CancellationToken cancellationToken)
     {
@@ -157,6 +164,11 @@ public sealed class OpenCommand : BrowserCommand
             : await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false);
 
         line += await BuildAsync(page, profile, layer, cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(note))
+        {
+            line += "; " + note;
+        }
+
         return notReady is null
             ? new Answer(line, ExitCode.Ok)
             : new Answer(line + "; " + notReady.Line, notReady.Code);
@@ -271,6 +283,22 @@ public sealed class OpenCommand : BrowserCommand
         Uri? url = layer?.OpenUrl(profile, text);
         ofLayer = url is not null;
         return url ?? Resolve(profile, text);
+    }
+
+    // A target the layer owns as the answer shows it: never its query or fragment (they may
+    // carry a token, SiteAddress.Shown). A name of the layer stays the name (SO301000); a URL
+    // shows the way an open of a URL shows it, else as the URL the layer opened.
+    private static string ShownTarget(SiteProfile profile, string text, Uri opened)
+    {
+        int cut = text.IndexOfAny(['?', '#']);
+        string bare = cut < 0 ? text : text[..cut];
+        if (bare.Length > 0 && !bare.Contains('/', StringComparison.Ordinal) && !bare.Contains(':', StringComparison.Ordinal)
+            && !bare.Contains('\\', StringComparison.Ordinal) && !bare.Contains('@', StringComparison.Ordinal))
+        {
+            return bare;
+        }
+
+        return SiteAddress.Shown(Resolve(profile, text) ?? opened);
     }
 
     // The URL of the page: a path or a relative URL belongs to the base of the site, and

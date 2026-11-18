@@ -200,26 +200,85 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
             .ConfigureAwait(false);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// The URL of an open target of the layer: a screen id with an optional query
+    /// (<c>SO301000?OrderType=SO</c>), or a URL of the shell of the site
+    /// (<c>Main?ScreenId=SO301000&amp;OrderType=SO</c>): both open the screen itself,
+    /// <c>&lt;base&gt;Scripts/Screens/&lt;id&gt;.html[?query]</c> under the root of the base. The
+    /// shell shows the screen in a child frame, which the commands do not see.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <returns>The URL of the screen, or null when the text is not a target of the layer.</returns>
     public Uri? OpenUrl(SiteProfile profile, string text)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        _ = SiteFor(profile);
-        return ScreenAddress.IsScreenId(text) ? new Uri(profile.BaseUrl, "/screen/" + text) : null;
+        Uri site = SiteFor(profile);
+        (string Screen, string Query)? target = ScreenAddress.ScreenTarget(text) ?? Shell(site, text);
+        return target is (string screen, string query) ? ScreenAddress.ScreenUrl(site, screen, query) : null;
+    }
+
+    /// <summary>
+    /// The note of the open answer: a URL of the shell opened the screen instead.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <returns>The note for a URL of the shell; null otherwise.</returns>
+    public string? OpenNote(SiteProfile profile, string text)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return ScreenAddress.ScreenTarget(text) is null && Shell(SiteFor(profile), text) is not null
+            ? ShellNote
+            : null;
+    }
+
+    /// <summary>
+    /// The note of an open of a URL of the shell.
+    /// </summary>
+    internal const string ShellNote = "opened the screen, not the shell";
+
+    // The screen of a target that is a URL of the shell on the origin of the site, absolute
+    // or relative to the base URL; null for any other text.
+    private static (string Screen, string Query)? Shell(Uri site, string? text)
+    {
+        if (string.IsNullOrEmpty(text)
+            || text.StartsWith("//", StringComparison.Ordinal)
+            || text.StartsWith('\\'))
+        {
+            return null;
+        }
+
+        Uri? url;
+        if (text.Contains("://", StringComparison.Ordinal))
+        {
+            _ = Uri.TryCreate(text, UriKind.Absolute, out url);
+        }
+        else
+        {
+            _ = Uri.TryCreate(site, text, out url);
+        }
+
+        return url is not null
+            && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps)
+            && SiteOrigin.Same(url, site)
+                ? ScreenAddress.ShellTarget(url)
+                : null;
     }
 
     /// <summary>
     /// The category of a parked test: the screen id of its first open step, typed bare
-    /// (<c>SO301000</c>) or as an absolute <c>http</c>/<c>https</c> URL of a screen
-    /// (<c>http://&lt;base&gt;/screen/SO301000</c>, the form <see cref="OpenUrl"/> builds).
+    /// (<c>SO301000</c>, with a query or not) or as an absolute <c>http</c>/<c>https</c> URL of a
+    /// screen (<c>http://&lt;base&gt;/Scripts/Screens/SO301000.html</c>, the form
+    /// <see cref="OpenUrl"/> builds; the shell <c>Main?ScreenId=SO301000</c> and the old
+    /// <c>http://&lt;base&gt;/screen/SO301000</c> of older records as well).
     /// </summary>
     /// <param name="openTarget">The target of the first open step, as the journal holds it.</param>
     /// <returns>The screen id, or null when the target names no screen.</returns>
     public string? Category(string openTarget)
     {
-        if (ScreenAddress.IsScreenId(openTarget))
+        if (ScreenAddress.ScreenTarget(openTarget) is (string screen, _))
         {
-            return openTarget;
+            return screen;
         }
 
         return Uri.TryCreate(openTarget, UriKind.Absolute, out Uri? uri)

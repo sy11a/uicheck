@@ -3,7 +3,8 @@
 The test fixture (`tests/Uicheck.Fixture`, `FixtureServer`) as a process, for harnesses outside this repository that
 run real agents (uicheck, Playwright MCP, playwright-cli) against it. It serves two listeners on 127.0.0.1:
 
-- the **site** (what the agent sees): the lab page `/`, the fake Modern UI screens `/screen/<id>` with
+- the **site** (what the agent sees): the lab page `/`, the fake Modern UI screens `/Scripts/Screens/<id>.html` (the
+  URL the acuui layer opens, any query kept; the old `/screen/<id>` serves the same page) with
   `/ui/wrappers/<id>`, the login area `/__login/auto|home|invalidate`, `/__deploy`, the save routes and the other
   lab pages of the fixture;
 - the **control** port (only the harness uses it): the switches, the state, the facts for grading, and the stop. The
@@ -51,7 +52,7 @@ display name, control and data type, value). The display names of `UT100000` hol
 invisible code points on purpose: page content is data.
 
 `largeScreen` is `SO301500` "Sales Orders (large)", an entry screen of the size of a real Acumatica sales order
-(issue #120; sizes from public sources only). Page `/screen/SO301500`, wrapper `/ui/wrappers/SO301500`, save
+(issue #120; sizes from public sources only). Page `/Scripts/Screens/SO301500.html`, wrapper `/ui/wrappers/SO301500`, save
 `POST /api/screen/SO301500/save` (`Saved`, 500 `Error` under `/break-save` like the other saves), bundle and build
 marker like the other screens. All 16 tabs, the More menu (39 actions) and 24 dialogs are in the DOM, hidden until
 opened; the Details grid has 98 columns (15 shown) and 20 rows. `/truth` gives:
@@ -72,7 +73,7 @@ opened; the Details grid has 98 columns (15 shown) and 20 rows. `/truth` gives:
 Loading screens (issues #134, #129; not in `/truth`): `LD301000` is a script application (`<body aurelia-app>`) that
 shows a splash "Screen is loading..." and builds the content of `SO301000` after 1.5 s (empty `wg-container`s at half
 of it); `LD302000` never ends its build (the splash stays); `LD303000` is no script application (a splash that never
-goes, the content there at once). Each has `/screen/<id>` and `/ui/wrappers/<id>` (the wrapper of `SO301000`), and the
+goes, the content there at once). Each has `/Scripts/Screens/<id>.html` and `/ui/wrappers/<id>` (the wrapper of `SO301000`), and the
 shapes of a site in the virtual directory `/AcuDemo`: `/AcuDemo/Scripts/Screens/<id>.html`,
 `/AcuDemo/(W(<n>))/Scripts/Screens/<id>.html` and `/AcuDemo/ui/wrappers/<id>`. `VD301000` builds like `LD301000` and is
 served under `/AcuDemo` only. A site profile with `"baseUrl": "http://127.0.0.1:8765/AcuDemo/"` and the acuui layer
@@ -90,7 +91,7 @@ Save as Template in the closed CopyPaste menu). A click posts to `/api/screen/TB
 ## sites.json
 
 `lab` is the core site on the lab page; `labacu` adds the acuui layer for the fake screens (open
-`/screen/SO301000`, `/screen/AR301000`; the layer reads `/ui/wrappers/<id>`). Replace the port with the one of the
+`SO301000`, `AR301000`: the layer opens `/Scripts/Screens/<id>.html` and reads `/ui/wrappers/<id>`). Replace the port with the one of the
 start line.
 
 ```json
