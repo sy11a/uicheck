@@ -32,7 +32,9 @@ internal sealed class CountingBrowser : IHostBrowser
     private int _driverDead;
     private int _hangCloses;
     private long _lastAskedAt;
+    private Task? _release;
     private readonly TaskCompletionSource<long> _closeHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _contextHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public CountingBrowser(IHostBrowser inner) => _inner = inner;
 
@@ -44,6 +46,18 @@ internal sealed class CountingBrowser : IHostBrowser
     {
 #pragma warning disable VSTHRD003 // the task of this fake, completed when a context it made is asked to close
         return await _closeHeld.Task.WaitAsync(bound, TimeProvider.System, cancellationToken);
+#pragma warning restore VSTHRD003
+    }
+
+    // The next context asked for waits until release completes before it reaches the browser of the host: the command
+    // that asks for it (a clear, after its calls went out) holds the queue of the host meanwhile. ContextHeldAsync
+    // completes when that context is asked for and waits.
+    public void HoldNextContext(Task release) => Volatile.Write(ref _release, release);
+
+    public async Task ContextHeldAsync(CancellationToken cancellationToken)
+    {
+#pragma warning disable VSTHRD003 // the task of this fake, completed when the held context is asked for
+        await _contextHeld.Task.WaitAsync(cancellationToken);
 #pragma warning restore VSTHRD003
     }
 
@@ -125,6 +139,14 @@ internal sealed class CountingBrowser : IHostBrowser
     {
         _ = Interlocked.Increment(ref _asked);
         Volatile.Write(ref _lastAskedAt, TimeProvider.System.GetTimestamp());
+        if (Interlocked.Exchange(ref _release, value: null) is { } release)
+        {
+            _ = _contextHeld.TrySetResult();
+#pragma warning disable VSTHRD003 // the gate of the test, completed when the test lets the context come
+            await release;
+#pragma warning restore VSTHRD003
+        }
+
         if (Interlocked.Decrement(ref _timeOuts) >= 0)
         {
             // The probe of the host on the live driver: it answers, so the host rethrows the timeout.

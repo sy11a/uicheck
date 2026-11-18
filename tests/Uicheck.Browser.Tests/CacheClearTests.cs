@@ -416,21 +416,35 @@ public sealed partial class CacheClearTests
         Assert.Equal(2, lab.Counting!.OpenedContexts);
     }
 
+    // The clear is held inside its turn of the queue (its fresh context waits on a gate of the test), so the commands
+    // behind it are asked while the queue is certainly held by the cache command: no race of the ping and the clear for
+    // the queue, and no ping between the turn being taken and the name of the clear going into the queue.
     [Fact]
     public async Task Clear_WithNoWait_ACommandBehindItAnswersBusyCode4Async()
     {
         await using LabHost lab = await LabHost.StartAsync(login: true, busyWait: TimeSpan.Zero);
         await WarmAsync(lab, "n");
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lab.Counting!.HoldNextContext(release.Task);
 
         Task<HostReply> clear = Task.Run(async () => await lab.AskAsync("n", "cache", "clear"), TestContext.Current.CancellationToken);
         List<HostReply> busy = [];
-        while (!clear.IsCompleted)
+        try
         {
-            HostReply reply = await lab.AskAsync("n", "ping");
-            if (reply.Code is 4)
+            // A clear that answers without asking for its context answers here, and the test fails on its line.
+            Task held = lab.Counting.ContextHeldAsync(TestContext.Current.CancellationToken);
+            Task first = await Task.WhenAny(held, clear);
+            Assert.True(
+                first == held,
+                "the clear answered without asking for its fresh context: " + (clear.IsCompleted ? (await clear).Line : string.Empty));
+            for (int i = 0; i < 3; i++)
             {
-                busy.Add(reply);
+                busy.Add(await lab.AskAsync("n", "ping"));
             }
+        }
+        finally
+        {
+            release.SetResult();
         }
 
         HostReply cleared = await clear;
@@ -438,6 +452,7 @@ public sealed partial class CacheClearTests
 
         Assert.Equal(0, cleared.Code);
         Assert.NotEmpty(busy);
+        Assert.All(busy, reply => Assert.Equal(4, reply.Code));
         Assert.All(busy, reply => Assert.Matches(BusyOnClear, reply.Line));
         Assert.Matches(Refetched, after.Line);
     }
