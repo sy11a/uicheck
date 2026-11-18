@@ -17,7 +17,9 @@ and their answers ([contract spec](docs/cases/0002-execution-contract/spec.md), 
   map from `/ui/wrappers/<ScreenID>`, fields by `View.Field`, server-cache checks.
 - **`Uicheck.Testing`**: the NuGet package that parked tests build on.
 
-Status: v0.1.0 released. Design: [decision 0002](docs/decisions/0002-build-design-b1-b14.md),
+Status: v0.2.0 released: the execution contract v1 (`uicheck plan run`, `uicheck-plan/1` -> `uicheck-result/1`,
+the ask queue; [contract spec](docs/cases/0002-execution-contract/spec.md)), the real Acumatica 2026 R2 screen URL and
+grid cells, and Windows-checked plan results. Design: [decision 0002](docs/decisions/0002-build-design-b1-b14.md),
 [case 0001 spec](docs/cases/0001-uicheck/spec.md); research: [decision 0001](docs/decisions/0001-investigation-decisions-u1-u6.md).
 
 ## Install
