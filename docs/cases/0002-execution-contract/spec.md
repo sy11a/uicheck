@@ -31,6 +31,13 @@ disagree, the code wins and the mismatch is reported.
   developer guide says that if a wrapper member does not clearly exist, say that it is missing instead of
   inventing one (sy11a_investigations note H [81]; QA Wolf: a test never invents a locator [21]).
 - The executing agent is the exception path, not the default. v1 runs plans with no agent (section 9).
+- **Goldfish and elephant** (operator, 2026-11-18): uicheck is the goldfish - no model, no memory between runs,
+  cheap and deterministic. The elephant - the orchestrator, with the scenario, the stand's code and the decisions - is
+  always external; uicheck never holds a model of its own. What looks like memory inside uicheck is a notebook the
+  elephant writes and uicheck reads as data: the ask files and their answers (5.1), the brief (planned), the result
+  files and the journal. An executing agent (v1.1), if added, is a second small goldfish: called only on an `intent`
+  step or a miss, with a fixed budget, never changing an expectation. The names stay (`uicheck`, `acuui`): the core is
+  site-neutral, so the tool is not named after one platform.
 
 ## 2. Input: the plan document `uicheck-plan/1`
 

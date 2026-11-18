@@ -7,6 +7,11 @@ Cheap UI checks by an agent, ending in deterministic C# tests.
 gets one line back, instead of whole pages, trees or bodies. A verified check is parked as a plain NUnit test that
 re-runs without an agent.
 
+It is the goldfish of an orchestrator: no model inside and no memory between runs. The orchestrator (an external
+session that knows the scenario and the app's code) compiles a plan, and `uicheck plan run` executes it with zero model
+tokens and answers in one summary line. Its only memory is data the orchestrator writes and reads: result files, asks
+and their answers ([contract spec](docs/cases/0002-execution-contract/spec.md), section 1).
+
 - **Core** (`Uicheck.Core`): works on any site; it never references Acumatica.
 - **`acuui` layer** (`Uicheck.Acuui`): the Acumatica Modern UI on top of the core: screens by ScreenID, the field
   map from `/ui/wrappers/<ScreenID>`, fields by `View.Field`, server-cache checks.
