@@ -64,12 +64,21 @@ public static class ParkFile
             return true;
         }
 
-        if (!info.Exists && !Directory.Exists(path))
+        // One look at the entry, so a directory made between two looks (another filer making
+        // the directory of the asks) never reads as a link: the attributes of a missing entry
+        // are -1, every flag, so they are never mixed with a later look that finds it there.
+        FileAttributes attributes;
+        try
         {
+            attributes = info.Attributes;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // An entry that cannot be looked at is no link, as before.
             return false;
         }
 
-        return info.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        return attributes != (FileAttributes)(-1) && attributes.HasFlag(FileAttributes.ReparsePoint);
     }
 
     // Throws when a link (dangling or not), a reparse point or a directory stands at the path a
@@ -91,8 +100,22 @@ public static class ParkFile
             throw new IOException("a link stands where the file goes");
         }
 
-        bool there = info.Exists || Directory.Exists(path);
-        if (!there || (info.Attributes & NotRegular) is FileAttributes.None)
+        // One look at the entry, so a directory made between two looks is never refused as
+        // "no regular file" on the stale look of a missing entry: the attributes of a missing
+        // entry are -1, every flag, and mean nothing stands there.
+        FileAttributes attributes;
+        try
+        {
+            attributes = info.Attributes;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // An entry that cannot be looked at passed here before too; the rename without
+            // overwrite that follows refuses whatever stands there.
+            return;
+        }
+
+        if (attributes == (FileAttributes)(-1) || (attributes & NotRegular) is FileAttributes.None)
         {
             return;
         }
