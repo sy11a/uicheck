@@ -25,6 +25,21 @@ public sealed class AcuuiSkillTests
     public void SkillSection_Names(string text) =>
         Assert.Contains(text, new AcuuiLayer().SkillSection, StringComparison.Ordinal);
 
+    // A step given to the agent (a plan, a `do`) runs with its address as written; the same bullet that says "never
+    // build its URL" says so (issue #179).
+    [Fact]
+    public void SkillSection_GivenStepRunsWithItsAddressAsWritten_InTheNeverBuildUrlBullet()
+    {
+        string section = new AcuuiLayer().SkillSection;
+        int never = section.IndexOf("never build its URL", StringComparison.Ordinal);
+        int given = section.IndexOf("runs with its address as written", StringComparison.Ordinal);
+        int nextBullet = section.IndexOf("\n- ", never + 1, StringComparison.Ordinal);
+
+        Assert.True(never >= 0);
+        Assert.True(given > never);
+        Assert.True(nextBullet < 0 || given < nextBullet);
+    }
+
     // The save check names its commands in order, with site-neutral addresses (View.Field from map) and the save
     // request of the screen, not a fixture route (issue #141).
     [Fact]

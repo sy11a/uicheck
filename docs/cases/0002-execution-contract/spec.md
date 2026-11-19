@@ -67,8 +67,14 @@ A step:
   "expect": { "exit": 0 }, "src": "SOOrderEntry.cs:412 Description is free text" }
 { "id": "s5", "cmd": "get", "addr": "Document.Status",
   "expect": { "value": "Open", "within_s": 10 }, "src": "SOOrderEntry.ReleaseFromHold sets Open" }
+{ "id": "s6", "cmd": "get", "addr": "Document.OrderTotal",
+  "expect": { "num": 100, "tol": 0.5 }, "src": "SalesDemo data" }
 { "id": "s7", "intent": "pick the first warehouse offered", "expect": { "exit": 0 } }
 ```
+
+`data` values are strings (they fill `{name}` placeholders). `expect` keeps JSON types: `exit`, `status`, `count`,
+`min`, `rows`, `min_rows`, `console`, `page` are whole numbers, `num`, `tol`, `within_s` numbers, `value`, `not`,
+`stale` strings; a string where a number belongs is refused (exit 2, `num is not a number`).
 
 - `cmd` + `addr` + `value`/`glob`/`path` map 1:1 onto the words the `do` parser produces today
   (`DoCommand.Parse` -> `Program.SendAsync`). Structured fields instead of a command string: no shell splitting,
@@ -91,7 +97,7 @@ Expectations (`expect`, all optional; default `{"exit": 0}`):
 |---|---|---|
 | `exit` | any | the step's exit code (e.g. `1` for a negative check: an action that must be refused) |
 | `value` / `not` | `get` | the unquoted `p"..."` text, exact; a cut quote (`…(+N)`) never equals |
-| `num` (+`tol`) | `get` | decimal parse, invariant, `,` group separators dropped (Q-B) |
+| `num` (+`tol`) | `get` | JSON numbers, never strings (`"num": 100, "tol": 0.5`; `"100"` is refused, exit 2); the read value: decimal parse, invariant, `,` group separators dropped (Q-B) |
 | `rows` / `min_rows` | `get <grid>` | `N rows` |
 | `status`, `count`, `path`+`value` | `net` | match count, status, one JSON path value |
 | `console`, `page` | `errors` | max counts since the last `mark` (default 0/0 when given `{}`) |
