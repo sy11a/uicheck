@@ -190,7 +190,9 @@ is `error`, never `fail`.
   sweep). `pre` always stops on failure.
 - **Retries.** Reads may wait through `within_s`; nothing else retries. `act`, `set`, `open` are never retried:
   a write that timed out may have landed (the skill's "check with get first"), so the orchestrator adds a `get`
-  after it if it matters. A browser restart (`browser restarted: ... marks lost`) mid-run is an `error` and the
+  after it if it matters. Inside `open` itself, a navigation that failed (a site that just started refuses its
+  first connections, #162) goes once more after 2 s; a timeout, an aborted navigation or a second failure is the
+  step's answer. A browser restart (`browser restarted: ... marks lost`) mid-run is an `error` and the
   run stops (marks are part of the evidence).
 - **Idempotency.** The plan is not idempotent by itself (it may create a document); `cleanup` is the plan's undo
   through uicheck commands (e.g. `act Delete`). Cleanup through the API is a harness hook outside uicheck (Q7).

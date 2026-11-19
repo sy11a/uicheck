@@ -100,6 +100,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private int _counter = 1;
     private string? _pinnedBuild;
     private bool _saveBroken;
+    private int _flakyCount;
     private long _screenBuildDelayTicks = TimeSpan.FromMilliseconds(1500).Ticks;
 
     private FixtureServer(WebApplication app)
@@ -154,6 +155,11 @@ public sealed partial class FixtureServer : IAsyncDisposable
         get => TimeSpan.FromTicks(Interlocked.Read(ref _screenBuildDelayTicks));
         set => Interlocked.Exchange(ref _screenBuildDelayTicks, value.Ticks);
     }
+
+    /// <summary>
+    /// How many of the first requests of /__flaky are cut (the connection dropped, no answer) before it answers: 1.
+    /// </summary>
+    public int FlakyDrops { get; set; } = 1;
 
     public string Build
     {
@@ -663,8 +669,20 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
     }
 
-    // The rest of the net lab: /__trap, /__pair and /__cut.
-    private static async Task<bool> HandleCutLabAsync(HttpContext context)
+    // /__flaky: a site that has just started. The first FlakyDrops requests are cut, the later ones are answered.
+    private async Task ServeFlakyAsync(HttpContext context)
+    {
+        if (Interlocked.Increment(ref _flakyCount) <= FlakyDrops)
+        {
+            context.Abort();
+            return;
+        }
+
+        await WriteTextAsync(context, 200, "<!doctype html><html><head><title>flaky</title></head><body><h1 id=\"up\">up</h1></body></html>", "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+    }
+
+    // The rest of the net lab: /__trap, /__pair, /__flaky and /__cut.
+    private async Task<bool> HandleCutLabAsync(HttpContext context)
     {
         switch (context.Request.Path.Value)
         {
@@ -688,6 +706,12 @@ public sealed partial class FixtureServer : IAsyncDisposable
                         // The page aborted the request: nobody reads an answer.
                     }
 
+                    return true;
+                }
+
+            case "/__flaky":
+                {
+                    await ServeFlakyAsync(context).ConfigureAwait(false);
                     return true;
                 }
 
