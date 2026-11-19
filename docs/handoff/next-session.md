@@ -1,35 +1,31 @@
-# Handoff: sy11a_uicheck (2026-11-19 night; spec 9 matrix 4 under way)
+# Handoff: sy11a_uicheck (2026-11-19 late morning; spec 9 matrix 4 done)
 
 ## Position
-- master: this handoff on top of `5408fa7`. Tags `v0.2.0` (20e65fb), `v0.2.1` (9a3afef). #172 (skill budget 6,000) is
+- master: this handoff on top of `3bded23`. Tags `v0.2.0` (20e65fb), `v0.2.1` (9a3afef). #172 (skill budget 6,000) is
   after the tag.
-- Spec 9 remainder = matrix 4 (sy11a_investigations design section 13, thresholds fixed first in #79/#80):
-  - A, plan-run on the fixture L1-L4: done, 12/12, read 42-45 tokens, deterministic; thresholds 1-3 met (#81 code,
-    #82 results).
-  - C, measured compile (Opus, Read/Glob/Grep over the stand's SO301000 sources + plan contract): compile runs done,
-    46.9k-52.3k tokens per plan; C2-C4 valid, C1 a miss (`open` with `path`) (#83 arms, #84 policy fix, #85 note).
-    Still to run: the compiled plans on the real site (thresholds 5, 6).
-  - B, agent-plan arm (agent given the plan steps, graded from the uicheck journal): built (#83), not run
-    (threshold 4: mean <= 58,419 tokens on R1-R4).
-- Bundle: `~/.cache/aut-agent-runs/tools/compile-bundle` (copy of `~/.cache/uicheck-measure/compile-bundle`).
-- VM promto-twin: shut down cleanly at 01:31 by another session; the shared rule is boot only with >= 9 GB
-  MemAvailable (host had 6.7 GB). Tunnel `acu-tunnel` (holds the ssh flock while up; stop it after the runs):
-  `systemd-run --user --unit=acu-tunnel /usr/bin/flock /home/admin/vm/promto-twin.ssh.lock ssh -N -o BatchMode=yes
-  -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:18080:localhost:80 -p 2222 -i
-  /home/admin/.ssh/promto_twin_key lab@127.0.0.1`. Warm-up after a boot: `run.py --sandbox-check --tasks R1` twice.
-- Run from the main checkout `sy11a_investigations/agent-ui-testing/agent-runs` (raw/ lives there), detached units,
-  `--dll /home/admin/Repository_v2/sy11a_uicheck/tests/Uicheck.Fixture.Host/bin/Debug/net10.0/Uicheck.Fixture.Host.dll`
-  (from that cwd `dotnet` picks SDK 11 and the analyzers refuse the build). Workers: the prebuilt launcher
-  `~/Repository_v2/lean-worker/skills/lean-worker/launcher/bin/Release/net8.0/LeanWorker` (same SDK reason).
+- Spec 9 matrix 4 is complete (design section 13 in sy11a_investigations, thresholds fixed in #79/#80). Results:
+  sy11a_investigations#89 (note G "Matrix 4 C, second half, and B", `results/summary.md`); summary on #139
+  (comment of 2026-11-19).
+  - A (plan-run, fixture L1-L4): thresholds 1-3 met.
+  - B (agent-plan, R1-R4 + P4): threshold 4 met (49,110 <= 58,419 tokens); pass 4/12, P4 caught 0/3.
+  - C (compiled plans): threshold 5 missed (C2 3/3, C4 3/3, C3 refused: `num` as a string, C1 no valid plan);
+    threshold 6 met for C2-C4.
+- Harness fixes merged on the way: sy11a_investigations#87 (quoted `&` in s1 denied), #88 (grader read `p"100.00"`).
+- VM promto-twin: shut down cleanly after the runs (10:36). Booting needs >= 9 GiB MemAvailable (the rule's unit is
+  GiB: "Host has 14 GB" = `free -h` 14Gi). Tunnel `acu-tunnel` is down. Reusable run recipe: the previous handoff
+  in git (`git show 3bded23:docs/handoff/next-session.md`); detached units need
+  `--setenv=PATH=/home/admin/.local/bin:...` (else `missing claude`), and `run.py --claude /home/admin/.local/bin/claude`.
 
 ## Next step
-1. When the VM runs (or memory allows a boot): tunnel up, warm-up, then
-   `run.py --dll <dll> --tasks C2,C3,C4 --arms plan-run --reps 3 --compiled-from C2=C2-compile-r1,C3=C3-compile-r1,C4=C4-compile-r1`
-   (C1 has no valid plan), then `run.py --dll <dll> --tasks R1,R2,R3,R4,P4 --arms agent-plan --reps 3`; tunnel down;
-   `report.py`; results + note G "Matrix 4" sections + #139 comment.
+1. Wait for the operator's decisions; nothing approved is open. New `needs-decision` from this run: #177 (`/tmp/uct-*`
+   test dirs leak onto the tmpfs), #178 (contract: `num`/`tol` are JSON numbers), #179 (acuui skill "never build its
+   URL" vs plans' s1 path), sy11a_investigations #86 (agent-plan gate: `<(...)`, `&x`) and #90 (values with spaces
+   squeezed in the RESULT line).
 
 ## Open questions
-- `needs-decision`: #162, #163, #164, #165, #170; investigations #75 (summary byte test), #58, #62, #63, #64.
-- #139: Q3, Q4, Q7, Q8. Spec 5.1 ask-queue defaults were the session's choices.
+- `needs-decision`: #162, #163, #164, #165, #170, #177, #178, #179; investigations #58, #62, #63, #64, #75, #86, #90.
+- #139: Q3, Q4, Q7, Q8; spec 9 "keep only what paid off": plan-run pays off, agent-plan only on tokens (operator's
+  call what to keep). Spec 5.1 ask-queue defaults were the session's choices.
+- The VM boot rule (9 GiB) was set for an 8 GB VM; it now runs at 6 GB (operator's call whether to lower it).
 - Operator: VM e1000 NIC resets (virtio-net); `mitmdump` credential in argv (rotate); D-T0; Windows checklist
   items 35 and 50.
