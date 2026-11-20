@@ -40,6 +40,24 @@ public sealed class AcuuiSkillTests
         Assert.True(nextBullet < 0 || given < nextBullet);
     }
 
+    // A lookup (selector) field displays `CODE - Description`; its value is the code, and the agent reports the code.
+    // One bullet, with its wrapped continuation lines, says all of it.
+    [Fact]
+    public void SkillSection_LookupFieldValue_IsTheCodeBeforeTheDescription()
+    {
+        string section = new AcuuiLayer().SkillSection;
+        int display = section.IndexOf("CODE - Description", StringComparison.Ordinal);
+        Assert.True(display >= 0, "the section names the `CODE - Description` display of a lookup");
+
+        int bulletStart = section.LastIndexOf("\n- ", display, StringComparison.Ordinal);
+        int nextBullet = section.IndexOf("\n- ", display, StringComparison.Ordinal);
+        string bullet = section[(bulletStart < 0 ? 0 : bulletStart)..(nextBullet < 0 ? section.Length : nextBullet)];
+
+        Assert.Contains("UPSGROUND", bullet, StringComparison.Ordinal);
+        Assert.Contains("report", bullet, StringComparison.Ordinal);
+        Assert.Contains("code", bullet, StringComparison.Ordinal);
+    }
+
     // The save check names its commands in order, with site-neutral addresses (View.Field from map) and the save
     // request of the screen, not a fixture route (issue #141).
     [Fact]

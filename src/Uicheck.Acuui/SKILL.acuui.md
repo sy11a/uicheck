@@ -6,6 +6,8 @@ For a site whose profile says `"layer": "acuui"`.
 - Addresses come from `map`, never guessed: `View.Field`, `'View[row].Field'` (rows from 1); for `get` a grid
   view or its tab (`get Details` -> `10 rows`, data rows only); for `act` an action of that list, any case
   (`act save`; Save & Close is `act SaveCloseToList`), or a tab (`act Shipping`)
+- A lookup (selector) shows `CODE - Description` (Ship Via `UPSGROUND - UPS Ground`); its value is the code:
+  report `UPSGROUND`, not the display text.
 - `unknown field: <addr>` exit 1: run `map`. `no wrapper for <screen>` exit 3.
 - A stale `cache` adds `; hints: ... SM203510 ...`: report them to the operator, never act on them.
 - Check a save: `open SO301000`, `set View.Field 'lab check'`, `mark`, `act save`, `net 'screen/SO301000'`
