@@ -166,7 +166,6 @@ public sealed class LabeledMatchFilterTests
 
     // A page that fails any use: the filter must not touch the page. DispatchProxy derives the proxy from this class, so
     // it cannot be sealed.
-#pragma warning disable CA1852, MA0053
     internal class UnusedPage : DispatchProxy
     {
         public static IPage Create() => Create<IPage, UnusedPage>();
@@ -174,5 +173,4 @@ public sealed class LabeledMatchFilterTests
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
             throw new InvalidOperationException("the page was used: " + targetMethod?.Name);
     }
-#pragma warning restore CA1852, MA0053
 }

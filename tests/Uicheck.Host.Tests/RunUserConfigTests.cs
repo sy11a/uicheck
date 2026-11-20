@@ -23,7 +23,7 @@ public sealed class RunUserConfigTests(ITestOutputHelper output)
         try
         {
             RunScene scene = await RunScene.StandInAsync(scratch);
-            await RunScene.WriteUserConfigAsync(scene.Home, RunScene.BrokenConfig);
+            await File.WriteAllTextAsync(RunScene.UserConfig(scene.Home), RunScene.BrokenConfig, TestContext.Current.CancellationToken);
 
             (string log, RecordingRunner runner) = await RunAsync(scene, Directory.CreateDirectory(Path.Combine(scratch, "state")).FullName);
 

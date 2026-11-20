@@ -61,4 +61,15 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The repository files the tests read as text (SYA1004): the affected selection runs this project when one of
+         them changes. The script tests copy or run the scripts, the template project and the pins of the repository. -->
+    <Sy11aTestRepositoryReads Include="../../scripts/install.sh" />
+    <Sy11aTestRepositoryReads Include="../../scripts/parked-template.sh" />
+    <Sy11aTestRepositoryReads Include="../../scripts/release.sh" />
+    <Sy11aTestRepositoryReads Include="../../scripts/verify-release.sh" />
+    <Sy11aTestRepositoryReads Include="../../Directory.Packages.props" />
+    <Sy11aTestRepositoryReads Include="../../tests/Uicheck.Parked.Template/Uicheck.Parked.Template.csproj" />
+  </ItemGroup>
+
 </Project>

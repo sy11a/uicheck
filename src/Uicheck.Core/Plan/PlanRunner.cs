@@ -30,18 +30,6 @@ public sealed class PlanRunner
     }
 
     /// <summary>
-    /// Runs the plan with the asks off.
-    /// </summary>
-    /// <param name="plan">The compiled plan.</param>
-    /// <param name="host">The commands of the host.</param>
-    /// <param name="time">The clock of the run.</param>
-    /// <param name="cancellationToken">The token of the run: a cancel stops it like a lost site.</param>
-    /// <returns>The outcome of the run.</returns>
-    public static async Task<PlanRunResult> RunAsync(
-        CompiledPlan plan, IPlanHost host, TimeProvider time, CancellationToken cancellationToken) =>
-        await RunAsync(plan, host, time, asks: null, cancellationToken).ConfigureAwait(false);
-
-    /// <summary>
     /// Runs the plan. A step of pre or steps whose final verdict is a miss or a hidden address
     /// files an ask in the queue, when there is one (section 5.1); the run never waits for it.
     /// </summary>

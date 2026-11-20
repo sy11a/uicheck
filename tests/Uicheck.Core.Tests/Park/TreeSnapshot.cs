@@ -23,7 +23,7 @@ internal static class TreeSnapshot
     // The entries that are in the second snapshot and not in the first, by path.
     public static string[] NewPaths(string[] before, string[] after)
     {
-        HashSet<string> known = [.. before.Select(line => PathOf(line))];
+        HashSet<string> known = [with(StringComparer.Ordinal), .. before.Select(line => PathOf(line))];
         return [.. after.Select(line => PathOf(line)).Where(path => !known.Contains(path))];
     }
 

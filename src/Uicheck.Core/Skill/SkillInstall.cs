@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Uicheck.Core.Output;
 
 namespace Uicheck.Core.Skill;
@@ -129,7 +130,7 @@ public static class SkillInstall
             content,
             version,
             force,
-            path => isRegularFile(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read) : null);
+            path => isRegularFile(path) ? File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read) : null);
     }
 
     /// <summary>
@@ -144,14 +145,15 @@ public static class SkillInstall
     /// <param name="force">Tells whether a file that is not ours may be replaced.</param>
     /// <param name="openRegularFile">
     /// Opens the entry at a path for reading, without following a link and without blocking,
-    /// and returns its stream when what it opened is a regular file; null when it is none (or
+    /// and returns its handle when what it opened is a regular file; null when it is none (or
     /// is a link); it throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/>
     /// when the entry cannot be opened. It is asked only about an entry that is there and is no
-    /// link, directory or reparse point. The stream is disposed here.
+    /// link, directory or reparse point. The handle, and the stream read through it, are
+    /// disposed here.
     /// </param>
     /// <returns>The answer: one line, with no text of an exception.</returns>
     public static Answer WriteThroughHandle(
-        string target, string content, string version, bool force, Func<string, FileStream?> openRegularFile)
+        string target, string content, string version, bool force, Func<string, SafeFileHandle?> openRegularFile)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(content);
@@ -241,7 +243,7 @@ public static class SkillInstall
     // --force, and --force is not named. The target is opened once: its length, its head and
     // its mode come from that stream alone, never from the path again.
     private static (Answer? Stop, UnixFileMode? KeptMode) CheckExisting(
-        string target, FileInfo existing, byte[] bytes, bool force, Func<string, FileStream?> openRegularFile)
+        string target, FileInfo existing, byte[] bytes, bool force, Func<string, SafeFileHandle?> openRegularFile)
     {
         const FileAttributes NotRegular = FileAttributes.Directory | FileAttributes.Device | FileAttributes.ReparsePoint;
         Answer noRegularFile = new("skill target is no regular file: " + target, ExitCode.Usage);
@@ -251,11 +253,13 @@ public static class SkillInstall
             return (noRegularFile, null);
         }
 
-        using FileStream? stream = openRegularFile(existing.FullName);
-        if (stream is null)
+        using SafeFileHandle? handle = openRegularFile(existing.FullName);
+        if (handle is null)
         {
             return (noRegularFile, null);
         }
+
+        using FileStream stream = new(handle, FileAccess.Read, bufferSize: 0);
 
         // An empty regular file holds no front matter: it is not ours, and --force replaces it.
         long length = stream.Length;

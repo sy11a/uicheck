@@ -61,7 +61,7 @@ public static class SitePaths
         if (OperatingSystem.IsWindows())
         {
             string applicationData = environment.ApplicationData;
-            if (string.IsNullOrEmpty(applicationData) || !Path.IsPathRooted(applicationData))
+            if (string.IsNullOrEmpty(applicationData) || !Path.IsPathFullyQualified(applicationData))
             {
                 return null;
             }
@@ -137,7 +137,7 @@ public static class SitePaths
         if (OperatingSystem.IsWindows())
         {
             string local = environment.LocalApplicationData;
-            if (string.IsNullOrEmpty(local) || !Path.IsPathRooted(local))
+            if (string.IsNullOrEmpty(local) || !Path.IsPathFullyQualified(local))
             {
                 return null;
             }
@@ -163,13 +163,13 @@ public static class SitePaths
         ArgumentNullException.ThrowIfNull(homeParts);
 
         string? xdg = environment.Variable(xdgVariable);
-        if (!string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg))
+        if (!string.IsNullOrWhiteSpace(xdg) && Path.IsPathFullyQualified(xdg))
         {
             return Path.Combine(xdg, "uicheck");
         }
 
         string? home = environment.Variable(HomeVariable);
-        return !string.IsNullOrWhiteSpace(home) && Path.IsPathRooted(home)
+        return !string.IsNullOrWhiteSpace(home) && Path.IsPathFullyQualified(home)
             ? Path.Combine([home, .. homeParts, "uicheck"])
             : null;
     }

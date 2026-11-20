@@ -158,12 +158,7 @@ internal static class ScreenPage
         List<HiddenElement> found = [];
         using JsonDocument? document = await RunAsync(page, HiddenScript, new { text, max = MaxHidden })
             .ConfigureAwait(false);
-        if (document?.RootElement is not { ValueKind: JsonValueKind.Array } list)
-        {
-            return found;
-        }
-
-        foreach (JsonElement item in list.EnumerateArray().Take(MaxHidden))
+        foreach (JsonElement item in ScriptAnswer.Items(document, MaxHidden))
         {
             if (Text(item, "n") is not { Length: > 0 } name)
             {
@@ -262,12 +257,7 @@ internal static class ScreenPage
     private static List<string> Ids(JsonDocument? document)
     {
         List<string> ids = [];
-        if (document?.RootElement is not { ValueKind: JsonValueKind.Array } list)
-        {
-            return ids;
-        }
-
-        foreach (JsonElement item in list.EnumerateArray().Take(MaxTabs))
+        foreach (JsonElement item in ScriptAnswer.Items(document, MaxTabs))
         {
             if (item.ValueKind is JsonValueKind.String && item.GetString() is { } id && ScreenAddress.IsSafeId(id))
             {

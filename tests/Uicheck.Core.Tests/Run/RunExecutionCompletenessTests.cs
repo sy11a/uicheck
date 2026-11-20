@@ -20,6 +20,8 @@ public sealed class RunExecutionCompletenessTests : IDisposable
 
     public void Dispose() => _world.Dispose();
 
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     private Answer Incomplete => new("test run failed: incomplete; log " + Path.Combine(_world.OnlyRun(), "dotnet.log"), ExitCode.Unavailable);
 
     [Theory]
@@ -30,7 +32,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
     {
         FakeTestRunner runner = new(request => Ends(request, exitCode, FakeTestRunner.Result("One", outcome)));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
         Assert.Empty(result.Categories);
@@ -42,7 +44,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         FakeTestRunner runner = new((request, _) => Task.FromResult(FakeTestRunner.WriteTrx(
             request, FakeTestRunner.Result("One", "Passed"), FakeTestRunner.Result("Three", "Passed"), FakeTestRunner.Result("Four", "Passed"))));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
     }
@@ -57,7 +59,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         FakeTestRunner runner = new(request =>
             Ends(request, exitCode, FakeTestRunner.Result("One", "Passed"), FakeTestRunner.Result("Three", "Passed")));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
     }
@@ -68,7 +70,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         FakeTestRunner runner = new(request =>
             Ends(request, 1, FakeTestRunner.Result("One", "Passed"), FakeTestRunner.Result("Three", "NotExecuted")));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
     }
@@ -81,7 +83,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
                 ? Ends(request, 0, FakeTestRunner.Result("One", "Passed"), FakeTestRunner.Result("Three", "Passed"))
                 : Ends(request, 1, FakeTestRunner.Result("Two", "Passed")));
 
-        RunOutcome result = await _world.RunAsync(second);
+        RunOutcome result = await _world.Execution(second).RunAsync(_world.Request(), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
         Assert.Equal(2, second.Requests.Count);
@@ -98,7 +100,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         FakeTestRunner runner = new(request =>
             Ends(request, exitCode, FakeTestRunner.Result("One", first), FakeTestRunner.Result("Three", second)));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Null(result.Refusal);
         Assert.Equal(2, Assert.Single(result.Categories).Results.Count);
@@ -112,7 +114,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
                 ? FakeTestRunner.WriteTrx(request, FakeTestRunner.Result("One", "Passed"), FakeTestRunner.Result("Three", "Passed"))
                 : FakeTestRunner.WriteTrx(request, FakeTestRunner.Result("Two", "Passed"))));
 
-        RunOutcome result = await _world.RunAsync(runner);
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(), Token);
 
         Assert.Null(result.Refusal);
         Assert.Equal(
@@ -161,7 +163,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
     {
         FakeTestRunner runner = new(request => Ends(request, 0, [.. names.Split('|').Select(name => Named(name, "Passed"))]));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
         Assert.Empty(result.Categories);
@@ -175,7 +177,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         FakeTestRunner runner = new(request =>
             Ends(request, 0, Named("Parked.One.OneAsync", "Passed"), Named("Weird", "Passed"), Named("Parked.Three.ThreeAsync", "Passed")));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
     }
@@ -188,7 +190,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         FakeTestRunner runner = new(request => Ends(
             request, 0, Named("Parked.One.OneAsync", "Passed"), Named("Parked.Three.ThreeAsync", "Passed"), Named("Parked.Extra.ExtraAsync", "Passed")));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
     }
@@ -200,7 +202,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
     {
         FakeTestRunner runner = new(request => Ends(request, 0, [.. names.Split('|').Select(name => Named(name, "Passed"))]));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Null(result.Refusal);
         Assert.Equal(
@@ -217,7 +219,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         string three = TrxText.Result(TrxText.NewId(), "Passed", testName: "Parked.Three.ThreeAsync");
         FakeTestRunner runner = new(request => Ends(request, 0, FakeTestRunner.Result("One", "Passed"), new TrxTest(three, Definition: string.Empty)));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
         Assert.Empty(result.Categories);
@@ -232,7 +234,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         TrxTest three = new(TrxText.Result(id, "Passed"), definition + "\n" + definition);
         FakeTestRunner runner = new(request => Ends(request, 0, FakeTestRunner.Result("One", "Passed"), three));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
     }
@@ -247,7 +249,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         TrxTest three = new(TrxText.Result(id, "Passed"), definition);
         FakeTestRunner runner = new(request => Ends(request, 0, FakeTestRunner.Result("One", "Passed"), three));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
     }
@@ -261,7 +263,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
         TrxTest again = new(three.Result, Definition: string.Empty);
         FakeTestRunner runner = new(request => Ends(request, 0, one, three, again));
 
-        RunOutcome result = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), Token);
 
         Assert.Equal(Incomplete, result.Refusal);
     }
@@ -271,7 +273,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
     {
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome result = await _world.RunAsync(runner);
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(), Token);
 
         Assert.Null(result.Refusal);
         Assert.Equal(
@@ -298,7 +300,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
             return FakeTestRunner.Exit(request, 0);
         });
 
-        RunOutcome result = await _world.RunAsync(runner);
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(), Token);
 
         Assert.False(staleSeenAtStart, "the stale TRX was there at the start of its category");
         Assert.Equal(new Answer("test run failed: no results; log " + Path.Combine(_world.OnlyRun(), "dotnet.log"), ExitCode.Unavailable), result.Refusal);
@@ -324,7 +326,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
             return FakeTestRunner.Exit(request, 0);
         });
 
-        RunOutcome result = await _world.RunAsync(runner);
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(), Token);
 
         Assert.False(linkSeenAtStart, "the link was there at the start of its category");
         Assert.Equal("test run failed: no results; log " + Path.Combine(_world.OnlyRun(), "dotnet.log"), result.Refusal?.Line);
@@ -340,7 +342,7 @@ public sealed class RunExecutionCompletenessTests : IDisposable
             return Ends(request, 0, FakeTestRunner.Result("One", "Passed"), FakeTestRunner.Result("Three", "Passed"));
         });
 
-        RunOutcome result = await _world.RunAsync(runner);
+        RunOutcome result = await _world.Execution(runner).RunAsync(_world.Request(), Token);
 
         Assert.Equal(new Answer("test run failed: no run directory", ExitCode.Unavailable), result.Refusal);
         _ = Assert.Single(runner.Requests);

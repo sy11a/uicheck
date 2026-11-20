@@ -159,7 +159,7 @@ public static class RunEnvironment
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(runDirectory);
 
-        Dictionary<string, string> variables = new(StringComparer.Ordinal);
+        Dictionary<string, string> variables = [with(StringComparer.Ordinal)];
         foreach (string name in OperatingSystem.IsWindows() ? _windowsNames : _unixNames)
         {
             string? value = environment.Variable(name);

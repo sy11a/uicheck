@@ -11,8 +11,8 @@ namespace Uicheck.Browser.Tests;
 // fail without touching the browser. It counts the contexts asked for (a refused one included) and the checks of the
 // driver; a check is the real one of the host unless the test says that the driver is dead, and then the browser is
 // gone as the host leaves it when its probe fails. The contexts made while HangCloses is set never finish their close
-// (the real context is closed under it), the way a close that hangs holds its caller; CloseHeldAsync tells when such a close
-// was asked for, and LastAskedAt when the last context was asked for, so a test can time the close alone. The next contexts asked for can
+// (the real context is closed under it), the way a close that hangs holds its caller; the source the test gives
+// TellCloseHeld tells when such a close was asked for, and LastAskedAt when the last context was asked for, so a test can time the close alone. The next contexts asked for can
 // time out with a driver that answers: the real probe of the host runs, and the call throws the TimeoutException the
 // host rethrows then. (The real browser under the host cannot be made to take longer than the bound of 10 s from this
 // tier: this seam sits above the host browser, so its own branch for the timeout is not run.) The contexts made while
@@ -33,32 +33,25 @@ internal sealed class CountingBrowser : IHostBrowser
     private int _hangCloses;
     private long _lastAskedAt;
     private Task? _release;
-    private readonly TaskCompletionSource<long> _closeHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource _contextHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource<long>? _closeHeld;
+    private TaskCompletionSource? _contextHeld;
 
     public CountingBrowser(IHostBrowser inner) => _inner = inner;
 
     // The timestamp (TimeProvider.System) of the last call of NewContextAsync.
     public long LastAskedAt => Volatile.Read(ref _lastAskedAt);
 
-    // The timestamp at which the first close of a context made while HangCloses was set is asked for, once it is.
-    public async Task<long> CloseHeldAsync(TimeSpan bound, CancellationToken cancellationToken)
-    {
-#pragma warning disable VSTHRD003 // the task of this fake, completed when a context it made is asked to close
-        return await _closeHeld.Task.WaitAsync(bound, TimeProvider.System, cancellationToken);
-#pragma warning restore VSTHRD003
-    }
+    // The first close of a context made while HangCloses was set completes closeHeld with the timestamp at which it is
+    // asked for.
+    public void TellCloseHeld(TaskCompletionSource<long> closeHeld) => Volatile.Write(ref _closeHeld, closeHeld);
 
     // The next context asked for waits until release completes before it reaches the browser of the host: the command
-    // that asks for it (a clear, after its calls went out) holds the queue of the host meanwhile. ContextHeldAsync
-    // completes when that context is asked for and waits.
-    public void HoldNextContext(Task release) => Volatile.Write(ref _release, release);
-
-    public async Task ContextHeldAsync(CancellationToken cancellationToken)
+    // that asks for it (a clear, after its calls went out) holds the queue of the host meanwhile. held completes when
+    // that context is asked for and waits.
+    public void HoldNextContext(Task release, TaskCompletionSource held)
     {
-#pragma warning disable VSTHRD003 // the task of this fake, completed when the held context is asked for
-        await _contextHeld.Task.WaitAsync(cancellationToken);
-#pragma warning restore VSTHRD003
+        Volatile.Write(ref _contextHeld, held);
+        Volatile.Write(ref _release, release);
     }
 
     public int OpenedContexts => Volatile.Read(ref _opened);
@@ -141,10 +134,8 @@ internal sealed class CountingBrowser : IHostBrowser
         Volatile.Write(ref _lastAskedAt, TimeProvider.System.GetTimestamp());
         if (Interlocked.Exchange(ref _release, value: null) is { } release)
         {
-            _ = _contextHeld.TrySetResult();
-#pragma warning disable VSTHRD003 // the gate of the test, completed when the test lets the context come
+            _ = Volatile.Read(ref _contextHeld)?.TrySetResult();
             await release;
-#pragma warning restore VSTHRD003
         }
 
         if (Interlocked.Decrement(ref _timeOuts) >= 0)
@@ -166,11 +157,12 @@ internal sealed class CountingBrowser : IHostBrowser
             context = ClearRecorder.Wrap(context, _clearedOrigins);
         }
 
-#pragma warning disable CA2000 // the context goes to the caller, as the real one would
-        return HangCloses
-            ? HangingClose.Wrap(context, () => _ = _closeHeld.TrySetResult(TimeProvider.System.GetTimestamp()))
-            : context;
-#pragma warning restore CA2000
+        if (HangCloses)
+        {
+            return HangingClose.Wrap(context, () => _ = Volatile.Read(ref _closeHeld)?.TrySetResult(TimeProvider.System.GetTimestamp()));
+        }
+
+        return context;
     }
 
     public void Dispose() => _inner.Dispose();

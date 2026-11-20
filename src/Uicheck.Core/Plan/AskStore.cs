@@ -249,28 +249,6 @@ public sealed class AskStore : IAskStore
         return lines;
     }
 
-    /// <summary>
-    /// Answers an open ask: accepted with the address, or declined when the address is null.
-    /// </summary>
-    /// <param name="number">The number of the ask.</param>
-    /// <param name="addr">The address of the answer, already checked; null to decline.</param>
-    /// <param name="cancellationToken">The token of the command.</param>
-    /// <returns>The line and the exit code of the command.</returns>
-    public async Task<Answer> AnswerAsync(int number, string? addr, CancellationToken cancellationToken)
-    {
-        string decision = addr is null ? AskFile.Declined : AskFile.Accepted;
-        return await DecideAsync(number, decision, addr, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Cancels an open ask: its file is deleted, and nothing is kept.
-    /// </summary>
-    /// <param name="number">The number of the ask.</param>
-    /// <param name="cancellationToken">The token of the command.</param>
-    /// <returns>The line and the exit code of the command.</returns>
-    public async Task<Answer> CancelAsync(int number, CancellationToken cancellationToken) =>
-        await DecideAsync(number, decision: null, addr: null, cancellationToken).ConfigureAwait(false);
-
     // The line of an open ask: q7 plan so-x s4 get CurrentDocument.ShipVia screen SO301000 miss.
     private static string ListLine(AskFile ask)
     {
@@ -479,9 +457,23 @@ public sealed class AskStore : IAskStore
     // The path of the mark of the highest number given.
     private string MarkPath() => Path.Combine(_directory, MarkName);
 
-    // An answer or a cancel of an open ask, under the lock.
-    private async Task<Answer> DecideAsync(int number, string? decision, string? addr, CancellationToken cancellationToken)
+    /// <summary>
+    /// Answers or cancels an open ask, under the lock of the queue: accepted with the address,
+    /// declined when the address is null, or cancelled (its file is deleted, and nothing is kept).
+    /// </summary>
+    /// <param name="number">The number of the ask.</param>
+    /// <param name="addr">The address of the answer, already checked; null to decline. Not read on a cancel.</param>
+    /// <param name="cancel">True to cancel the ask instead of answering it.</param>
+    /// <param name="cancellationToken">The token of the command.</param>
+    /// <returns>The line and the exit code of the command.</returns>
+    public async Task<Answer> DecideAsync(int number, string? addr, bool cancel, CancellationToken cancellationToken)
     {
+        string? decision = (cancel, addr) switch
+        {
+            (true, _) => null,
+            (false, null) => AskFile.Declined,
+            _ => AskFile.Accepted,
+        };
         if (number < 1)
         {
             return new Answer("no ask " + IdOf(number), ExitCode.CheckFalse);

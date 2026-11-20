@@ -10,7 +10,7 @@ internal static class LabHost
 {
     private static async Task<int> Main()
     {
-        await using FixtureServer server = await FixtureServer.StartAsync(CancellationToken.None);
+        await using FixtureServer server = await FixtureServer.StartAsync(0, [], CancellationToken.None);
         await Console.Out.WriteLineAsync(server.BaseAddress.AbsoluteUri);
         await Console.Out.FlushAsync(CancellationToken.None);
         await Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, CancellationToken.None);

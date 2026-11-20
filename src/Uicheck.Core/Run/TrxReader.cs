@@ -160,7 +160,7 @@ public static class TrxReader
             }
         }
 
-        List<TrxResult> named = new(results.Count);
+        List<TrxResult> named = [with(results.Count)];
         foreach (Pending result in results)
         {
             string? className = definitions.ClassOf(result.TestId);
@@ -245,7 +245,7 @@ public static class TrxReader
     // defined twice, or a UnitTest with two methods, has no class: no result of it counts.
     private sealed class TestDefinitions
     {
-        private readonly Dictionary<string, string?> _classes = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string?> _classes = [with(StringComparer.Ordinal)];
         private string? _unitTest;
         private bool _methodRead;
 

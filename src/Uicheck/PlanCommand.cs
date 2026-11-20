@@ -356,7 +356,7 @@ internal static class PlanCommand
         public async Task<HostReply> SendAsync(
             string command, IReadOnlyList<string> args, CancellationToken cancellationToken)
         {
-            return await Program.SendCapturedAsync(client, command, [.. args], startIfMissing: true, cancellationToken)
+            return await Program.SendCapturedAsync(client, command, args, startIfMissing: true, cancellationToken)
                 .ConfigureAwait(false);
         }
     }

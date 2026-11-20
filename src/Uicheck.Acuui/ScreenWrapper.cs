@@ -204,7 +204,7 @@ internal sealed class ScreenWrapper
     private static List<WrapperAction> ReadActions(JsonElement root)
     {
         List<WrapperAction> actions = [];
-        HashSet<string> seen = new(StringComparer.Ordinal);
+        HashSet<string> seen = [with(StringComparer.Ordinal)];
         foreach (JsonElement item in Items(root, "allActions").Concat(Items(root, "actions")))
         {
             string? id = Text(item, "id");

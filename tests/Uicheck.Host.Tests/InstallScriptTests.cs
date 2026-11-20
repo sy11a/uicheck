@@ -72,7 +72,7 @@ public sealed class InstallScriptTests : IDisposable
     {
         await CheckoutAsync();
 
-        (int code, string output) = await InstallAsync("--help");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--help");
 
         Assert.Equal(0, code);
         string[] lines = Lines(output);
@@ -90,7 +90,7 @@ public sealed class InstallScriptTests : IDisposable
     {
         await CheckoutAsync();
 
-        (int code, string output) = await InstallAsync("--bogus");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--bogus");
 
         Assert.Equal(1, code);
         Assert.Equal("== Arguments\n   FAIL  unknown argument: --bogus (see --help)\n", output);
@@ -121,7 +121,7 @@ public sealed class InstallScriptTests : IDisposable
             expected = "   FAIL  " + uicheck + " exists and is not a link of this install: remove it yourself";
         }
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers");
 
         Assert.Equal(1, code);
         string[] lines = Lines(output);
@@ -147,7 +147,7 @@ public sealed class InstallScriptTests : IDisposable
             ? "   FAIL  --park-dir must be an absolute path"
             : "   FAIL  " + park + " is not empty and has no Parked.csproj";
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", argument);
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers", "--park-dir", argument);
 
         Assert.Equal(1, code);
         string[] lines = Lines(output);
@@ -174,7 +174,7 @@ public sealed class InstallScriptTests : IDisposable
             _ = Directory.CreateDirectory(folder);
         }
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers");
 
         Assert.True(code is 0, output);
         string[] lines = Lines(output);
@@ -198,7 +198,7 @@ public sealed class InstallScriptTests : IDisposable
         string nugetConfig = Path.Combine(_checkout, "nuget.config");
         byte[] before = await File.ReadAllBytesAsync(nugetConfig, Cancel);
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers");
 
         Assert.Equal(1, code);
         string expected =
@@ -223,7 +223,7 @@ public sealed class InstallScriptTests : IDisposable
     {
         await CheckoutAsync(restoreFailure: "error MSB1009: Project file does not exist.");
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers");
 
         Assert.Equal(1, code);
         string[] lines = Lines(output);
@@ -251,7 +251,7 @@ public sealed class InstallScriptTests : IDisposable
 
         string sha = await GitOutputAsync("rev-parse", "--short", "HEAD");
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers");
 
         Assert.True(code is 0, output);
         string[] lines = Lines(output);
@@ -268,7 +268,7 @@ public sealed class InstallScriptTests : IDisposable
     {
         await CheckoutAsync(tag: false);
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers");
 
         Assert.Equal(1, code);
         string[] lines = Lines(output);
@@ -290,7 +290,7 @@ public sealed class InstallScriptTests : IDisposable
 
         for (int run = 1; run <= 2; run++)
         {
-            (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers");
+            (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers");
 
             Assert.True(code is 0, "run " + run.ToString(CultureInfo.InvariantCulture) + ":\n" + output);
             string[] lines = Lines(output);
@@ -322,7 +322,7 @@ public sealed class InstallScriptTests : IDisposable
         await CheckoutAsync(skillNotOurs: true);
         string skill = Path.Combine(_home, ".claude", "skills", "uicheck");
 
-        (int code, string output) = await InstallAsync("--agent", "claude", "--skip-browsers");
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "claude", "--skip-browsers");
 
         Assert.True(code is 0, output);
         string[] lines = Lines(output);
@@ -364,7 +364,7 @@ public sealed class InstallScriptTests : IDisposable
     {
         await CheckoutAsync(park: true);
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers", "--park-dir", _park);
 
         Assert.True(code is 0, output);
         string[] lines = Lines(output);
@@ -394,13 +394,13 @@ public sealed class InstallScriptTests : IDisposable
     public async Task Install_ParkDirRerun_ReplacesTheOldLockAsync()
     {
         await CheckoutAsync(park: true);
-        (int first, string firstOutput) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+        (int first, string firstOutput) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers", "--park-dir", _park);
         Assert.True(first is 0, firstOutput);
         string lockFile = Path.Combine(_park, "packages.lock.json");
         await File.WriteAllTextAsync(lockFile, "{ \"old\": true }\n", Cancel);
         _ = Directory.CreateDirectory(Path.Combine(_park, "obj"));
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers", "--park-dir", _park);
 
         Assert.True(code is 0, output);
         Assert.Contains("   ok    packages.lock.json", Lines(output), _ordinal);
@@ -445,7 +445,7 @@ public sealed class InstallScriptTests : IDisposable
     public async Task Install_ParkDirRerun_LeavesTheParkedTestsAsync()
     {
         await CheckoutAsync(park: true);
-        (int first, string firstOutput) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+        (int first, string firstOutput) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers", "--park-dir", _park);
         Assert.True(first is 0, firstOutput);
         string accepted = Path.Combine(_park, "parked", "Accepted.cs");
         string pending = Path.Combine(_park, "parked", "pending", "Pending.cs");
@@ -454,7 +454,7 @@ public sealed class InstallScriptTests : IDisposable
         await File.WriteAllBytesAsync(accepted, acceptedBytes, Cancel);
         await File.WriteAllBytesAsync(pending, pendingBytes, Cancel);
 
-        (int code, string output) = await InstallAsync("--agent", "none", "--skip-browsers", "--park-dir", _park);
+        (int code, string output) = await InstallAsync([with(StringComparer.Ordinal)], "--agent", "none", "--skip-browsers", "--park-dir", _park);
 
         Assert.True(code is 0, output);
         Assert.Equal(acceptedBytes, await File.ReadAllBytesAsync(accepted, Cancel));
@@ -548,7 +548,7 @@ public sealed class InstallScriptTests : IDisposable
             Cancel);
         if (park)
         {
-            await ParkTemplateSourcesAsync();
+            await File.WriteAllTextAsync(Path.Combine(_checkout, "Directory.Packages.props"), ParkTemplateSources(), Cancel);
         }
 
         await GitAsync("init", "-q", "-b", "master");
@@ -562,9 +562,10 @@ public sealed class InstallScriptTests : IDisposable
         await WriteFakesAsync(restoreFailure, skillNotOurs);
     }
 
-    // What step 7 reads beyond the files above: scripts/parked-template.sh, the template project it reads, and the
-    // exact pins it needs (those of the repository), added to the Directory.Packages.props of the checkout.
-    private async Task ParkTemplateSourcesAsync()
+    // What step 7 reads beyond the files above: scripts/parked-template.sh and the template project it reads, copied
+    // into the checkout; the answer is the Directory.Packages.props of the checkout with the exact pins it needs (those
+    // of the repository) added.
+    private string ParkTemplateSources()
     {
         string root = ParkedTemplate.FindRepositoryRoot();
         File.Copy(
@@ -575,11 +576,8 @@ public sealed class InstallScriptTests : IDisposable
             Path.Combine(template, "Uicheck.Parked.Template.csproj"));
         string pins = string.Concat(
             _templatePins.Select(id => "    <PackageVersion Include=\"" + id + "\" Version=\"" + ParkedTemplate.Pin(root, id) + "\" />\n"));
-        await File.WriteAllTextAsync(
-            Path.Combine(_checkout, "Directory.Packages.props"),
-            "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"Sy11a.Analyzers\" Version=\"[" + AnalyzersVersion
-                + "]\" />\n" + pins + "  </ItemGroup>\n</Project>\n",
-            Cancel);
+        return "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"Sy11a.Analyzers\" Version=\"[" + AnalyzersVersion
+            + "]\" />\n" + pins + "  </ItemGroup>\n</Project>\n";
     }
 
     // A dotnet that records each call in a line and builds nothing: --version prints an SDK, restore fails with the
@@ -660,9 +658,6 @@ public sealed class InstallScriptTests : IDisposable
         Assert.True(result.Code is 0, "git " + string.Join(' ', arguments) + ": " + result.Output);
         return result.Output.TrimEnd('\n');
     }
-
-    private async Task<(int Code, string Output)> InstallAsync(params string[] arguments) =>
-        await InstallAsync(new Dictionary<string, string?>(StringComparer.Ordinal), arguments);
 
     // The script with the git environment, the fakes first on the PATH, HOME, the config dir and the global packages
     // in the scratch folder, no XDG folders of the user, and the given variables on top of it.

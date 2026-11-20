@@ -54,14 +54,14 @@ public sealed class TreeCommand : BrowserCommand
         {
             return new Answer("tree needs a region", ExitCode.Usage);
         }
-        IPage? page = session.Browser?.Page;
+        IPage? page = session.Page;
         if (page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, region, session, Name, cancellationToken)
+            .ResolveAsync(page, region, session, session.Context.Options.SiteLayer, Name, cancellationToken)
             .ConfigureAwait(false);
         return await RunResolvedAsync(
             resolution,
@@ -104,7 +104,7 @@ public sealed class TreeCommand : BrowserCommand
         ArgumentNullException.ThrowIfNull(work);
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, region, layer, "tree", cancellationToken)
+            .ResolveAsync(page, region, session: null, layer, "tree", cancellationToken)
             .ConfigureAwait(false);
         return await RunResolvedAsync(resolution, region, resolved: null, work).ConfigureAwait(false);
     }
@@ -222,7 +222,7 @@ public sealed class TreeCommand : BrowserCommand
     private static string Line(SnapshotLine line, SnapshotMatch? match)
     {
         StringBuilder builder = new();
-        builder.Append(new string(' ', 2 * line.Level));
+        builder.Append(' ', 2 * line.Level);
         builder.Append("- ").Append(line.Role);
         if (line.Name is not null)
         {

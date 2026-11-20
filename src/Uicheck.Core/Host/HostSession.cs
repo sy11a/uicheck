@@ -1,3 +1,4 @@
+using Microsoft.Playwright;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
 
@@ -55,6 +56,12 @@ public sealed class HostSession
     /// </summary>
     [CLSCompliant(false)]
     public ISessionBrowser? Browser { get; set; }
+
+    /// <summary>
+    /// The page of this session; null while it has no browser or its browser has no page.
+    /// </summary>
+    [CLSCompliant(false)]
+    public IPage? Page => Browser?.Page;
 
     /// <summary>
     /// The generation of the context of the session before a restart whose answer did not

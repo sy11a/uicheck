@@ -14,7 +14,7 @@ internal sealed class ParkedEnv : IDisposable
         "HOME",
     ];
 
-    private readonly Dictionary<string, string?> _saved = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string?> _saved = [with(StringComparer.Ordinal)];
 
     public ParkedEnv()
     {

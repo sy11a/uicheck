@@ -34,7 +34,7 @@ internal static class FixtureHost
         FixtureServer server;
         try
         {
-            server = await FixtureServer.StartOnPortAsync(port, stop).ConfigureAwait(false);
+            server = await FixtureServer.StartAsync(port, [], stop).ConfigureAwait(false);
         }
         catch (IOException ex)
         {
@@ -129,11 +129,13 @@ internal static class FixtureHost
         if (answer is null)
         {
             bool known = path is "/state" or "/truth" or "/deploy" or "/pin-shell" or "/break-save" or "/reset" or "/invalidate-logins" or "/stop";
-            await WriteJsonAsync(context, known ? 405 : 404, new { error = known ? "method not allowed" : "not found" }).ConfigureAwait(false);
+            await JsonHead(context, known ? 405 : 404)
+                .WriteAsync(JsonSerializer.Serialize(new { error = known ? "method not allowed" : "not found" }) + "\n", context.RequestAborted)
+                .ConfigureAwait(false);
             return;
         }
 
-        await WriteJsonAsync(context, 200, answer).ConfigureAwait(false);
+        await JsonHead(context, 200).WriteAsync(JsonSerializer.Serialize(answer) + "\n", context.RequestAborted).ConfigureAwait(false);
         if (path is not "/stop")
         {
             return;
@@ -189,11 +191,12 @@ internal static class FixtureHost
         }
     }
 
-    private static async Task WriteJsonAsync(HttpContext context, int status, object body)
+    // The head of a JSON answer: the status, the type and no caching.
+    private static HttpResponse JsonHead(HttpContext context, int status)
     {
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/json";
         context.Response.Headers.CacheControl = "no-store";
-        await context.Response.WriteAsync(JsonSerializer.Serialize(body) + "\n", context.RequestAborted).ConfigureAwait(false);
+        return context.Response;
     }
 }

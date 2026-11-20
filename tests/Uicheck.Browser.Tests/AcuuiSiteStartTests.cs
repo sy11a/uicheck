@@ -43,7 +43,7 @@ public sealed partial class AcuuiSiteStartTests
         await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true, new LabSite(BasePath: "/screen/SO301000"));
         string origin = lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority);
         _ = await lab.AskAsync("first", "get", "css:body");
-        Assert.True(await lab.CrashBrowserAsync());
+        Assert.True(await lab.Browser.RestartAsync(TestContext.Current.CancellationToken));
 
         HostReply field = await lab.AskAsync("first", "get", "Order.Status");
         HostReply rows = await lab.AskAsync("first", "get", "Details");
@@ -97,7 +97,7 @@ public sealed partial class AcuuiSiteStartTests
     public async Task APageOnAnotherOrigin_NoWrapperOrBuildIsFetchedFromThatOriginAsync()
     {
         await using LabHost lab = await LabHost.StartAsync(login: true, withBuild: false, acuui: true);
-        await using FixtureServer other = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        await using FixtureServer other = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
 
         _ = await lab.AskAsync("off", "open", "SO301000");
         _ = await lab.AskAsync("off", "open", new Uri(other.BaseAddress, "/screen/SO301000").AbsoluteUri);
@@ -124,7 +124,7 @@ public sealed partial class AcuuiSiteStartTests
 
         HostReply open = await lab.AskAsync("idn", "open", "/");
         HostReply clear = await lab.AskAsync("idn", "cache", "clear");
-        Assert.True(await lab.CrashBrowserAsync());
+        Assert.True(await lab.Browser.RestartAsync(TestContext.Current.CancellationToken));
         HostReply restarted = await lab.AskAsync("idn", "get", "css:#desc");
         HostReply down = await lab.AskAsync("idn-down", "open", "http://bücher.localhost:1/");
 

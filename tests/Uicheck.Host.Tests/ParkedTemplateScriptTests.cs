@@ -34,7 +34,8 @@ public sealed partial class ParkedTemplateScriptTests : IDisposable
     {
         string output = Path.Combine(_root, "not", "there", "yet");
 
-        ChildRun.Result result = await ParkedTemplate.RunAsync(_repository, "1.2.3", output);
+        ChildRun.Result result = await ChildRun.RunAsync(
+            "sh", [ParkedTemplate.Script(_repository), "1.2.3", output], _repository, new Dictionary<string, string?>(StringComparer.Ordinal), ParkedTemplate.Limit);
 
         Assert.True(result.Code is 0, result.Output);
         Assert.Equal(string.Empty, result.Output);
@@ -80,7 +81,8 @@ public sealed partial class ParkedTemplateScriptTests : IDisposable
     {
         string output = Path.Combine(_root, "out");
 
-        ChildRun.Result result = await ParkedTemplate.RunAsync(_repository, version, output);
+        ChildRun.Result result = await ChildRun.RunAsync(
+            "sh", [ParkedTemplate.Script(_repository), version, output], _repository, new Dictionary<string, string?>(StringComparer.Ordinal), ParkedTemplate.Limit);
 
         Assert.True(result.Code is 1, result.Output);
         Assert.StartsWith("parked-template: the version must be x.y.z or x.y.z-dirty", result.Output, StringComparison.Ordinal);
@@ -90,7 +92,8 @@ public sealed partial class ParkedTemplateScriptTests : IDisposable
     [Fact]
     public async Task Generate_WithoutBothArguments_PrintsTheUsageAsync()
     {
-        ChildRun.Result result = await ParkedTemplate.RunAsync(_repository, "1.2.3");
+        ChildRun.Result result = await ChildRun.RunAsync(
+            "sh", [ParkedTemplate.Script(_repository), "1.2.3"], _repository, new Dictionary<string, string?>(StringComparer.Ordinal), ParkedTemplate.Limit);
 
         Assert.True(result.Code is 1, result.Output);
         Assert.Equal("parked-template: usage: scripts/parked-template.sh <x.y.z>[-dirty] <out-dir>\n", result.Output);

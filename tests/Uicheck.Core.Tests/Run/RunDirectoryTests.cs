@@ -37,7 +37,7 @@ public sealed class RunDirectoryTests
     private static string Left(string state)
     {
         return string.Join(',', Directory.EnumerateFileSystemEntries(RunDirectory.RunsDirectory(state))
-            .Select(entry => Path.GetFileName(entry)!)
+            .Select(entry => Path.GetFileName(entry))
             .Order(StringComparer.Ordinal));
     }
 
@@ -591,7 +591,7 @@ public sealed class RunDirectoryTests
     }
 
     private static string[] Entries(string directory) =>
-        [.. Directory.EnumerateFileSystemEntries(directory).Select(entry => Path.GetFileName(entry)!).Order(StringComparer.Ordinal)];
+        [.. Directory.EnumerateFileSystemEntries(directory).Select(entry => Path.GetFileName(entry)).Order(StringComparer.Ordinal)];
 
     // A clock that always says the instant given.
     private sealed class AtTime(DateTimeOffset now) : TimeProvider

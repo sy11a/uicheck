@@ -63,10 +63,15 @@
     <ProjectReference Include="..\Uicheck.Acuui\Uicheck.Acuui.csproj" PrivateAssets="all" />
   </ItemGroup>
 
-  <!-- The map of a failed step to its line (ParkedTest.StepAsync) is internal: its tests reach it. Nothing
-       public changes. -->
+  <!-- The map of a failed step to its line (ParkedTest.StepAsync) is internal: its tests reach it. The step
+       helpers of ParkedTest are protected internal: the lab tests of the parked projects call them directly.
+       Nothing public changes. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Uicheck.Testing.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Parked.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Parked.Baseline.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Parked.Replay.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Parked.Site.Tests" />
   </ItemGroup>
 
   <!-- The DLLs of the referenced projects go into lib/net10.0/ beside Uicheck.Testing.dll: no symbols, no

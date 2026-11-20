@@ -5,7 +5,7 @@ using Xunit;
 namespace Uicheck.Testing.Tests;
 
 // The template project (tests/Uicheck.Parked.Template), the one source of the shipped parked-template/: its
-// assembly holds the one empty fixture of parked/TemplateFixture.cs. By reflection and by name, because this
+// assembly holds the one empty fixture of TemplateFixture.cs. By reflection and by name, because this
 // small-tier project must not name a Playwright or an NUnit symbol (R-025).
 public sealed class ParkedTemplateTests
 {

@@ -256,7 +256,7 @@ public static class PlanCompiler
     // The data of the plan: names to strings; no key that looks like a secret, none of the built-ins.
     private static Dictionary<string, string> Data(JsonElement root)
     {
-        Dictionary<string, string> data = new(StringComparer.Ordinal);
+        Dictionary<string, string> data = [with(StringComparer.Ordinal)];
         if (!root.TryGetProperty("data", out JsonElement element))
         {
             return data;
@@ -301,7 +301,7 @@ public static class PlanCompiler
     // Every step id is used once in the whole plan.
     private static void UniqueIds(List<PlanStep> steps)
     {
-        HashSet<string> ids = new(StringComparer.Ordinal);
+        HashSet<string> ids = [with(StringComparer.Ordinal)];
         foreach (PlanStep step in steps)
         {
             if (!ids.Add(step.Id))

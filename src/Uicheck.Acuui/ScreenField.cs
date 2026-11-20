@@ -421,7 +421,7 @@ internal static class ScreenField
         IReadOnlyDictionary<string, string> pageLabels)
     {
         List<(string Id, string Label, string Address)> candidates = [];
-        HashSet<string> ids = new(StringComparer.Ordinal);
+        HashSet<string> ids = [with(StringComparer.Ordinal)];
         foreach (WrapperContainer container in wrapper.Containers)
         {
             // A grid names its columns, not fields of the form: a cell has a row address.
@@ -484,15 +484,10 @@ internal static class ScreenField
     // the first label of an id.
     private static async Task<IReadOnlyDictionary<string, string>> PageLabelsAsync(IPage page, string text)
     {
-        Dictionary<string, string> labels = new(StringComparer.Ordinal);
+        Dictionary<string, string> labels = [with(StringComparer.Ordinal)];
         using JsonDocument? document = await RunAsync(page, LabelsScript, new { text, max = MaxPageLabels })
             .ConfigureAwait(false);
-        if (document?.RootElement is not { ValueKind: JsonValueKind.Array } list)
-        {
-            return labels;
-        }
-
-        foreach (JsonElement item in list.EnumerateArray().Take(MaxPageLabels))
+        foreach (JsonElement item in ScriptAnswer.Items(document, MaxPageLabels))
         {
             if (item.ValueKind is JsonValueKind.Object
                 && item.TryGetProperty("f", out JsonElement target)
@@ -550,12 +545,7 @@ internal static class ScreenField
     private static async Task<IReadOnlyList<ValueElement?>> ValuesAsync(IPage page, string[] ids)
     {
         using JsonDocument? document = await RunAsync(page, ValuesScript, ids).ConfigureAwait(false);
-        if (document?.RootElement is not { ValueKind: JsonValueKind.Array } list)
-        {
-            return [];
-        }
-
-        return [.. list.EnumerateArray().Take(ids.Length).Select(item => Read(item))];
+        return [.. ScriptAnswer.Items(document, ids.Length).Select(item => Read(item))];
     }
 
     // The value element of an answer of a script; null when the answer is not one.

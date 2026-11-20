@@ -45,7 +45,7 @@ public static class SiteLogin
         try
         {
             using IPlaywright playwright = await Playwright.CreateAsync().ConfigureAwait(false);
-            IBrowser browser = await LaunchAsync(playwright, profile, headless).ConfigureAwait(false);
+            IBrowser browser = await playwright.Chromium.LaunchAsync(LaunchOptions(profile, headless)).ConfigureAwait(false);
             try
             {
                 return await WaitForLoginAsync(browser, profile, paths, timeout, cancellationToken)
@@ -95,7 +95,7 @@ public static class SiteLogin
         try
         {
             using IPlaywright playwright = await Playwright.CreateAsync().ConfigureAwait(false);
-            IBrowser browser = await LaunchAsync(playwright, profile, headless: true).ConfigureAwait(false);
+            IBrowser browser = await playwright.Chromium.LaunchAsync(LaunchOptions(profile, headless: true)).ConfigureAwait(false);
             try
             {
                 IBrowserContext context = await browser
@@ -204,9 +204,9 @@ public static class SiteLogin
         return new Answer("login saved: " + profile.Name, ExitCode.Ok);
     }
 
-    // Opens the browser of the site: the browser of the system when the profile names a
-    // channel, the browser of Playwright otherwise.
-    private static async Task<IBrowser> LaunchAsync(IPlaywright playwright, SiteProfile profile, bool headless)
+    // The options of the browser of the site: the browser of the system when the profile
+    // names a channel, the browser of Playwright otherwise.
+    private static BrowserTypeLaunchOptions LaunchOptions(SiteProfile profile, bool headless)
     {
         BrowserTypeLaunchOptions options = new() { Headless = headless };
         if (profile.Channel is { } channel)
@@ -214,7 +214,7 @@ public static class SiteLogin
             options.Channel = channel;
         }
 
-        return await playwright.Chromium.LaunchAsync(options).ConfigureAwait(false);
+        return options;
     }
 
     // Closes the browser: a browser that is gone already is no failure.

@@ -93,7 +93,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     // The raw route: a Content-Length of 30 digits, which Kestrel refuses to send.
     private readonly RawLengthRoute _raw = new();
     private readonly Lock _lock = new();
-    private readonly HashSet<string> _sessions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _sessions = [with(StringComparer.Ordinal)];
     private readonly List<string> _requested = [];
     private int _sessionCounter;
     private string _build = "b1";
@@ -172,35 +172,25 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
     }
 
-    public static async Task<FixtureServer> StartAsync(CancellationToken ct = default) =>
-        await StartAsync(0, [], ct).ConfigureAwait(false);
-
     /// <summary>
-    /// Starts the site on the given port of 127.0.0.1 (0: a free port), for the fixture host.
+    /// The login sessions of the site, copied under its lock: a site started again on the same
+    /// address with them keeps its logins.
     /// </summary>
-    public static async Task<FixtureServer> StartOnPortAsync(int port, CancellationToken ct = default) =>
-        await StartAsync(port, [], ct).ConfigureAwait(false);
-
-    /// <summary>
-    /// Starts the site again on the address of a stopped one, with its login sessions: the
-    /// site that went down and came back.
-    /// </summary>
-    /// <param name="previous">The stopped site.</param>
-    /// <param name="ct">The token that stops the start.</param>
-    /// <returns>The new site.</returns>
-    public static async Task<FixtureServer> RestartAsync(FixtureServer previous, CancellationToken ct = default)
+    public IReadOnlyCollection<string> LoginSessions
     {
-        ArgumentNullException.ThrowIfNull(previous);
-        string[] sessions;
-        lock (previous._lock)
+        get
         {
-            sessions = [.. previous._sessions];
+            lock (_lock)
+            {
+                return [.. _sessions];
+            }
         }
-
-        return await StartAsync(previous.BaseAddress.Port, sessions, ct).ConfigureAwait(false);
     }
 
-    private static async Task<FixtureServer> StartAsync(int port, string[] sessions, CancellationToken ct)
+    /// <summary>
+    /// Starts the site on the given port of 127.0.0.1 (0: a free port) with the login sessions given (none for a fresh site).
+    /// </summary>
+    public static async Task<FixtureServer> StartAsync(int port, IEnumerable<string> sessions, CancellationToken ct)
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         _ = builder.WebHost.UseUrls("http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture));
@@ -277,7 +267,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         if (path is LoginPrefix + "invalidate")
         {
             InvalidateLoginSessions();
-            await WriteTextAsync(context, 200, "invalidated", "text/plain; charset=utf-8", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "text/plain; charset=utf-8", "no-store").WriteAsync("invalidated", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -293,11 +283,11 @@ public sealed partial class FixtureServer : IAsyncDisposable
             string body = "<!doctype html><html><head><title>login lab</title></head><body><h1>login lab</h1>" +
                 (valid ? "<div id=\"signed-in\">signed in</div>" : "<div id=\"signed-out\">signed out</div>") +
                 "</body></html>";
-            await WriteTextAsync(context, 200, body, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(body, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
-        await NotFoundAsync(context).ConfigureAwait(false);
+        await Respond(context, 404, "text/plain; charset=utf-8").WriteAsync("not found", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
     }
 
     public Task DeployAsync()
@@ -399,7 +389,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         };
         if (page is not null)
         {
-            await WriteTextAsync(context, 200, page, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(page, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return true;
         }
 
@@ -444,7 +434,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
     }
 
-    private static async Task WriteTextAsync(HttpContext context, int status, string body, string contentType, string? cacheControl = null, string? etag = null)
+    // The head of a text answer: the status, the type and the optional cache and etag headers.
+    private static HttpResponse Respond(HttpContext context, int status, string contentType, string? cacheControl = null, string? etag = null)
     {
         HttpResponse response = context.Response;
         response.StatusCode = status;
@@ -459,23 +450,21 @@ public sealed partial class FixtureServer : IAsyncDisposable
             response.Headers.ETag = etag;
         }
 
-        await response.WriteAsync(body, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+        return response;
     }
 
-    private static async Task NotFoundAsync(HttpContext context) =>
-        await WriteTextAsync(context, 404, "not found", "text/plain; charset=utf-8").ConfigureAwait(false);
-
-    private static async Task ShellAsync(HttpContext context, string etag, string body)
+    // A shell the browser holds already: 304 with the cache and etag headers, and true.
+    private static bool NotModified(HttpContext context, string etag)
     {
-        if (context.Request.Headers.IfNoneMatch.ToString() == etag)
+        if (context.Request.Headers.IfNoneMatch.ToString() != etag)
         {
-            context.Response.StatusCode = 304;
-            context.Response.Headers.CacheControl = "max-age=600";
-            context.Response.Headers.ETag = etag;
-            return;
+            return false;
         }
 
-        await WriteTextAsync(context, 200, body, "text/html; charset=utf-8", "max-age=600", etag).ConfigureAwait(false);
+        context.Response.StatusCode = 304;
+        context.Response.Headers.CacheControl = "max-age=600";
+        context.Response.Headers.ETag = etag;
+        return true;
     }
 
     private string NextBuild()
@@ -523,7 +512,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
             json = LabData.SavePayload(build);
         }
 
-        await WriteTextAsync(context, status, json, "application/json", "no-store").ConfigureAwait(false);
+        await Respond(context, status, "application/json", "no-store").WriteAsync(json, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
     }
 
     private async Task HandleAsync(HttpContext context)
@@ -569,7 +558,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
             if (path is "/__deploy")
             {
-                await WriteTextAsync(context, 200, "{\"build\":\"" + NextBuild() + "\"}", "application/json", "no-store").ConfigureAwait(false);
+                await Respond(context, 200, "application/json", "no-store").WriteAsync("{\"build\":\"" + NextBuild() + "\"}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                 return;
             }
 
@@ -580,13 +569,13 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 ScreenDef? screen = LabData.FindScreen(path[prefix.Length..^suffix.Length]);
                 if (screen is not null)
                 {
-                    await WriteTextAsync(context, 200, screen.SavePayload(), "application/json", "no-store").ConfigureAwait(false);
+                    await Respond(context, 200, "application/json", "no-store").WriteAsync(screen.SavePayload(), Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                     return;
                 }
             }
         }
 
-        await NotFoundAsync(context).ConfigureAwait(false);
+        await Respond(context, 404, "text/plain; charset=utf-8").WriteAsync("not found", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
     }
 
     // The screens of their own classes (SideScreens): the loading screens, at the root and in the virtual directory,
@@ -599,7 +588,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return false;
         }
 
-        await WriteTextAsync(context, status, body, contentType, "no-store").ConfigureAwait(false);
+        await Respond(context, status, contentType, "no-store").WriteAsync(body, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
         return true;
     }
 
@@ -617,7 +606,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         {
             case "/__netpage":
                 {
-                    await WriteTextAsync(context, 200, NetPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+                    await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(NetPage, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                     return true;
                 }
 
@@ -631,7 +620,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
                         // A length, so the body is not chunked: the size the browser reports is the size of the body.
                         context.Response.ContentLength = Encoding.UTF8.GetByteCount(body);
-                        await WriteTextAsync(context, 200, body, "application/json", "no-store").ConfigureAwait(false);
+                        await Respond(context, 200, "application/json", "no-store").WriteAsync(body, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
@@ -646,7 +635,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
                     try
                     {
                         await Task.Delay(TimeSpan.FromMinutes(1), TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
-                        await WriteTextAsync(context, 200, "{}", "application/json", "no-store").ConfigureAwait(false);
+                        await Respond(context, 200, "application/json", "no-store").WriteAsync("{}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
@@ -669,16 +658,17 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
     }
 
-    // /__flaky: a site that has just started. The first FlakyDrops requests are cut, the later ones are answered.
-    private async Task ServeFlakyAsync(HttpContext context)
+    // /__flaky: a site that has just started. The first FlakyDrops requests are cut (the connection dropped, and true),
+    // the later ones are answered.
+    private bool FlakyDropped(HttpContext context)
     {
-        if (Interlocked.Increment(ref _flakyCount) <= FlakyDrops)
+        if (Interlocked.Increment(ref _flakyCount) > FlakyDrops)
         {
-            context.Abort();
-            return;
+            return false;
         }
 
-        await WriteTextAsync(context, 200, "<!doctype html><html><head><title>flaky</title></head><body><h1 id=\"up\">up</h1></body></html>", "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+        context.Abort();
+        return true;
     }
 
     // The rest of the net lab: /__trap, /__pair, /__flaky and /__cut.
@@ -688,7 +678,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         {
             case "/__trap":
                 {
-                    await WriteTextAsync(context, 200, TrapPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+                    await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(TrapPage, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                     return true;
                 }
 
@@ -699,7 +689,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
                         await Task.Delay(PairDelay, TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
                         const string body = "{\"ok\":1}";
                         context.Response.ContentLength = body.Length;
-                        await WriteTextAsync(context, 200, body, "application/json", "no-store").ConfigureAwait(false);
+                        await Respond(context, 200, "application/json", "no-store").WriteAsync(body, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
@@ -711,7 +701,13 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
             case "/__flaky":
                 {
-                    await ServeFlakyAsync(context).ConfigureAwait(false);
+                    if (!FlakyDropped(context))
+                    {
+                        await Respond(context, 200, "text/html; charset=utf-8", "no-store")
+                            .WriteAsync("<!doctype html><html><head><title>flaky</title></head><body><h1 id=\"up\">up</h1></body></html>", Encoding.UTF8, context.RequestAborted)
+                            .ConfigureAwait(false);
+                    }
+
                     return true;
                 }
 
@@ -758,14 +754,14 @@ public sealed partial class FixtureServer : IAsyncDisposable
         if (path is "/__stale")
         {
             (string newBuild, string pinned) = await PinShellAsync().ConfigureAwait(false);
-            await WriteTextAsync(context, 200, "{\"build\":\"" + newBuild + "\",\"pinned\":\"" + pinned + "\"}", "application/json", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "application/json", "no-store").WriteAsync("{\"build\":\"" + newBuild + "\",\"pinned\":\"" + pinned + "\"}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return true;
         }
 
         if (path is "/__break-save" or "/__reset")
         {
             await (path is "/__reset" ? ResetSwitchesAsync() : BreakSaveAsync()).ConfigureAwait(false);
-            await WriteTextAsync(context, 200, "{}", "application/json", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "application/json", "no-store").WriteAsync("{}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return true;
         }
 
@@ -777,7 +773,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return false;
         }
 
-        await WriteTextAsync(context, 500, "{\"status\":\"Error\"}", "application/json", "no-store").ConfigureAwait(false);
+        await Respond(context, 500, "application/json", "no-store").WriteAsync("{\"status\":\"Error\"}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
         return true;
     }
 
@@ -785,17 +781,18 @@ public sealed partial class FixtureServer : IAsyncDisposable
     {
         if (path is "/" or "/index.html")
         {
-            string html = LabData.Resource("index.html")
-                .Replace(BuildPlaceholder, shellBuild, StringComparison.Ordinal)
-                .Replace("<!--NAV_LINKS-->", LabData.NavLinks(), StringComparison.Ordinal)
-                .Replace("<!--GRID_ROWS-->", LabData.GridRows(), StringComparison.Ordinal);
-            await ShellAsync(context, ShellETag, html).ConfigureAwait(false);
+            if (!NotModified(context, ShellETag))
+            {
+                await Respond(context, 200, "text/html; charset=utf-8", "max-age=600", ShellETag)
+                    .WriteAsync(ShellHtml(shellBuild), Encoding.UTF8, context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
             return;
         }
 
         if (path is "/__build")
         {
-            await WriteTextAsync(context, 200, "{\"build\":\"" + build + "\"}", "application/json", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "application/json", "no-store").WriteAsync("{\"build\":\"" + build + "\"}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -805,7 +802,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
             const string errorPage = "<!doctype html><html><head><title>errors lab</title></head><body><h1>errors lab</h1>" +
                 "<script>console.error('lab-console-error');setTimeout(function(){throw new Error('lab-page-error');},0);</script>" +
                 "</body></html>";
-            await WriteTextAsync(context, 200, errorPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(errorPage, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -815,7 +812,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
             const string controlsPage = "<!doctype html><html><head><title>controls lab</title></head><body><h1>controls lab</h1>" +
                 "<label for=\"pick\">Pick</label><select id=\"pick\"><option value=\"a\">Alpha</option><option value=\"b\">Beta</option></select>" +
                 "<label><input id=\"agree\" type=\"checkbox\"> Agree</label></body></html>";
-            await WriteTextAsync(context, 200, controlsPage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(controlsPage, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -842,6 +839,15 @@ public sealed partial class FixtureServer : IAsyncDisposable
         await HandleGetPrefixedAsync(context, path, shellBuild).ConfigureAwait(false);
     }
 
+    // The lab page shell of the given build, with its nav links and grid rows.
+    private static string ShellHtml(string shellBuild)
+    {
+        return LabData.Resource("index.html")
+            .Replace(BuildPlaceholder, shellBuild, StringComparison.Ordinal)
+            .Replace("<!--NAV_LINKS-->", LabData.NavLinks(), StringComparison.Ordinal)
+            .Replace("<!--GRID_ROWS-->", LabData.GridRows(), StringComparison.Ordinal);
+    }
+
     private static async Task HandleGetPrefixedAsync(HttpContext context, string path, string build)
     {
         const string appPrefix = "/static/app.";
@@ -849,7 +855,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         {
             string id = path[appPrefix.Length..^".js".Length];
             string js = LabData.Resource("app.js").Replace(BuildPlaceholder, id, StringComparison.Ordinal);
-            await WriteTextAsync(context, 200, js, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable").ConfigureAwait(false);
+            await Respond(context, 200, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable").WriteAsync(js, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -866,11 +872,11 @@ public sealed partial class FixtureServer : IAsyncDisposable
             ScreenDef? screen = LabData.FindScreen(path[wrappers.Length..]);
             if (screen is null)
             {
-                await NotFoundAsync(context).ConfigureAwait(false);
+                await Respond(context, 404, "text/plain; charset=utf-8").WriteAsync("not found", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                 return;
             }
 
-            await WriteTextAsync(context, 200, screen.WrapperJson(), "application/json", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "application/json", "no-store").WriteAsync(screen.WrapperJson(), Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -880,11 +886,16 @@ public sealed partial class FixtureServer : IAsyncDisposable
             ScreenDef? screen = LabData.FindScreen(path[screenPrefix.Length..]);
             if (screen is null)
             {
-                await NotFoundAsync(context).ConfigureAwait(false);
+                await Respond(context, 404, "text/plain; charset=utf-8").WriteAsync("not found", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                 return;
             }
 
-            await ShellAsync(context, ScreenETag, screen.PageHtml(build)).ConfigureAwait(false);
+            if (!NotModified(context, ScreenETag))
+            {
+                await Respond(context, 200, "text/html; charset=utf-8", "max-age=600", ScreenETag)
+                    .WriteAsync(screen.PageHtml(build), Encoding.UTF8, context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
             return;
         }
 
@@ -893,11 +904,11 @@ public sealed partial class FixtureServer : IAsyncDisposable
         {
             // Any hash is served, so a page holding an old bundle url keeps running the old bundle.
             string js = LabData.Resource("screen.bundle.js").Replace(HashPlaceholder, bundle.Groups["hash"].Value, StringComparison.Ordinal);
-            await WriteTextAsync(context, 200, js, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable").ConfigureAwait(false);
+            await Respond(context, 200, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable").WriteAsync(js, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
-        await NotFoundAsync(context).ConfigureAwait(false);
+        await Respond(context, 404, "text/plain; charset=utf-8").WriteAsync("not found", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
     }
 
     // Edge screens of the wrapper fetch: NOWRAP01 has no wrapper (404), REDIR001 redirects its wrapper
@@ -908,7 +919,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         {
             const string edgePage = "<!doctype html><html><head><title>edge lab</title></head><body><h1>edge lab</h1>" +
                 "<p>Lonelytext</p></body></html>";
-            await WriteTextAsync(context, 200, edgePage, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(edgePage, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return true;
         }
 
@@ -924,7 +935,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
 
         string padding = new('x', 5 * 1024 * 1024);
-        await WriteTextAsync(context, 200, "{\"containers\":[],\"pad\":\"" + padding + "\"}", "application/json", "no-store").ConfigureAwait(false);
+        await Respond(context, 200, "application/json", "no-store").WriteAsync("{\"containers\":[],\"pad\":\"" + padding + "\"}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
         return true;
     }
 
@@ -934,7 +945,12 @@ public sealed partial class FixtureServer : IAsyncDisposable
     {
         if (path is LargeScreen.PagePath)
         {
-            await ShellAsync(context, ScreenETag, LargeScreen.PageHtml(build)).ConfigureAwait(false);
+            if (!NotModified(context, ScreenETag))
+            {
+                await Respond(context, 200, "text/html; charset=utf-8", "max-age=600", ScreenETag)
+                    .WriteAsync(LargeScreen.PageHtml(build), Encoding.UTF8, context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
             return true;
         }
 
@@ -943,7 +959,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
             return false;
         }
 
-        await WriteTextAsync(context, 200, LargeScreen.WrapperJson(), "application/json", "no-store").ConfigureAwait(false);
+        await Respond(context, 200, "application/json", "no-store").WriteAsync(LargeScreen.WrapperJson(), Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
         return true;
     }
 
@@ -955,7 +971,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         if (path == "/ui/wrappers/" + Id)
         {
             string wrapper = LabData.FindScreen("SO301000")!.WrapperJson();
-            await WriteTextAsync(context, 200, wrapper, "application/json", "no-store").ConfigureAwait(false);
+            await Respond(context, 200, "application/json", "no-store").WriteAsync(wrapper, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return true;
         }
 
@@ -967,7 +983,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         const string Page = "<!doctype html><html><head><title>words lab</title></head><body><h2>Details</h2>" +
             "<table id=\"grid-Details\"><tbody><tr><td>r1</td></tr><tr><td>r2</td></tr><tr><td>r3</td></tr></tbody></table>" +
             "</body></html>";
-        await WriteTextAsync(context, 200, Page, "text/html; charset=utf-8", "no-store").ConfigureAwait(false);
+        await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(Page, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
         return true;
     }
 }

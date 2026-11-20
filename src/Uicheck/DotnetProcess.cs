@@ -54,11 +54,10 @@ internal sealed class DotnetProcess : ITestRunner
                 // A pump that a descendant blocks (it escaped the kill and holds the pipe) is
                 // left behind on purpose: no cancel wakes a read of a pipe on Unix, the log
                 // drops what it writes once closed, and the handle of the pipe lives as long
-                // as the read.
-#pragma warning disable CA2025 // The pumps may outlive the log and the process, see above.
-                output = PumpAsync(process.StandardOutput.BaseStream, log);
-                errors = PumpAsync(process.StandardError.BaseStream, log);
-#pragma warning restore CA2025
+                // as the read. The pumps take the log as a write, which drops what comes
+                // after its end.
+                output = PumpAsync(process.StandardOutput.BaseStream, (buffer, count) => log.Write(buffer.AsSpan(0, count)));
+                errors = PumpAsync(process.StandardError.BaseStream, (buffer, count) => log.Write(buffer.AsSpan(0, count)));
                 waiting = true;
                 await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             }
@@ -286,8 +285,9 @@ internal sealed class DotnetProcess : ITestRunner
         }
     }
 
-    // Copies one stream of the process into the log, byte for byte, to its end.
-    private static async Task PumpAsync(Stream stream, DotnetLog log)
+    // Copies one stream of the process into the log, byte for byte, to its end: each read
+    // goes to the write as the buffer and the count of its bytes.
+    private static async Task PumpAsync(Stream stream, Action<byte[], int> write)
     {
         byte[] buffer = new byte[16 * 1024];
         try
@@ -295,7 +295,7 @@ internal sealed class DotnetProcess : ITestRunner
             int read;
             while ((read = await stream.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false)) > 0)
             {
-                log.Write(buffer.AsSpan(0, read));
+                write(buffer, read);
             }
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException)

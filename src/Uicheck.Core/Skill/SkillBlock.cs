@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Uicheck.Core.Output;
 
 namespace Uicheck.Core.Skill;
@@ -125,13 +126,13 @@ public static class SkillBlock
     /// <param name="target">The path of the file.</param>
     /// <param name="site">The name of the site.</param>
     /// <param name="openRegularFile">
-    /// Opens the entry at a path for reading without following a link and returns its stream when
+    /// Opens the entry at a path for reading without following a link and returns its handle when
     /// it is a regular file; null when it is none (or is a link); it throws <see cref="IOException"/>
-    /// or <see cref="UnauthorizedAccessException"/> when the entry cannot be opened. The stream is
-    /// disposed here.
+    /// or <see cref="UnauthorizedAccessException"/> when the entry cannot be opened. The handle, and
+    /// the stream read through it, are disposed here.
     /// </param>
     /// <returns>The answer: one line, with no text of an exception or of the file.</returns>
-    public static Answer Write(string target, string site, Func<string, FileStream?> openRegularFile)
+    public static Answer Write(string target, string site, Func<string, SafeFileHandle?> openRegularFile)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(site);
@@ -170,7 +171,7 @@ public static class SkillBlock
 
     // Writes the block into a target whose name is right: its kind, its length, its mode and its
     // text all come from one open handle.
-    private static Answer WriteChecked(string path, string site, Func<string, FileStream?> openRegularFile)
+    private static Answer WriteChecked(string path, string site, Func<string, SafeFileHandle?> openRegularFile)
     {
         const FileAttributes NotRegular = FileAttributes.Directory | FileAttributes.Device | FileAttributes.ReparsePoint;
         FileInfo existing = new(path);
@@ -222,16 +223,18 @@ public static class SkillBlock
     // Reads the target through one handle: the answer that stops the write, or none, its bytes
     // and the permission bits it keeps. A file over the cap, before or while it is read, stops it.
     private static (Answer? Stop, byte[] Bytes, UnixFileMode? Mode) ReadTarget(
-        string path, Func<string, FileStream?> openRegularFile)
+        string path, Func<string, SafeFileHandle?> openRegularFile)
     {
         Answer tooLarge = new(
             string.Create(CultureInfo.InvariantCulture, $"block target over {MaxFileBytes / 1024} KB: {path}"),
             ExitCode.Usage);
-        using FileStream? stream = openRegularFile(path);
-        if (stream is null)
+        using SafeFileHandle? handle = openRegularFile(path);
+        if (handle is null)
         {
             return (new Answer("block target is no regular file: " + path, ExitCode.Usage), [], null);
         }
+
+        using FileStream stream = new(handle, FileAccess.Read, bufferSize: 0);
 
         if (stream.Length > MaxFileBytes)
         {

@@ -7,7 +7,7 @@ namespace Uicheck.Core.Tests.Plan;
 // with no script answers "ok" with exit 0. Every request is recorded, and may move the clock on.
 internal sealed class ScriptHost(AutoClock clock) : IPlanHost
 {
-    private readonly Dictionary<string, Queue<HostReply>> _replies = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Queue<HostReply>> _replies = [with(StringComparer.Ordinal)];
 
     public ScriptHost()
         : this(new AutoClock())
@@ -19,7 +19,7 @@ internal sealed class ScriptHost(AutoClock clock) : IPlanHost
     public List<string> Calls { get; } = [];
 
     // The time each request takes on the clock, per "<command> <args...>".
-    public Dictionary<string, TimeSpan> Cost { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, TimeSpan> Cost { get; } = [with(StringComparer.Ordinal)];
 
     // Runs inside a request (e.g. to cancel the run).
     public Action<string>? During { get; set; }

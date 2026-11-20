@@ -280,7 +280,7 @@ internal sealed record AskFile
     // Tells whether every key of the object is a key of the contract, each at most once.
     private static bool KeysAreKnown(JsonElement root)
     {
-        HashSet<string> seen = new(StringComparer.Ordinal);
+        HashSet<string> seen = [with(StringComparer.Ordinal)];
         foreach (JsonProperty property in root.EnumerateObject())
         {
             if (!_keys.Contains(property.Name, StringComparer.Ordinal) || !seen.Add(property.Name))

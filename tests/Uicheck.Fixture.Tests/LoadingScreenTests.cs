@@ -12,7 +12,7 @@ public sealed class LoadingScreenTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _server = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        _server = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         // Straight to the loopback server: a system proxy (Windows) must not stand in between.
         _handler = new SocketsHttpHandler { UseProxy = false };
         _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = _server.BaseAddress };
@@ -27,8 +27,6 @@ public sealed class LoadingScreenTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<HttpResponseMessage> GetAsync(string path) => await _http.GetAsync(new Uri(path, UriKind.Relative), Ct);
-
     [Theory]
     [InlineData("/screen/LD301000")]
     [InlineData("/screen/LD302000")]
@@ -38,7 +36,7 @@ public sealed class LoadingScreenTests : IAsyncLifetime
     [InlineData("/AcuDemo/(W(12))/Scripts/Screens/VD301000.html")]
     public async Task ALoadingScreen_IsAScriptApplicationThatShowsItsSplashFirstAsync(string path)
     {
-        using HttpResponseMessage response = await GetAsync(path);
+        using HttpResponseMessage response = await _http.GetAsync(new Uri(path, UriKind.Relative), Ct);
         string html = await response.Content.ReadAsStringAsync(Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -56,7 +54,7 @@ public sealed class LoadingScreenTests : IAsyncLifetime
     {
         _server.ScreenBuildDelay = TimeSpan.FromMilliseconds(400);
 
-        using HttpResponseMessage response = await GetAsync("/screen/LD301000");
+        using HttpResponseMessage response = await _http.GetAsync(new Uri("/screen/LD301000", UriKind.Relative), Ct);
         string html = await response.Content.ReadAsStringAsync(Ct);
 
         Assert.Contains("},200);", html, StringComparison.Ordinal);
@@ -67,7 +65,7 @@ public sealed class LoadingScreenTests : IAsyncLifetime
     [Fact]
     public async Task TheStuckScreen_NeverHidesItsSplashAsync()
     {
-        using HttpResponseMessage response = await GetAsync("/screen/LD302000");
+        using HttpResponseMessage response = await _http.GetAsync(new Uri("/screen/LD302000", UriKind.Relative), Ct);
         string html = await response.Content.ReadAsStringAsync(Ct);
 
         Assert.Contains("wg-container", html, StringComparison.Ordinal);
@@ -77,7 +75,7 @@ public sealed class LoadingScreenTests : IAsyncLifetime
     [Fact]
     public async Task ThePlainScreen_IsNoScriptApplicationAndHasItsContentAtOnceAsync()
     {
-        using HttpResponseMessage response = await GetAsync("/screen/LD303000");
+        using HttpResponseMessage response = await _http.GetAsync(new Uri("/screen/LD303000", UriKind.Relative), Ct);
         string html = await response.Content.ReadAsStringAsync(Ct);
 
         Assert.DoesNotContain("aurelia-app", html, StringComparison.Ordinal);
@@ -94,8 +92,8 @@ public sealed class LoadingScreenTests : IAsyncLifetime
     [InlineData("/AcuDemo/ui/wrappers/VD301000")]
     public async Task TheWrapper_IsTheOneOfSO301000Async(string path)
     {
-        using HttpResponseMessage response = await GetAsync(path);
-        using HttpResponseMessage so = await GetAsync("/ui/wrappers/SO301000");
+        using HttpResponseMessage response = await _http.GetAsync(new Uri(path, UriKind.Relative), Ct);
+        using HttpResponseMessage so = await _http.GetAsync(new Uri("/ui/wrappers/SO301000", UriKind.Relative), Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(await so.Content.ReadAsStringAsync(Ct), await response.Content.ReadAsStringAsync(Ct));
@@ -113,7 +111,7 @@ public sealed class LoadingScreenTests : IAsyncLifetime
     [InlineData("/Other/Scripts/Screens/LD301000.html")]
     public async Task OtherPaths_AreNotFoundAsync(string path)
     {
-        using HttpResponseMessage response = await GetAsync(path);
+        using HttpResponseMessage response = await _http.GetAsync(new Uri(path, UriKind.Relative), Ct);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

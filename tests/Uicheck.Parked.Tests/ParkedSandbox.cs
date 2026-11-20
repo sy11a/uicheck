@@ -71,9 +71,6 @@ internal sealed class ParkedSandbox : IDisposable
             .Set("UICHECK_TRACE_DIR", value: null);
     }
 
-    public async Task WriteSitesAsync(string json) =>
-        await File.WriteAllTextAsync(SitesFile, json, TestContext.Current.CancellationToken);
-
     // The state file of the site: owner-only unless the test asks for another mode.
     public static async Task WriteStateAsync(string directory, UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite)
     {

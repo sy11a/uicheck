@@ -5,7 +5,7 @@ namespace Uicheck.Core.Tests.Run;
 // The environment of the user from a map: the variables, and the two folders of Windows.
 internal sealed class MapEnvironment : IUserEnvironment
 {
-    private readonly Dictionary<string, string> _variables = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _variables = [with(StringComparer.Ordinal)];
 
     public string ApplicationData { get; init; } = string.Empty;
 

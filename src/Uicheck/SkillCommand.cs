@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Uicheck.Core;
 using Uicheck.Core.Output;
 using Uicheck.Core.Skill;
@@ -122,8 +123,8 @@ internal static class SkillCommand
 
     // Opens a file for reading where no call tells its kind from the handle: the core has checked
     // its attributes (no link, directory, device or reparse point) just before.
-    private static FileStream OpenPlain(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+    private static SafeFileHandle OpenPlain(string path) =>
+        File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
     // Installs the skill for one agent.
     private static Answer Install(SkillAgent agent, string? dir, string content, string version, bool force)
@@ -163,10 +164,10 @@ internal static class SkillCommand
 
     // Opens the entry once for reading (O_NOFOLLOW: a link is never followed; O_NONBLOCK: a
     // FIFO never blocks the open; O_CLOEXEC), and tells its kind from that descriptor
-    // (statx with AT_EMPTY_PATH): the stream of a regular file, an empty one too; null for a
+    // (statx with AT_EMPTY_PATH): the handle of a regular file, an empty one too; null for a
     // link, pipe, socket or device, or when the kind cannot be told. The core then reads the
-    // length, the mode and the text from that same descriptor.
-    private static FileStream? OpenRegularFile(string path)
+    // length, the mode and the text from that same descriptor, and disposes the handle.
+    private static SafeFileHandle? OpenRegularFile(string path)
     {
         const int ReadOnly = 0;
         const int NonBlocking = 0x800;
@@ -188,21 +189,20 @@ internal static class SkillCommand
             return OpenFailed(Marshal.GetLastPInvokeError());
         }
 
+        // The handle owns the descriptor from here on: it closes it on every path.
+        SafeFileHandle handle = new(descriptor, ownsHandle: true);
         if (!IsRegularDescriptor(descriptor))
         {
-            _ = Program.NativeMethods.Close(descriptor);
+            handle.Dispose();
             return null;
         }
 
-        // The stream owns the descriptor from here on: the core disposes it.
-#pragma warning disable CA2000 // The handle is owned by the stream, which the caller disposes.
-        return new FileStream(new(descriptor, ownsHandle: true), FileAccess.Read, bufferSize: 0);
-#pragma warning restore CA2000
+        return handle;
     }
 
     // The open that failed: null for a link (O_NOFOLLOW gives ELOOP), a socket (ENXIO) or a
     // device with no driver (ENODEV), all of them no regular file; an exception otherwise.
-    private static FileStream? OpenFailed(int error)
+    private static SafeFileHandle? OpenFailed(int error)
     {
         const int NotPermitted = 1;
         const int NoSuchDeviceOrAddress = 6;

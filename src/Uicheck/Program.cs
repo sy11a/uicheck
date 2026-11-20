@@ -183,7 +183,7 @@ internal static partial class Program
         out Option<string> site,
         out Option<string> sessionOption)
     {
-        RootCommand rootCommand = new("Question-shaped UI checks for an agent");
+        RootCommand rootCommand = [with("Question-shaped UI checks for an agent")];
 
         Option<string> session = new("--session")
         {
@@ -278,7 +278,7 @@ internal static partial class Program
             ("map", "Maps the views and fields of a screen of the site.", true, false),
         ];
 
-        Dictionary<string, Func<ParseResult, string[]>> forwards = new(StringComparer.Ordinal);
+        Dictionary<string, Func<ParseResult, string[]>> forwards = [with(StringComparer.Ordinal)];
         foreach ((string name, string description, bool withArgs, bool withDepth) in commands)
         {
             forwards[name] = AddHostCommand(
@@ -486,12 +486,12 @@ internal static partial class Program
     internal static async Task<HostReply> SendCapturedAsync(
         HostClient client,
         string command,
-        string[] args,
+        IReadOnlyList<string> args,
         bool startIfMissing,
         CancellationToken cancellationToken)
     {
         HostReply? reply = await client
-            .SendAsync(command, args, startIfMissing, cancellationToken)
+            .SendAsync(command, [.. args], startIfMissing, cancellationToken)
             .ConfigureAwait(false);
         return reply ?? new HostReply("no host", (int)ExitCode.Ok);
     }

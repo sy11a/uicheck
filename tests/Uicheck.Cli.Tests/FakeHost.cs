@@ -37,10 +37,10 @@ internal sealed class FakeHost : IAsyncDisposable
     }
 
     // The answer of "open" per target; a target missing here loads.
-    public Dictionary<string, Answer> Opens { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, Answer> Opens { get; } = [with(StringComparer.Ordinal)];
 
     // The answer of "cache" per target of the last open; a target missing here is fresh.
-    public Dictionary<string, Answer> Caches { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, Answer> Caches { get; } = [with(StringComparer.Ordinal)];
 
     // The requests so far, in order (the ping of the start is not among them).
     public IReadOnlyList<string> Requests
@@ -84,7 +84,7 @@ internal sealed class FakeHost : IAsyncDisposable
     public Answer Clear { get; set; } = new("cache cleared origin=http://127.0.0.1:5000 context=new", ExitCode.Ok);
 
     // The targets whose page left by the time "cache expect <target>" judges it: that answer is "page left the target".
-    public HashSet<string> Left { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> Left { get; } = [with(StringComparer.Ordinal)];
 
     // How long every request waits before it answers (the wait ends with the host).
     public TimeSpan Delay { get; set; } = TimeSpan.Zero;

@@ -39,14 +39,14 @@ public sealed class ParkedNetCutTests(ParkedCoreLab fixture) : IClassFixture<Par
     public async Task ExpectNet_ARequestThatFailed_IsAMatchThatEndedAndTheWaitDoesNotRunOutAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__netpage");
-        await run.Test.ActStepAsync("css:#drop");
+        await run.Test.OpenAsync("/__netpage");
+        await run.Test.ActAsync("css:#drop");
 
         long start = TimeProvider.System.GetTimestamp();
-        await run.Test.ExpectNetStepAsync("*__drop*", NoPath, 1);
+        await run.Test.ExpectNetAsync("*__drop*", NoPath, 1);
         TimeSpan took = TimeProvider.System.GetElapsedTime(start);
         string status = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*__drop*", NoPath, 1, new NetExpect("GET", 200)));
+            async () => await run.Test.ExpectNetAsync("*__drop*", NoPath, 1, new NetExpect("GET", 200)));
 
         // the wait of the net is 5 s: a failed match ends it
         Assert.True(took < TimeSpan.FromSeconds(4), took.ToString());
@@ -62,17 +62,17 @@ public sealed class ParkedNetCutTests(ParkedCoreLab fixture) : IClassFixture<Par
     public async Task Mark_ARequestThatStartsBeforeAndAnswersAfter_IsNotCountedAndOneAfterTheMarkIsAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__netpage");
+        await run.Test.OpenAsync("/__netpage");
         int first = Requests(Slow) + 1;
-        await run.Test.ActStepAsync("css:#slow");
+        await run.Test.ActAsync("css:#slow");
         await SeenAsync(Slow, first);
 
-        await run.Test.MarkStepAsync();
+        await run.Test.MarkAsync();
         await Task.Delay(FixtureServer.SlowDelay + TimeSpan.FromSeconds(1), TimeProvider.System, TestContext.Current.CancellationToken);
 
-        await run.Test.ExpectNetStepAsync("*__slow*", NoPath, 0);
-        await run.Test.ActStepAsync("css:#slow");
-        await run.Test.ExpectNetStepAsync("*__slow*", "n", 1, new NetExpect("GET", 200, (first + 1).ToString(CultureInfo.InvariantCulture)));
+        await run.Test.ExpectNetAsync("*__slow*", NoPath, 0);
+        await run.Test.ActAsync("css:#slow");
+        await run.Test.ExpectNetAsync("*__slow*", "n", 1, new NetExpect("GET", 200, (first + 1).ToString(CultureInfo.InvariantCulture)));
     }
 
     // The first request answers after the mark while the second (the same URL, started after it) is on its way: the
@@ -81,19 +81,19 @@ public sealed class ParkedNetCutTests(ParkedCoreLab fixture) : IClassFixture<Par
     public async Task Mark_TwoRequestsToTheSameUrlAcrossTheMark_DoNotSwapAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__netpage");
+        await run.Test.OpenAsync("/__netpage");
         int first = Requests(Slow) + 1;
-        await run.Test.ActStepAsync("css:#slow");
+        await run.Test.ActAsync("css:#slow");
         await SeenAsync(Slow, first);
 
-        await run.Test.MarkStepAsync();
-        await run.Test.ActStepAsync("css:#slow");
+        await run.Test.MarkAsync();
+        await run.Test.ActAsync("css:#slow");
         await SeenAsync(Slow, first + 1);
 
         string second = (first + 1).ToString(CultureInfo.InvariantCulture);
-        await run.Test.ExpectNetStepAsync("*__slow*", "n", 1, new NetExpect("GET", 200, second));
+        await run.Test.ExpectNetAsync("*__slow*", "n", 1, new NetExpect("GET", 200, second));
         await Task.Delay(FixtureServer.SlowDelay, TimeProvider.System, TestContext.Current.CancellationToken);
-        await run.Test.ExpectNetStepAsync("*__slow*", "n", 1, new NetExpect("GET", 200, second));
+        await run.Test.ExpectNetAsync("*__slow*", "n", 1, new NetExpect("GET", 200, second));
     }
 
     // /__cut sends its headers, then cuts the connection: the match keeps the status of its response.
@@ -101,13 +101,13 @@ public sealed class ParkedNetCutTests(ParkedCoreLab fixture) : IClassFixture<Par
     public async Task ExpectNet_ARequestThatFailsAfterItsResponse_KeepsItsStatusAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__netpage");
+        await run.Test.OpenAsync("/__netpage");
         int n = Requests(Cut) + 1;
-        await run.Test.ActStepAsync("css:#cut");
+        await run.Test.ActAsync("css:#cut");
         await SeenAsync(Cut, n);
         await Task.Delay(FixtureServer.CutHeadersDelay + FixtureServer.CutDelay + TimeSpan.FromSeconds(1), TimeProvider.System, TestContext.Current.CancellationToken);
 
-        await run.Test.ExpectNetStepAsync("*__cut*", NoPath, 1, new NetExpect("GET", 200));
+        await run.Test.ExpectNetAsync("*__cut*", NoPath, 1, new NetExpect("GET", 200));
     }
 
     // Two requests to the same URL at once, the second aborted by the page: each keeps its own status (a failed match
@@ -116,11 +116,11 @@ public sealed class ParkedNetCutTests(ParkedCoreLab fixture) : IClassFixture<Par
     public async Task ExpectNet_TwoRequestsToTheSameUrlOneFailing_KeepTheirOwnStatusAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__netpage");
-        await run.Test.ActStepAsync("css:#pair");
+        await run.Test.OpenAsync("/__netpage");
+        await run.Test.ActAsync("css:#pair");
         await Task.Delay(FixtureServer.PairDelay + TimeSpan.FromSeconds(1), TimeProvider.System, TestContext.Current.CancellationToken);
 
-        await run.Test.ExpectNetStepAsync("*__pair*", "ok", 2, new NetExpect("GET", 200, "1"), new NetExpect("GET", 0));
+        await run.Test.ExpectNetAsync("*__pair*", "ok", 2, new NetExpect("GET", 200, "1"), new NetExpect("GET", 0));
     }
 
     // /__cut started before the mark of the helper, and both its response and its failure come after it; /__hold is
@@ -129,18 +129,18 @@ public sealed class ParkedNetCutTests(ParkedCoreLab fixture) : IClassFixture<Par
     public async Task Mark_RequestsThatAnswerOrFailAfterTheMark_AreNotCountedAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__netpage");
+        await run.Test.OpenAsync("/__netpage");
         int cut = Requests(Cut) + 1;
         int hold = Requests(Hold) + 1;
-        await run.Test.ActStepAsync("css:#cut");
-        await run.Test.ActStepAsync("css:#late-abort");
+        await run.Test.ActAsync("css:#cut");
+        await run.Test.ActAsync("css:#late-abort");
         await SeenAsync(Cut, cut);
         await SeenAsync(Hold, hold);
 
-        await run.Test.MarkStepAsync();
+        await run.Test.MarkAsync();
         await Task.Delay(FixtureServer.CutHeadersDelay + FixtureServer.CutDelay + TimeSpan.FromSeconds(1), TimeProvider.System, TestContext.Current.CancellationToken);
 
-        await run.Test.ExpectNetStepAsync("*__cut*", NoPath, 0);
-        await run.Test.ExpectNetStepAsync("*__hold*", NoPath, 0);
+        await run.Test.ExpectNetAsync("*__cut*", NoPath, 0);
+        await run.Test.ExpectNetAsync("*__hold*", NoPath, 0);
     }
 }

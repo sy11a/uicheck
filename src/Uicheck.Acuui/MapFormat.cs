@@ -90,7 +90,7 @@ internal static partial class MapFormat
 
         // The actions by the name act takes: the action name, else the id. A name is listed once.
         StringBuilder actions = new();
-        HashSet<string> listed = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> listed = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (WrapperAction action in wrapper.Actions)
         {
             if (ActName(action) is { } name && listed.Add(name))
@@ -119,7 +119,7 @@ internal static partial class MapFormat
     private static List<(string View, int Count)> Views(ScreenWrapper wrapper)
     {
         List<(string View, int Count)> views = [];
-        Dictionary<string, int> index = new(StringComparer.Ordinal);
+        Dictionary<string, int> index = [with(StringComparer.Ordinal)];
         foreach (WrapperContainer container in wrapper.Containers)
         {
             if (container.GraphView is not { } view || !IsSafeName(view))

@@ -15,7 +15,7 @@ internal static class PlanJson
             throw new PlanRefusedException(where + " is not an object");
         }
 
-        HashSet<string> seen = new(StringComparer.Ordinal);
+        HashSet<string> seen = [with(StringComparer.Ordinal)];
         foreach (JsonProperty property in element.EnumerateObject())
         {
             if (!allowed.Contains(property.Name, StringComparer.Ordinal))

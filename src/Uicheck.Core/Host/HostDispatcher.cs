@@ -115,7 +115,8 @@ internal sealed class HostDispatcher
             }
 
             Answer answer = await DispatchAsync(request, cancellationToken).ConfigureAwait(false);
-            await WriteAsync(pipe, answer).ConfigureAwait(false);
+            // The answer of the host goes back to the client.
+            await HostProtocol.WriteFrameAsync(pipe, Reply(answer), CancellationToken.None).ConfigureAwait(false);
             answered = true;
 
             if (_context.StopRequested)
@@ -292,16 +293,9 @@ internal sealed class HostDispatcher
         return builder.Length is 0 ? "-" : builder.ToString();
     }
 
-    // Writes the answer of the host back to the client.
-    private static async Task WriteAsync(NamedPipeServerStream pipe, Answer answer)
-    {
-        await HostProtocol
-            .WriteFrameAsync(
-                pipe,
-                HostProtocol.EncodeReply(new HostReply(answer.Line, (int)answer.Code)),
-                CancellationToken.None)
-            .ConfigureAwait(false);
-    }
+    // The bytes of the reply of the host to an answer: the line and the exit code.
+    private static byte[] Reply(Answer answer) =>
+        HostProtocol.EncodeReply(new HostReply(answer.Line, (int)answer.Code));
 
     // The answer of a request that failed in the last resort: the client gets a line and
     // never waits for a reply that does not come.
@@ -310,7 +304,8 @@ internal sealed class HostDispatcher
         Answer answer = new("command failed: " + NameOf(request), ExitCode.Unavailable);
         try
         {
-            await WriteAsync(pipe, answer).ConfigureAwait(false);
+            // The answer of the host goes back to the client.
+            await HostProtocol.WriteFrameAsync(pipe, Reply(answer), CancellationToken.None).ConfigureAwait(false);
         }
         catch (IOException)
         {

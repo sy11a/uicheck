@@ -24,7 +24,8 @@ public sealed class PlanResultFileTests : IDisposable
     [Fact]
     public async Task Write_Run_MakesTheFileUnderPlansResultsAsync()
     {
-        PlanRunResult result = await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost());
+        ScriptHost host = new();
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Step("s1", "mark"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         string? refusal = PlanResultFile.Write(_temp.Path, result, out string? path);
 
@@ -38,7 +39,8 @@ public sealed class PlanResultFileTests : IDisposable
     public async Task Write_Run_MakesTheFileForTheUserAloneUnderPlansResultsAsync()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
-        PlanRunResult result = await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost());
+        ScriptHost host = new();
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Step("s1", "mark"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         string? refusal = PlanResultFile.Write(_temp.Path, result, out string? path);
 
@@ -59,7 +61,8 @@ public sealed class PlanResultFileTests : IDisposable
         File.SetUnixFileMode(Path.Combine(_temp.Path, "plans"), OwnerOnlyDirectory | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
         File.SetUnixFileMode(results, OwnerOnlyDirectory | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
 
-        Assert.Null(PlanResultFile.Write(_temp.Path, await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost()), out _));
+        ScriptHost host = new();
+        Assert.Null(PlanResultFile.Write(_temp.Path, await PlanRunner.RunAsync(Compiled(Json(Step("s1", "mark"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken), out _));
 
         Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(results));
         Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(Path.Combine(_temp.Path, "plans")));
@@ -80,7 +83,8 @@ public sealed class PlanResultFileTests : IDisposable
 
         _ = Directory.CreateSymbolicLink(Path.Combine(_temp.Path, link), elsewhere);
 
-        string? refusal = PlanResultFile.Write(_temp.Path, await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost()), out string? path);
+        ScriptHost host = new();
+        string? refusal = PlanResultFile.Write(_temp.Path, await PlanRunner.RunAsync(Compiled(Json(Step("s1", "mark"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken), out string? path);
 
         Assert.Equal("result file not written: IOException", refusal);
         Assert.Null(path);
@@ -112,7 +116,8 @@ public sealed class PlanResultFileTests : IDisposable
             _ = File.CreateSymbolicLink(target, victim);
         }
 
-        string? refusal = PlanResultFile.Write(_temp.Path, await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost()), out _);
+        ScriptHost host = new();
+        string? refusal = PlanResultFile.Write(_temp.Path, await PlanRunner.RunAsync(Compiled(Json(Step("s1", "mark"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken), out _);
 
         Assert.Equal("result file not written: IOException", refusal);
         string kept = what is "dangling" ? "(none)" : await File.ReadAllTextAsync(what is "file" ? victim : target, TestContext.Current.CancellationToken);
@@ -132,7 +137,7 @@ public sealed class PlanResultFileTests : IDisposable
         host.Cost["get Order.Status"] = TimeSpan.FromMilliseconds(1234);
         CompiledPlan plan = Compiled(json, from: null, resumedFrom: "r-20251231-235959999-abc123");
 
-        using JsonDocument document = JsonDocument.Parse(PlanResultFile.Bytes(await RunAsync(plan, host)));
+        using JsonDocument document = JsonDocument.Parse(PlanResultFile.Bytes(await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken)));
 
         JsonElement root = document.RootElement;
         Assert.Equal("uicheck-result/1", Text(root, "contract"));
@@ -145,7 +150,7 @@ public sealed class PlanResultFileTests : IDisposable
         Assert.Equal("r-20251231-235959999-abc123", Text(root, "resumedFrom"));
         Assert.Equal("p\"51c8\"", Text(root, "build"));
         Assert.Equal("26.200/3f9a", Text(root, "briefKey"));
-        Assert.Equal(["cleanup c1 error timeout"], root.GetProperty("warnings").EnumerateArray().Select(item => item.GetString()!), StringComparer.Ordinal);
+        Assert.Equal(["cleanup c1 error timeout"], root.GetProperty("warnings").EnumerateArray().Select(item => item.GetString()), StringComparer.Ordinal);
         Assert.Equal(1, root.GetProperty("exit").GetInt32());
         Assert.Equal(1234, root.GetProperty("ms").GetInt64());
         Assert.Equal(
@@ -165,7 +170,7 @@ public sealed class PlanResultFileTests : IDisposable
         ScriptHost host = new ScriptHost()
             .On("get A", "p\"kept\"").On("get Order.Status", "p\"On Hold\"").On("shot A", "/s/out/plan-p1/0001-shot.png 185x21 tokens=6");
 
-        using JsonDocument document = JsonDocument.Parse(PlanResultFile.Bytes(await RunAsync(Compiled(json), host)));
+        using JsonDocument document = JsonDocument.Parse(PlanResultFile.Bytes(await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken)));
 
         JsonElement[] steps = [.. document.RootElement.GetProperty("steps").EnumerateArray()];
         Assert.Equal("{\"id\":\"s1\",\"status\":\"pass\",\"ms\":0}", steps[0].GetRawText());
@@ -187,7 +192,7 @@ public sealed class PlanResultFileTests : IDisposable
         ScriptHost host = new ScriptHost().On("get A", new string('x', 1000));
 
         using JsonDocument document = JsonDocument.Parse(
-            PlanResultFile.Bytes(await RunAsync(Compiled(Json(Step("s1", "get", ",\"addr\":\"A\",\"keep\":true"))), host)));
+            PlanResultFile.Bytes(await PlanRunner.RunAsync(Compiled(Json(Step("s1", "get", ",\"addr\":\"A\",\"keep\":true"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken)));
 
         string answer = Text(document.RootElement.GetProperty("steps")[0], "answer")!;
         Assert.InRange(answer.Length, 1, 400);
@@ -209,7 +214,7 @@ public sealed class PlanResultFileTests : IDisposable
         ScriptHost host = new ScriptHost().On("get A", answer);
 
         using JsonDocument document = JsonDocument.Parse(
-            PlanResultFile.Bytes(await RunAsync(Compiled(Json(Step("s1", "get", ",\"addr\":\"A\",\"keep\":true"))), host)));
+            PlanResultFile.Bytes(await PlanRunner.RunAsync(Compiled(Json(Step("s1", "get", ",\"addr\":\"A\",\"keep\":true"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken)));
 
         Assert.Equal(spill, Text(document.RootElement.GetProperty("steps")[0], "spill"));
     }
@@ -228,7 +233,7 @@ public sealed class PlanResultFileTests : IDisposable
             _ = host.On("get A" + id, answer, index is 30 or 40 ? 1 : 0);
         }
 
-        PlanRunResult result = await RunAsync(Compiled(Json(string.Join(',', steps), ",\"limits\":{\"on_fail\":\"continue\",\"steps\":100}")), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(string.Join(',', steps), ",\"limits\":{\"on_fail\":\"continue\",\"steps\":100}")), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         byte[] bytes = PlanResultFile.Bytes(result);
 
@@ -259,7 +264,7 @@ public sealed class PlanResultFileTests : IDisposable
             _ = host.On("get A" + id, answer, index is 39 ? 1 : 0);
         }
 
-        PlanRunResult result = await RunAsync(Compiled(Json(string.Join(',', steps))), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(string.Join(',', steps))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         using JsonDocument document = JsonDocument.Parse(PlanResultFile.Bytes(result));
         string[] ids = [.. document.RootElement.GetProperty("steps").EnumerateArray().Select(step => Text(step, "id")!)];
@@ -276,7 +281,7 @@ public sealed class PlanResultFileTests : IDisposable
         ScriptHost host = new ScriptHost().On("set User.Password hunter2", "set User.Password=p\"hunter2\"");
 
         byte[] bytes = PlanResultFile.Bytes(
-            await RunAsync(Compiled(Json(Step("s1", "set", ",\"addr\":\"User.Password\",\"value\":\"hunter2\",\"keep\":true"))), host));
+            await PlanRunner.RunAsync(Compiled(Json(Step("s1", "set", ",\"addr\":\"User.Password\",\"value\":\"hunter2\",\"keep\":true"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken));
 
         Assert.DoesNotContain("hunter2", System.Text.Encoding.UTF8.GetString(bytes), StringComparison.Ordinal);
     }

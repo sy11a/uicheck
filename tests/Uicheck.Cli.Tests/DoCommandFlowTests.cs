@@ -22,7 +22,7 @@ public sealed class DoCommandFlowTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _fixture = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        _fixture = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         HostPaths paths = new(_sandbox.StateOf("lab"), "lab");
         Assert.SkipWhen(paths.SocketPathTooLongMessage is not null, "the socket path of the sandbox is too long here");
         _sandbox.MakeStateDirectory("lab");

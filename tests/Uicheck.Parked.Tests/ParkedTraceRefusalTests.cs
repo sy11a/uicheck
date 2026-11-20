@@ -81,7 +81,7 @@ public sealed class ParkedTraceRefusalTests
     [UnsupportedOSPlatform("windows")]
     private static async Task<string> RunAsync(ParkedSandbox box, ParkedEnv env)
     {
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         string traces = OwnerOnlyDirectory(Traces(box.State));
         _ = env.Set(Variable, traces);
@@ -243,7 +243,7 @@ public sealed class ParkedTraceRefusalTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix links and permissions");
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
         _ = env.Set(Variable, Configured(kind, box));
@@ -275,7 +275,7 @@ public sealed class ParkedTraceRefusalTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
         string directory = OwnerOnlyDirectory(Traces(box.State));
@@ -325,7 +325,7 @@ public sealed class ParkedTraceRefusalTests
     public async Task Launch_TheVariableUnsetOrEmpty_GivesNoTracesDirAndMakesNothingAsync(string? value)
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
         _ = env.Set(Variable, value);

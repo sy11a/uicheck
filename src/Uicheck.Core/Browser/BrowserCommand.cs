@@ -306,18 +306,9 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             return (browser, null);
         }
 
-        if (browser is SessionBrowser old)
-        {
-            // The close holds the queue of the host: it is waited for a short time only, and
-            // goes on alone after it.
-            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(CloseTimeout);
-            await old.CloseAsync(deadline.Token).ConfigureAwait(false);
-        }
-        else
-        {
-            browser.Dispose();
-        }
+        // The close holds the queue of the host: it is waited for a short time only, and
+        // goes on alone after it.
+        await browser.CloseAsync(cancellationToken).ConfigureAwait(false);
 
         // The session keeps its old browser, dead, until the new one is open: an open that
         // refuses, fails or is cancelled leaves the restart to the next command.
@@ -454,7 +445,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     // and the path of the missed reopen: both are compared in the form the mark shows.
     private static bool IsAt(HostSession session, string missed)
     {
-        return session.Browser?.Page is { IsClosed: false } page
+        return session.Page is { IsClosed: false } page
             && session.Context.Options.Profile is { } profile
             && Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url)
             && string.Equals(Reopened(url, profile), missed, StringComparison.Ordinal);

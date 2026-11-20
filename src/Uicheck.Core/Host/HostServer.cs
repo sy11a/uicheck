@@ -240,7 +240,7 @@ public sealed class HostServer : IDisposable
         // the layer replaces a command of the core only under a name of the list.
         if (_options.SiteLayer is IHostLayer { } layer && _browser.Browser is { } browser)
         {
-            HashSet<string> named = new(StringComparer.Ordinal);
+            HashSet<string> named = [with(StringComparer.Ordinal)];
             foreach (IHostCommand command in layer.Commands(browser))
             {
                 if (!named.Add(command.Name))

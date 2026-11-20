@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
-using System.Text;
 using Uicheck.Core.Host;
 using Xunit;
 
@@ -9,9 +8,6 @@ namespace Uicheck.Host.Tests;
 // The client side of the wire, for tests.
 internal static class Wire
 {
-    public static async Task<HostReply> AskAsync(HostPaths paths, string session, params string[] command) =>
-        await AskAsync(paths, session, 10_000, command);
-
     public static async Task<HostReply> AskAsync(HostPaths paths, string session, int connectMs, params string[] command)
     {
         using CancellationTokenSource timeout =
@@ -48,11 +44,5 @@ internal static class Wire
             // The host dropped the connection while the client was still writing.
             return 0;
         }
-    }
-
-    public static async Task<int> SendJsonAsync(HostPaths paths, string json)
-    {
-        byte[] body = Encoding.UTF8.GetBytes(json);
-        return await SendRawAsync(paths, body.Length, body);
     }
 }

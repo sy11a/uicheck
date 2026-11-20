@@ -59,6 +59,19 @@ public interface ISessionBrowser : IDisposable
     void Reset();
 
     /// <summary>
+    /// Takes the browser out of its session and closes it. The close holds the queue of the
+    /// host: it is waited for a short time only, or until the token stops the wait, and goes
+    /// on alone after it. A browser without a close of its own is disposed.
+    /// </summary>
+    /// <param name="cancellationToken">The token that stops the wait.</param>
+    /// <returns>The task of the close.</returns>
+    Task CloseAsync(CancellationToken cancellationToken)
+    {
+        Dispose();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// Makes the context and the page of the session: the context gets the state of the
     /// login of the user.
     /// </summary>

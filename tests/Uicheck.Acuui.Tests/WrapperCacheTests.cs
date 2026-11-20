@@ -1,5 +1,3 @@
-#pragma warning disable VSTHRD003, MA0214 // the gates are tasks that the test itself completes
-
 using Xunit;
 
 namespace Uicheck.Acuui.Tests;
@@ -145,10 +143,10 @@ public sealed class WrapperCacheTests
         WrapperCache cache = new();
         int fetches = 0;
         TaskCompletionSource<ScreenWrapper?> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<ScreenWrapper?> FetchAsync()
+        async Task<ScreenWrapper?> FetchAsync()
         {
             _ = Interlocked.Increment(ref fetches);
-            return gate.Task;
+            return await gate.Task.WaitAsync(Token);
         }
 
         Task<ScreenWrapper?> a = cache.GetAsync(Origin, "SO301000", async () => await FetchAsync(), "aa", Token);
@@ -171,7 +169,7 @@ public sealed class WrapperCacheTests
         int ownFetches = 0;
         ScreenWrapper wrapper = Wrapper();
 
-        Task<ScreenWrapper?> starter = cache.GetAsync(Origin, "SO301000", () => gate.Task, "aa", Token);
+        Task<ScreenWrapper?> starter = cache.GetAsync(Origin, "SO301000", async () => await gate.Task.WaitAsync(Token), "aa", Token);
         Task<ScreenWrapper?> waiter = cache.GetAsync(
             Origin,
             "SO301000",
@@ -199,10 +197,20 @@ public sealed class WrapperCacheTests
         TaskCompletionSource<ScreenWrapper?> hang = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        Task<ScreenWrapper?> call = cache.GetAsync(Origin, "SO301000", () => hang.Task, "aa", cts.Token);
+        Task<ScreenWrapper?> call = cache.GetAsync(Origin, "SO301000", async () => await hang.Task.WaitAsync(Token), "aa", cts.Token);
         await cts.CancelAsync();
 
-        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+        OperationCanceledException? cancelled = null;
+        try
+        {
+            _ = await call;
+        }
+        catch (OperationCanceledException exception)
+        {
+            cancelled = exception;
+        }
+
+        Assert.NotNull(cancelled);
         hang.SetResult(null);
     }
 }

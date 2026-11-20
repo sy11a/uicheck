@@ -50,7 +50,7 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
                 Path.Combine(parkDir, "parked", "LabCheck.cs"), TestContext.Current.CancellationToken);
             (Dictionary<string, string?> environment, string[] secrets) = await PrepareAsync(scratch, parkDir);
 
-            ChildRun.Result restore = await DotnetAsync(parkDir, environment, "restore", "Parked.csproj");
+            ChildRun.Result restore = await ParkedPackage.DotnetAsync(parkDir, environment, output, "restore", "Parked.csproj");
             Assert.True(restore.Code is 0, restore.Output);
             Assert.True(File.Exists(Path.Combine(parkDir, "packages.lock.json")), "the first restore writes the lock file");
 
@@ -250,8 +250,8 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     // One `dotnet test` of the parkDir; its output never holds the state directory or a cookie value.
     private async Task<ChildRun.Result> TestAsync(string parkDir, Dictionary<string, string?> environment, string[] secrets)
     {
-        ChildRun.Result result = await DotnetAsync(
-            parkDir, environment, "test", "Parked.csproj", "-m:1", "--logger", "console;verbosity=normal");
+        ChildRun.Result result = await ParkedPackage.DotnetAsync(
+            parkDir, environment, output, "test", "Parked.csproj", "-m:1", "--logger", "console;verbosity=normal");
         Assert.DoesNotContain(_lab.StatePath, result.Output, StringComparison.Ordinal);
         foreach (string secret in secrets)
         {
@@ -260,12 +260,6 @@ public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
 
         return result;
     }
-
-    private async Task<ChildRun.Result> DotnetAsync(
-        string directory,
-        Dictionary<string, string?> environment,
-        params string[] arguments) =>
-        await ParkedPackage.DotnetAsync(directory, environment, output, arguments);
 
     // The 1-based number of the line of the parked test that ends with the comment of a step.
     private static string LineOf(string[] lines, string comment)

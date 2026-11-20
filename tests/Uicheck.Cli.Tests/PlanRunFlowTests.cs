@@ -39,7 +39,7 @@ public sealed partial class PlanRunFlowTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _fixture = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        _fixture = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         HostPaths paths = new(_sandbox.StateOf("lab"), "lab");
         Assert.SkipWhen(paths.SocketPathTooLongMessage is not null, "the socket path of the sandbox is too long here");
         _sandbox.MakeStateDirectory("lab");
@@ -180,7 +180,7 @@ public sealed partial class PlanRunFlowTests : IAsyncLifetime
         Assert.EndsWith("-" + nonce + ".json", lines[0], StringComparison.Ordinal);
         using JsonDocument result = await ResultAsync(lines[0]);
         Assert.EndsWith("-" + nonce, result.RootElement.GetProperty("resumedFrom").GetString(), StringComparison.Ordinal);
-        Assert.Equal(["s6", "s7", "e1"], result.RootElement.GetProperty("steps").EnumerateArray().Select(step => step.GetProperty("id").GetString()!), StringComparer.Ordinal);
+        Assert.Equal(["s6", "s7", "e1"], result.RootElement.GetProperty("steps").EnumerateArray().Select(step => step.GetProperty("id").GetString()), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed partial class PlanRunFlowTests : IAsyncLifetime
         Assert.Equal((7, 7), (results.GetProperty("summary").GetProperty("tests").GetInt32(), results.GetProperty("summary").GetProperty("passed").GetInt32()));
         Assert.Equal(
             ["s1 open", "s2 set", "s3 mark", "s4 act", "s5 net", "s6 get", "s7 errors"],
-            results.GetProperty("tests").EnumerateArray().Select(test => test.GetProperty("name").GetString()!),
+            results.GetProperty("tests").EnumerateArray().Select(test => test.GetProperty("name").GetString()),
             StringComparer.Ordinal);
         Assert.All(results.GetProperty("tests").EnumerateArray(), test => Assert.Equal("passed", test.GetProperty("status").GetString()));
     }

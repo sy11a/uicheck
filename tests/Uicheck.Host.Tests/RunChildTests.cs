@@ -161,10 +161,10 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     private async Task UndiscoveredAsync(RunScene scene)
     {
         const string Hidden = "SO304000";
-        await WritePlainAsync(scene.ParkDir, "Missing", Hidden, "public async Task");
-        await WritePlainAsync(scene.ParkDir, "Seen", Hidden, "[Test]\n    public async Task");
-        await WritePlainAsync(scene.ParkDir, "Unseen", Hidden, "[Test]\n    internal async Task");
-        HashSet<string> before = [.. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
+        await File.WriteAllTextAsync(Path.Combine(scene.ParkDir, "parked", "Missing.cs"), PlainSource("Missing", Hidden, "public async Task"), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(scene.ParkDir, "parked", "Seen.cs"), PlainSource("Seen", Hidden, "[Test]\n    public async Task"), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(scene.ParkDir, "parked", "Unseen.cs"), PlainSource("Unseen", Hidden, "[Test]\n    internal async Task"), TestContext.Current.CancellationToken);
+        HashSet<string> before = [with(StringComparer.Ordinal), .. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
         RecordingRunner runner = RecordingRunner.Real();
 
         RunOutcome outcome = await new RunExecution(runner, scene.Environment(hostPath: false), TimeProvider.System, owner: null)
@@ -182,14 +182,12 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
         await AssertNothingLeftAsync(run, "the incomplete run");
     }
 
-    // A parked file of one fixture of the category whose one method (async, named <name>Async) starts as given.
-    private static async Task WritePlainAsync(string parkDir, string name, string category, string method)
+    // The source of a parked file of one fixture of the category whose one method (async, named <name>Async) starts as
+    // given.
+    private static string PlainSource(string name, string category, string method)
     {
-        await File.WriteAllTextAsync(
-            Path.Combine(parkDir, "parked", name + ".cs"),
-            "using NUnit.Framework;\n\nnamespace Parked;\n\n[TestFixture]\n[Category(\"" + category + "\")]\npublic sealed class " + name + "\n{\n"
-            + "    " + method + " " + name + "Async()\n    {\n        await Task.Yield();\n    }\n}\n",
-            TestContext.Current.CancellationToken);
+        return "using NUnit.Framework;\n\nnamespace Parked;\n\n[TestFixture]\n[Category(\"" + category + "\")]\npublic sealed class " + name + "\n{\n"
+            + "    " + method + " " + name + "Async()\n    {\n        await Task.Yield();\n    }\n}\n";
     }
 
     // The results of a TRX, "name:outcome" in order, each also in the output with its message.
@@ -277,7 +275,7 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     [SupportedOSPlatform("linux")]
     private async Task TimeoutAndBusyAsync(RunScene scene)
     {
-        HashSet<string> before = [.. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
+        HashSet<string> before = [with(StringComparer.Ordinal), .. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
         RecordingRunner runner = RecordingRunner.Real();
         RunRequest request = Request(scene, [RunScene.Waiting], RunExecution.MinTimeoutSeconds);
         Stopwatch watch = Stopwatch.StartNew();
@@ -311,7 +309,7 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     {
         const int Budget = 300;
         File.Delete(scene.Marker);
-        HashSet<string> before = [.. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
+        HashSet<string> before = [with(StringComparer.Ordinal), .. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
         RecordingRunner runner = RecordingRunner.RealWithHangLimit("10s");
         Stopwatch watch = Stopwatch.StartNew();
 

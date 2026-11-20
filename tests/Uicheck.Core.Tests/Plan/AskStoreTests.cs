@@ -17,6 +17,9 @@ public sealed class AskStoreTests : IDisposable
     private const UnixFileMode OwnerOnlyDirectory = OwnerOnlyFile | UnixFileMode.UserExecute;
     private const string Sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+    // The whole wait of the queue for a filing.
+    private static readonly TimeSpan _queueWait = TimeSpan.FromSeconds(5);
+
     private readonly TempDirectory _temp = new();
     private readonly AutoClock _clock = new();
 
@@ -33,7 +36,7 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task File_FirstAsk_IsQ1InAsksQ1JsonAsync()
     {
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 1, "q1"), (outcome.Kind, outcome.Number, outcome.Id));
         Assert.True(File.Exists(Path.Combine(Asks, "q-1.json")));
@@ -45,7 +48,7 @@ public sealed class AskStoreTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
 
-        _ = await FileAsync(Store(), Request(), Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(Path.Combine(Asks, "q-1.json")));
         Assert.Equal(OwnerOnlyDirectory, File.GetUnixFileMode(Asks));
@@ -54,7 +57,7 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task File_FirstAsk_HoldsTheFieldsOfTheContractAndNothingElseAsync()
     {
-        _ = await FileAsync(Store(), Request(briefKey: "bk-1"), Token);
+        _ = await Store().FileAsync(Request(briefKey: "bk-1"), _queueWait, Token);
 
         using JsonDocument document = JsonDocument.Parse(AskBytes(1));
         JsonElement root = document.RootElement;
@@ -64,16 +67,16 @@ public sealed class AskStoreTests : IDisposable
             StringComparer.Ordinal);
         Assert.Equal(
             ["uicheck-ask/1", "q1", "open", "so-x", Sha, "r-1", "s4", "get", "CurrentDocument.ShipVia", "SO301000", "bk-1", "miss", "2026-01-01T12:00:00Z"],
-            root.EnumerateObject().Select(property => property.Value.GetString()!),
+            root.EnumerateObject().Select(property => property.Value.GetString()),
             StringComparer.Ordinal);
     }
 
     [Fact]
     public async Task File_SameKeyAgain_IsTheSameAskAndNoNewFileAsync()
     {
-        _ = await FileAsync(Store(), Request(), Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.AlreadyAsked, 1), (outcome.Kind, outcome.Number));
         Assert.Equal(["q-1.json"], AskFiles());
@@ -83,10 +86,9 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task File_SameKeyFromAnotherRunStepAndWhy_IsTheSameAskAsync()
     {
-        _ = await FileAsync(Store(), Request(), Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
 
-        AskOutcome outcome = await FileAsync(Store(),
-            Request() with { Plan = "so-y", Run = "r-2", Step = "s9", Why = "hidden", PlanSha256 = Sha.Replace('0', 'f') }, Token);
+        AskOutcome outcome = await Store().FileAsync(Request() with { Plan = "so-y", Run = "r-2", Step = "s9", Why = "hidden", PlanSha256 = Sha.Replace('0', 'f') }, _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.AlreadyAsked, 1), (outcome.Kind, outcome.Number));
         Assert.Equal(["q-1.json"], AskFiles());
@@ -95,9 +97,9 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task File_NoBriefKeyAndAnEmptyOne_AreTheSameKeyAsync()
     {
-        _ = await FileAsync(Store(), Request(briefKey: null), Token);
+        _ = await Store().FileAsync(Request(briefKey: null), _queueWait, Token);
 
-        AskOutcome outcome = await FileAsync(Store(), Request(briefKey: string.Empty), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(briefKey: string.Empty), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.AlreadyAsked, 1), (outcome.Kind, outcome.Number));
     }
@@ -109,7 +111,7 @@ public sealed class AskStoreTests : IDisposable
     [InlineData("addr")]
     public async Task File_KeyThatDiffersInOnePart_IsANewAskAsync(string part)
     {
-        _ = await FileAsync(Store(), Request(), Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
         AskRequest other = part switch
         {
             "briefKey" => Request(briefKey: "bk-2"),
@@ -118,7 +120,7 @@ public sealed class AskStoreTests : IDisposable
             _ => Request() with { Addr = "CurrentDocument.ShipTerms" },
         };
 
-        AskOutcome outcome = await FileAsync(Store(), other, Token);
+        AskOutcome outcome = await Store().FileAsync(other, _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 2), (outcome.Kind, outcome.Number));
         Assert.Equal(["q-1.json", "q-2.json"], AskFiles());
@@ -127,10 +129,10 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task File_AfterAnAccept_IsAnsweredWithTheAddrAndNoNewFileAsync()
     {
-        _ = await FileAsync(Store(), Request(), Token);
-        Answer answer = await Store().AnswerAsync(1, "Document.ShipVia", Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
+        Answer answer = await Store().DecideAsync(1, "Document.ShipVia", cancel: false, Token);
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal(("q1 accepted", ExitCode.Ok), (answer.Line, answer.Code));
         Assert.Equal((AskOutcomeKind.Answered, 1, "Document.ShipVia"), (outcome.Kind, outcome.Number, outcome.Addr));
@@ -150,10 +152,10 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task File_AfterADecline_IsDeclinedAndNoNewFileAsync()
     {
-        _ = await FileAsync(Store(), Request(), Token);
-        Answer answer = await Store().AnswerAsync(1, addr: null, Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
+        Answer answer = await Store().DecideAsync(1, addr: null, cancel: false, Token);
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal(("q1 declined", ExitCode.Ok), (answer.Line, answer.Code));
         Assert.Equal((AskOutcomeKind.Declined, 1), (outcome.Kind, outcome.Number));
@@ -167,11 +169,11 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task Cancel_OpenAsk_DeletesItsFileAndTheNextMissFilesANewAskAsync()
     {
-        _ = await FileAsync(Store(), Request(), Token);
-        _ = await FileAsync(Store(), Request() with { Addr = "Other.Field" }, Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
+        _ = await Store().FileAsync(Request() with { Addr = "Other.Field" }, _queueWait, Token);
 
-        Answer answer = await Store().CancelAsync(1, Token);
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        Answer answer = await Store().DecideAsync(1, addr: null, cancel: true, Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal(("q1 cancelled", ExitCode.Ok), (answer.Line, answer.Code));
         Assert.Equal((AskOutcomeKind.Asked, 3), (outcome.Kind, outcome.Number));
@@ -186,8 +188,8 @@ public sealed class AskStoreTests : IDisposable
     [InlineData("declined", "cancel")]
     public async Task Decide_AskThatIsNotOpen_IsRefusedWithExitOneAndLeftAsItIsAsync(string state, string decision)
     {
-        _ = await FileAsync(Store(), Request(), Token);
-        _ = await Store().AnswerAsync(1, state is "accepted" ? "Document.ShipVia" : null, Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
+        _ = await Store().DecideAsync(1, state is "accepted" ? "Document.ShipVia" : null, cancel: false, Token);
         byte[] before = AskBytes(1);
 
         Answer answer = await DecideAsync(1, decision);
@@ -202,7 +204,7 @@ public sealed class AskStoreTests : IDisposable
     [InlineData("cancel")]
     public async Task Decide_MissingAsk_IsNoAskWithExitOneAsync(string decision)
     {
-        _ = await FileAsync(Store(), Request(), Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
 
         Answer answer = await DecideAsync(9, decision);
 
@@ -219,7 +221,7 @@ public sealed class AskStoreTests : IDisposable
             WriteAsk(number, AskJson(number, addr: "F" + number.ToString(CultureInfo.InvariantCulture)));
         }
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal(AskOutcomeKind.Full, outcome.Kind);
         Assert.Null(outcome.Id);
@@ -235,7 +237,7 @@ public sealed class AskStoreTests : IDisposable
             WriteAsk(number, AskJson(number, addr: "F" + number.ToString(CultureInfo.InvariantCulture)));
         }
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 100), (outcome.Kind, outcome.Number));
     }
@@ -249,7 +251,7 @@ public sealed class AskStoreTests : IDisposable
             WriteAsk(number, AskJson(number, state: "declined", addr: "F" + number.ToString(CultureInfo.InvariantCulture)));
         }
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal(AskOutcomeKind.Full, outcome.Kind);
         Assert.Equal(500, AskFiles().Count);
@@ -264,7 +266,7 @@ public sealed class AskStoreTests : IDisposable
             WriteAsk(number, AskJson(number, state: "declined", addr: "F" + number.ToString(CultureInfo.InvariantCulture)));
         }
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 500), (outcome.Kind, outcome.Number));
     }
@@ -276,7 +278,7 @@ public sealed class AskStoreTests : IDisposable
         MakeAsks();
         WriteAsk(1, AskJson(1));
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.AlreadyAsked, 1), (outcome.Kind, outcome.Number));
         Assert.Equal(["q1 plan so-x s4 get CurrentDocument.ShipVia screen SO301000 miss"], Store().ListLines());
@@ -300,7 +302,7 @@ public sealed class AskStoreTests : IDisposable
         };
         WriteAsk(1, json);
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 2), (outcome.Kind, outcome.Number));
         Assert.Equal(["q1 bad", "q2 plan so-x s4 get CurrentDocument.ShipVia screen SO301000 miss"], Store().ListLines());
@@ -313,7 +315,7 @@ public sealed class AskStoreTests : IDisposable
         WriteAsk(3, AskJson(3, state: "declined", addr: "A3"));
         WriteAsk(7, AskJson(7, state: "declined", addr: "A7"));
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 8), (outcome.Kind, outcome.Number));
         Assert.Equal(["q-3.json", "q-7.json", "q-8.json"], AskFiles());
@@ -324,11 +326,11 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task File_AfterTheHighestAskWasCancelled_NeverReusesItsNumberAsync()
     {
-        _ = await FileAsync(Store(), Request(), Token);
-        _ = await FileAsync(Store(), Request() with { Addr = "Other.Field" }, Token);
-        _ = await Store().CancelAsync(2, Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
+        _ = await Store().FileAsync(Request() with { Addr = "Other.Field" }, _queueWait, Token);
+        _ = await Store().DecideAsync(2, addr: null, cancel: true, Token);
 
-        AskOutcome outcome = await FileAsync(Store(), Request() with { Addr = "Third.Field" }, Token);
+        AskOutcome outcome = await Store().FileAsync(Request() with { Addr = "Third.Field" }, _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 3), (outcome.Kind, outcome.Number));
         Assert.Equal(["q-1.json", "q-3.json"], AskFiles());
@@ -339,7 +341,7 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task File_FreshQueueWithNoMark_IsQ1AndTheMarkIsOneAsync()
     {
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 1), (outcome.Kind, outcome.Number));
         Assert.Equal("1", MarkText());
@@ -354,7 +356,7 @@ public sealed class AskStoreTests : IDisposable
             WriteAsk(number, AskJson(number, state: "declined", addr: "F" + number.ToString(CultureInfo.InvariantCulture)));
         }
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 5), (outcome.Kind, outcome.Number));
         Assert.Equal("5", MarkText());
@@ -368,7 +370,7 @@ public sealed class AskStoreTests : IDisposable
         WriteAsk(2, AskJson(2, state: "declined", addr: "A2"));
         WriteMark("9");
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal((AskOutcomeKind.Asked, 10), (outcome.Kind, outcome.Number));
         Assert.Equal("10", MarkText());
@@ -379,7 +381,7 @@ public sealed class AskStoreTests : IDisposable
     {
         for (int index = 1; index <= 3; index++)
         {
-            AskOutcome outcome = await FileAsync(Store(), Request() with { Addr = "F" + index.ToString(CultureInfo.InvariantCulture) }, Token);
+            AskOutcome outcome = await Store().FileAsync(Request() with { Addr = "F" + index.ToString(CultureInfo.InvariantCulture) }, _queueWait, Token);
 
             Assert.Equal((AskOutcomeKind.Asked, index), (outcome.Kind, outcome.Number));
             Assert.Equal(index.ToString(CultureInfo.InvariantCulture), MarkText());
@@ -392,7 +394,7 @@ public sealed class AskStoreTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
 
-        _ = await FileAsync(Store(), Request(), Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal(OwnerOnlyFile, File.GetUnixFileMode(MarkPath));
     }
@@ -410,7 +412,7 @@ public sealed class AskStoreTests : IDisposable
         PlaceBadMark(bad);
         string before = MarkState();
 
-        AskOutcome outcome = await FileAsync(Store(), Request(), Token);
+        AskOutcome outcome = await Store().FileAsync(Request(), _queueWait, Token);
 
         Assert.Equal(AskOutcomeKind.Failed, outcome.Kind);
         Assert.Null(outcome.Id);
@@ -437,10 +439,10 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task Answer_LockHeldByAnotherHandle_IsBusyAndLeavesTheAskOpenAsync()
     {
-        _ = await FileAsync(Store(), Request(), Token);
+        _ = await Store().FileAsync(Request(), _queueWait, Token);
         await using FileStream held = new(Path.Combine(Asks, "asks.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
-        Answer answer = await Store().AnswerAsync(1, "Document.ShipVia", Token);
+        Answer answer = await Store().DecideAsync(1, "Document.ShipVia", cancel: false, Token);
 
         Assert.Equal(("ask queue busy", ExitCode.Timeout), (answer.Line, answer.Code));
         Assert.Equal(["q1 plan so-x s4 get CurrentDocument.ShipVia screen SO301000 miss"], Store().ListLines());
@@ -450,10 +452,11 @@ public sealed class AskStoreTests : IDisposable
     public async Task File_LockReleasedDuringTheWait_FilesTheAskAsync()
     {
         MakeAsks();
-        FrozenClock clock = new();
+        TaskCompletionSource polled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FrozenClock clock = new(polled);
         await using FileStream held = new(Path.Combine(Asks, "asks.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        Task<AskOutcome> filing = FileAsync(StoreOn(clock), Request(), Token);
-        await clock.Polled.WaitAsync(Token);
+        Task<AskOutcome> filing = StoreOn(clock).FileAsync(Request(), _queueWait, Token);
+        await polled.Task.WaitAsync(Token);
         await held.DisposeAsync();
 
         AskOutcome outcome = await filing;
@@ -469,7 +472,7 @@ public sealed class AskStoreTests : IDisposable
         Task<AskOutcome>[] filings =
         [
             .. Enumerable.Range(1, Count).Select(async index => await Task.Run(
-                async () => await FileAsync(StoreOn(new FrozenClock()), Request() with { Addr = "F" + index.ToString(CultureInfo.InvariantCulture) }, Token),
+                async () => await StoreOn(new FrozenClock()).FileAsync(Request() with { Addr = "F" + index.ToString(CultureInfo.InvariantCulture) }, _queueWait, Token),
                 Token)),
         ];
 
@@ -490,7 +493,7 @@ public sealed class AskStoreTests : IDisposable
         const int Count = 16;
         Task<AskOutcome>[] filings =
         [
-            .. Enumerable.Range(1, Count).Select(async _ => await Task.Run(async () => await FileAsync(StoreOn(new FrozenClock()), Request(), Token), Token)),
+            .. Enumerable.Range(1, Count).Select(async _ => await Task.Run(async () => await StoreOn(new FrozenClock()).FileAsync(Request(), _queueWait, Token), Token)),
         ];
 
         AskOutcome[] outcomes = await Task.WhenAll(filings);
@@ -508,16 +511,16 @@ public sealed class AskStoreTests : IDisposable
     [Fact]
     public async Task List_OpenAndAnsweredAsks_ListsTheOpenOnesOldestFirstAsync()
     {
-        _ = await FileAsync(Store(), Request() with { Addr = "A1" }, Token);
-        _ = await FileAsync(Store(), Request() with { Addr = "A2", Step = "s5" }, Token);
-        _ = await FileAsync(Store(), Request() with { Addr = "A3", Step = "s6", Screen = string.Empty, Why = "hidden" }, Token);
-        _ = await Store().AnswerAsync(1, addr: null, Token);
+        _ = await Store().FileAsync(Request() with { Addr = "A1" }, _queueWait, Token);
+        _ = await Store().FileAsync(Request() with { Addr = "A2", Step = "s5" }, _queueWait, Token);
+        _ = await Store().FileAsync(Request() with { Addr = "A3", Step = "s6", Screen = string.Empty, Why = "hidden" }, _queueWait, Token);
+        _ = await Store().DecideAsync(1, addr: null, cancel: false, Token);
 
         Assert.Equal(["q2 plan so-x s5 get A2 screen SO301000 miss", "q3 plan so-x s6 get A3 screen \"\" hidden"], Store().ListLines());
     }
 
     [Fact]
-    public async Task List_MoreThanTwentyOpenAsks_ShowsTwentyThenMoreAsync()
+    public void List_MoreThanTwentyOpenAsks_ShowsTwentyThenMore()
     {
         MakeAsks();
         for (int number = 1; number <= 23; number++)
@@ -648,10 +651,6 @@ public sealed class AskStoreTests : IDisposable
             + "\"why\":\"miss\",\"created\":\"2026-01-01T12:00:00Z\"" + answer + "}";
     }
 
-    // A filing with the whole wait of the queue.
-    private static async Task<AskOutcome> FileAsync(AskStore store, AskRequest request, CancellationToken token) =>
-        await store.FileAsync(request, TimeSpan.FromSeconds(5), token);
-
     private AskStore Store() => StoreOn(_clock);
 
     private AskStore StoreOn(TimeProvider clock) => new(_temp.Path, clock);
@@ -671,9 +670,9 @@ public sealed class AskStoreTests : IDisposable
     {
         return decision switch
         {
-            "accept" => await Store().AnswerAsync(number, "Document.ShipVia", Token),
-            "decline" => await Store().AnswerAsync(number, addr: null, Token),
-            _ => await Store().CancelAsync(number, Token),
+            "accept" => await Store().DecideAsync(number, "Document.ShipVia", cancel: false, Token),
+            "decline" => await Store().DecideAsync(number, addr: null, cancel: false, Token),
+            _ => await Store().DecideAsync(number, addr: null, cancel: true, Token),
         };
     }
 
@@ -743,16 +742,10 @@ public sealed class AskStoreTests : IDisposable
         ];
     }
 
-    // A clock that never moves: a wait for the lock never runs out, and each poll only yields to the pool. Polled
-    // completes at the first poll, when the queue found its lock taken.
-    private sealed class FrozenClock : TimeProvider
+    // A clock that never moves: a wait for the lock never runs out, and each poll only yields to the pool. The test's
+    // polled completes at the first poll, when the queue found its lock taken.
+    private sealed class FrozenClock(TaskCompletionSource? polled = null) : TimeProvider
     {
-        private readonly TaskCompletionSource _polled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-#pragma warning disable VSTHRD003 // the task of this fake, completed when the queue first polls its lock
-        public Task Polled => _polled.Task;
-#pragma warning restore VSTHRD003
-
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
         public override DateTimeOffset GetUtcNow() => new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
@@ -763,7 +756,7 @@ public sealed class AskStoreTests : IDisposable
         {
             if (dueTime != Timeout.InfiniteTimeSpan)
             {
-                _ = _polled.TrySetResult();
+                _ = polled?.TrySetResult();
                 _ = ThreadPool.UnsafeQueueUserWorkItem(_ => callback(state), state: null);
             }
 

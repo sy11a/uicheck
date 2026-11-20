@@ -32,11 +32,11 @@ internal sealed record RunScene(string Scratch, string ParkDir, string Config, s
 
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
-    // Writes the user NuGet.Config of a home: ~/.nuget/NuGet/NuGet.Config, where NuGet looks on Unix.
-    public static async Task WriteUserConfigAsync(string home, string text)
+    // The user NuGet.Config of a home, its folder made: ~/.nuget/NuGet/NuGet.Config, where NuGet looks on Unix.
+    public static string UserConfig(string home)
     {
         string folder = Directory.CreateDirectory(Path.Combine(home, ".nuget", "NuGet")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(folder, "NuGet.Config"), text, TestContext.Current.CancellationToken);
+        return Path.Combine(folder, "NuGet.Config");
     }
 
     // A parkDir of the shipped template with a stand-in package, an empty lock file and one parked file of the passing
@@ -72,14 +72,14 @@ internal sealed record RunScene(string Scratch, string ParkDir, string Config, s
         string marker = Path.Combine(scratch, "waiting-reached");
         _ = Directory.CreateDirectory(Path.Combine(parkDir, "parked"));
         const string Open = "await OpenAsync(\"SO301000\");";
-        await WriteAsync(parkDir, "parked/OpenGood.cs", Parked("OpenGood", Passing, Open));
-        await WriteAsync(parkDir, "parked/OpenBad.cs", Parked(
-            "OpenBad", Failing, Open + "\n        await ExpectGetAsync(\"planted mismatch\", \"Order.Description\");"));
-        await WriteAsync(parkDir, "parked/OpenHang.cs", Parked(
+        await File.WriteAllTextAsync(Path.Combine(parkDir, "parked/OpenGood.cs"), Parked("OpenGood", Passing, Open), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(parkDir, "parked/OpenBad.cs"), Parked(
+            "OpenBad", Failing, Open + "\n        await ExpectGetAsync(\"planted mismatch\", \"Order.Description\");"), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(parkDir, "parked/OpenHang.cs"), Parked(
             "OpenHang",
             Waiting,
             Open + "\n        File.WriteAllText(\"" + marker + "\", \"reached\");\n"
-            + "        await Task.Delay(System.Threading.Timeout.Infinite);"));
+            + "        await Task.Delay(System.Threading.Timeout.Infinite);"), TestContext.Current.CancellationToken);
 
         await RestoreAsync(parkDir, packages, stateDirectory, output);
 
@@ -88,7 +88,7 @@ internal sealed record RunScene(string Scratch, string ParkDir, string Config, s
 
         // A user config with a source that is not there: a restore that used its sources names it in the log.
         string home = Directory.CreateDirectory(Path.Combine(scratch, "home")).FullName;
-        await WriteUserConfigAsync(home, BogusSourceConfig);
+        await File.WriteAllTextAsync(UserConfig(home), BogusSourceConfig, TestContext.Current.CancellationToken);
 
         string work = Directory.CreateDirectory(Path.Combine(scratch, "work")).FullName;
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"prepare (pack, template, restore): {watch.Elapsed.TotalSeconds:F1} s"));
@@ -134,7 +134,7 @@ internal sealed record RunScene(string Scratch, string ParkDir, string Config, s
     private static async Task RestoreAsync(string parkDir, string packages, string stateDirectory, ITestOutputHelper output)
     {
         string shipped = await File.ReadAllTextAsync(Path.Combine(parkDir, "nuget.config"), TestContext.Current.CancellationToken);
-        await WriteAsync(parkDir, "nuget.config", ParkedPackage.OfflineConfig(packages));
+        await File.WriteAllTextAsync(Path.Combine(parkDir, "nuget.config"), ParkedPackage.OfflineConfig(packages), TestContext.Current.CancellationToken);
         Dictionary<string, string?> environment = new(StringComparer.Ordinal)
         {
             ["MSBUILDDISABLENODEREUSE"] = "1",
@@ -144,7 +144,7 @@ internal sealed record RunScene(string Scratch, string ParkDir, string Config, s
         };
         ChildRun.Result restore = await ParkedPackage.DotnetAsync(parkDir, environment, output, "restore", "Parked.csproj");
         Assert.True(restore.Code is 0, restore.Output);
-        await WriteAsync(parkDir, "nuget.config", shipped);
+        await File.WriteAllTextAsync(Path.Combine(parkDir, "nuget.config"), shipped, TestContext.Current.CancellationToken);
         Assert.True(File.Exists(Path.Combine(parkDir, "packages.lock.json")), "the restore writes the lock file");
     }
 
@@ -159,9 +159,6 @@ internal sealed record RunScene(string Scratch, string ParkDir, string Config, s
             + "    protected override string Site => \"lab\";\n\n"
             + "    [Test]\n    public async Task " + name + "Async()\n    {\n        " + body + "\n    }\n}\n";
     }
-
-    private static async Task WriteAsync(string parkDir, string relative, string text) =>
-        await File.WriteAllTextAsync(Path.Combine(parkDir, relative), text, TestContext.Current.CancellationToken);
 
     // The environment of the user from a map.
     private sealed class MapEnvironment(Dictionary<string, string> variables) : IUserEnvironment

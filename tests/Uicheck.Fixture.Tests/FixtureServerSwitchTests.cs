@@ -14,7 +14,7 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _server = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        _server = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         // Straight to the loopback server: a system proxy (Windows) must not stand in between.
         _handler = new SocketsHttpHandler { UseProxy = false };
         _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = _server.BaseAddress };
@@ -33,10 +33,6 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static Uri Rel(string path) => new(path, UriKind.Relative);
-
-    private async Task<string> GetStringAsync(string path) => await _http.GetStringAsync(Rel(path), Ct);
-
-    private async Task<HttpResponseMessage> GetResponseAsync(string path) => await _http.GetAsync(Rel(path), Ct);
 
     private async Task<HttpResponseMessage> PostResponseAsync(string path, string body)
     {
@@ -59,17 +55,17 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
     [Fact]
     public async Task Pinned_PlainGetHoldsTheOldBuildAndNoCacheGetTheNewOneAsync()
     {
-        string oldPage = await GetStringAsync("/screen/SO301000");
-        string oldIndex = await GetStringAsync("/");
+        string oldPage = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
+        string oldIndex = await _http.GetStringAsync(Rel("/"), Ct);
 
         _ = await _server.PinShellAsync();
 
-        string plainPage = await GetStringAsync("/screen/SO301000");
+        string plainPage = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
         string freshPage = await GetFreshAsync("/screen/SO301000");
-        string plainIndex = await GetStringAsync("/");
+        string plainIndex = await _http.GetStringAsync(Rel("/"), Ct);
         string freshIndex = await GetFreshAsync("/");
         string build = await GetFreshAsync("/__build");
-        string plainBuild = await GetStringAsync("/__build");
+        string plainBuild = await _http.GetStringAsync(Rel("/__build"), Ct);
 
         Assert.Equal(Hash(oldPage), Hash(plainPage), StringComparer.Ordinal);
         Assert.NotEqual(Hash(oldPage), Hash(freshPage), StringComparer.Ordinal);
@@ -83,13 +79,13 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
     [Fact]
     public async Task Pinned_BothBundlesStayServableAsync()
     {
-        string oldHash = Hash(await GetStringAsync("/screen/SO301000"));
+        string oldHash = Hash(await _http.GetStringAsync(Rel("/screen/SO301000"), Ct));
         _ = await _server.PinShellAsync();
         string newHash = Hash(await GetFreshAsync("/screen/SO301000"));
 
-        using HttpResponseMessage oldBundle = await GetResponseAsync($"/Scripts/Screens/SO301000.{oldHash}.bundle.js");
-        using HttpResponseMessage newBundle = await GetResponseAsync($"/Scripts/Screens/SO301000.{newHash}.bundle.js");
-        using HttpResponseMessage wrapper = await GetResponseAsync("/ui/wrappers/SO301000");
+        using HttpResponseMessage oldBundle = await _http.GetAsync(Rel($"/Scripts/Screens/SO301000.{oldHash}.bundle.js"), Ct);
+        using HttpResponseMessage newBundle = await _http.GetAsync(Rel($"/Scripts/Screens/SO301000.{newHash}.bundle.js"), Ct);
+        using HttpResponseMessage wrapper = await _http.GetAsync(Rel("/ui/wrappers/SO301000"), Ct);
 
         Assert.Equal(HttpStatusCode.OK, oldBundle.StatusCode);
         Assert.Equal(HttpStatusCode.OK, newBundle.StatusCode);
@@ -99,13 +95,13 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
     [Fact]
     public async Task Pinned_AfterResetBothGetsGiveTheNewBuildAsync()
     {
-        string oldHash = Hash(await GetStringAsync("/screen/SO301000"));
+        string oldHash = Hash(await _http.GetStringAsync(Rel("/screen/SO301000"), Ct));
         _ = await _server.PinShellAsync();
         await _server.ResetSwitchesAsync();
 
-        string plainPage = await GetStringAsync("/screen/SO301000");
+        string plainPage = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
         string freshPage = await GetFreshAsync("/screen/SO301000");
-        string plainIndex = await GetStringAsync("/");
+        string plainIndex = await _http.GetStringAsync(Rel("/"), Ct);
 
         Assert.NotEqual(oldHash, Hash(plainPage), StringComparer.Ordinal);
         Assert.Equal(Hash(plainPage), Hash(freshPage), StringComparer.Ordinal);
@@ -116,13 +112,13 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
     [Fact]
     public async Task Pinned_DeployMovesTheBuildAgainAndKeepsThePinAsync()
     {
-        string oldHash = Hash(await GetStringAsync("/screen/SO301000"));
+        string oldHash = Hash(await _http.GetStringAsync(Rel("/screen/SO301000"), Ct));
         _ = await _server.PinShellAsync();
         await _server.DeployAsync();
 
-        string plainPage = await GetStringAsync("/screen/SO301000");
+        string plainPage = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
         string freshPage = await GetFreshAsync("/screen/SO301000");
-        string build = await GetStringAsync("/__build");
+        string build = await _http.GetStringAsync(Rel("/__build"), Ct);
 
         Assert.Equal(oldHash, Hash(plainPage), StringComparer.Ordinal);
         Assert.NotEqual(oldHash, Hash(freshPage), StringComparer.Ordinal);
@@ -132,12 +128,12 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
     [Fact]
     public async Task StalePost_PinsAndAnswersTheNewAndThePinnedBuildAsync()
     {
-        string oldPage = await GetStringAsync("/screen/SO301000");
+        string oldPage = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
 
         using HttpResponseMessage response = await PostResponseAsync("/__stale", string.Empty);
         string body = await response.Content.ReadAsStringAsync(Ct);
         using JsonDocument json = JsonDocument.Parse(body);
-        string plainPage = await GetStringAsync("/screen/SO301000");
+        string plainPage = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl!.NoStore);
@@ -178,7 +174,7 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
 
         using HttpResponseMessage unknown = await PostResponseAsync("/api/screen/NOPE0000/save", "{}");
         using HttpResponseMessage deploy = await PostResponseAsync("/__deploy", string.Empty);
-        using HttpResponseMessage page = await GetResponseAsync("/screen/SO301000");
+        using HttpResponseMessage page = await _http.GetAsync(Rel("/screen/SO301000"), Ct);
 
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
         Assert.Equal(HttpStatusCode.OK, deploy.StatusCode);
@@ -191,11 +187,11 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
         using HttpResponseMessage stale = await PostResponseAsync("/__stale", string.Empty);
         using HttpResponseMessage brk = await PostResponseAsync("/__break-save", string.Empty);
         using HttpResponseMessage saveBroken = await PostResponseAsync(SavePaths[0], "{}");
-        string plainIndex = await GetStringAsync("/");
+        string plainIndex = await _http.GetStringAsync(Rel("/"), Ct);
 
         using HttpResponseMessage reset = await PostResponseAsync("/__reset", string.Empty);
         using HttpResponseMessage saveFixed = await PostResponseAsync(SavePaths[0], "{}");
-        string freshIndex = await GetStringAsync("/");
+        string freshIndex = await _http.GetStringAsync(Rel("/"), Ct);
 
         Assert.Equal(HttpStatusCode.OK, stale.StatusCode);
         Assert.Equal(HttpStatusCode.OK, brk.StatusCode);
@@ -209,8 +205,8 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
     [Fact]
     public async Task SwitchRoutes_AnswerOnlyToPostAsync()
     {
-        using HttpResponseMessage stale = await GetResponseAsync("/__stale");
-        using HttpResponseMessage reset = await GetResponseAsync("/__reset");
+        using HttpResponseMessage stale = await _http.GetAsync(Rel("/__stale"), Ct);
+        using HttpResponseMessage reset = await _http.GetAsync(Rel("/__reset"), Ct);
 
         Assert.Equal(HttpStatusCode.NotFound, stale.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, reset.StatusCode);

@@ -38,7 +38,7 @@ internal sealed class ParkedTrace
 
     // The words of a zip that could not be written: they go to the output of the test, and
     // the result of the test stays its own.
-    private const string NotWritten = "trace not written";
+    internal const string NotWritten = "trace not written";
 
     // The bits that let another user into the directory.
     private const UnixFileMode ForeignBits =
@@ -122,15 +122,15 @@ internal sealed class ParkedTrace
     // Stops the trace: a test that failed keeps it as <Class>.<Class>Async.zip in the
     // directory, the name the answer of the run looks for; any other test discards it. A
     // failed test whose name does not fit, or whose directory no longer passes, discards it
-    // too and says so. Nothing here changes the result of the test.
-    internal async Task StopAsync(IBrowserContext context, string className)
+    // too: false, and the test says so (NotWritten). Nothing here changes the result of the test.
+    internal async Task<bool> StopAsync(IBrowserContext context, string className)
     {
         // The fail count of a test case is 1 when its outcome failed: a failure or an error,
         // not a skip, an inconclusive or a pass.
         if (TestContext.CurrentContext.Result.FailCount is 0)
         {
             await DiscardAsync(context).ConfigureAwait(false);
-            return;
+            return true;
         }
 
         string? fileName = IsDeviceName(className)
@@ -142,18 +142,17 @@ internal sealed class ParkedTrace
         if (fileName is null || Checked(_directory, _stateDirectory) is null)
         {
             await DiscardAsync(context).ConfigureAwait(false);
-            await TestContext.Out.WriteLineAsync(NotWritten).ConfigureAwait(false);
-            return;
+            return false;
         }
 
         string path = Path.Combine(_directory, fileName);
         if (await WriteAsync(context, path).ConfigureAwait(false))
         {
-            return;
+            return true;
         }
 
         Delete(path);
-        await TestContext.Out.WriteLineAsync(NotWritten).ConfigureAwait(false);
+        return false;
     }
 
     // The trace directory and the live directory beside it, both whole paths that passed

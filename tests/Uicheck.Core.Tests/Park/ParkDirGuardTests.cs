@@ -965,8 +965,8 @@ public sealed class ParkDirGuardTests : IDisposable
         public const uint Me = 1000;
         public const uint Other = 2000;
 
-        private readonly Dictionary<string, uint?> _owners = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, Exception> _failures = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, uint?> _owners = [with(StringComparer.Ordinal)];
+        private readonly Dictionary<string, Exception> _failures = [with(StringComparer.Ordinal)];
 
         public uint CurrentUser => Me;
 

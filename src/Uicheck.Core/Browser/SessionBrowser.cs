@@ -282,15 +282,19 @@ public sealed class SessionBrowser : ISessionBrowser
     /// <summary>
     /// Takes the browser out of its session and closes its context: the events of the old
     /// page do nothing from now on, the waiters of the net table wake up, and the close is
-    /// awaited until the token stops the wait (the close goes on then).
+    /// awaited for the close timeout of the commands at most, or until the token stops the wait (the close goes on then).
     /// </summary>
     /// <param name="cancellationToken">The token that stops the wait.</param>
     /// <returns>The task of the close.</returns>
-    internal async Task CloseAsync(CancellationToken cancellationToken)
+    public async Task CloseAsync(CancellationToken cancellationToken)
     {
+        // The close holds the queue of the host: it is waited for a short time only, and
+        // goes on alone after it.
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(BrowserCommand.CloseTimeout);
         IBrowserContext? context = Detach();
         Reset();
-        await CloseQuietlyAsync(context, cancellationToken).ConfigureAwait(false);
+        await CloseQuietlyAsync(context, deadline.Token).ConfigureAwait(false);
     }
 
     // The context of a session that the token may stop waiting for: a context that comes

@@ -36,18 +36,6 @@ public sealed class ParkedTraceTests(ParkedCoreLab fixture) : IClassFixture<Park
     // The live directory of the trace directory of TraceDirectory: beside it, in the run directory.
     private string Live => Path.Combine(Run, "live");
 
-    // One run of the parked test under NUnit's order: the set-ups, the method, the tear-downs. The failure line of the
-    // test (null when it passed), the fail count the tear-down read, and the output of the test.
-    private async Task<(string? Line, int FailCount, string Output)> RunAsync(string expected, string? traceDirectory)
-    {
-        ParkedTraceLab test = new();
-        return await RunAsync(
-            test,
-            nameof(ParkedTraceLab.ParkedTraceLabAsync),
-            async () => await test.ParkedTraceLabAsync(expected),
-            traceDirectory);
-    }
-
     // One run of a test method of a parked test; the look runs after the method, before the tear-downs.
     private async Task<(string? Line, int FailCount, string Output)> RunAsync(
         Uicheck.Testing.ParkedTest test,
@@ -222,7 +210,8 @@ public sealed class ParkedTraceTests(ParkedCoreLab fixture) : IClassFixture<Park
         string[] before = Zips();
         string[] liveAndRuns = LiveAndRuns();
 
-        (string? line, int failCount, string output) = await RunAsync(Wrong, traceDirectory: null);
+        ParkedTraceLab test = new();
+        (string? line, int failCount, string output) = await RunAsync(test, nameof(ParkedTraceLab.ParkedTraceLabAsync), async () => await test.ParkedTraceLabAsync(Wrong), traceDirectory: null);
 
         AssertNoPath(line);
         Assert.Equal(1, failCount);
@@ -351,7 +340,8 @@ public sealed class ParkedTraceTests(ParkedCoreLab fixture) : IClassFixture<Park
         string directory = TraceDirectory();
         try
         {
-            (string? line, int failCount, string output) = await RunAsync(ParkedTraceLab.Line, directory);
+            ParkedTraceLab test = new();
+            (string? line, int failCount, string output) = await RunAsync(test, nameof(ParkedTraceLab.ParkedTraceLabAsync), async () => await test.ParkedTraceLabAsync(ParkedTraceLab.Line), directory);
 
             Assert.Null(line);
             Assert.Equal(0, failCount);
@@ -373,11 +363,13 @@ public sealed class ParkedTraceTests(ParkedCoreLab fixture) : IClassFixture<Park
     public async Task Set_AFailedTest_KeepsExactlyItsZipOwnerOnly_AndTheSameLineAsync()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
-        (string? withoutTrace, _, _) = await RunAsync(Wrong, traceDirectory: null);
+        ParkedTraceLab untraced = new();
+        (string? withoutTrace, _, _) = await RunAsync(untraced, nameof(ParkedTraceLab.ParkedTraceLabAsync), async () => await untraced.ParkedTraceLabAsync(Wrong), traceDirectory: null);
         string directory = TraceDirectory();
         try
         {
-            (string? line, int failCount, string output) = await RunAsync(Wrong, directory);
+            ParkedTraceLab test = new();
+            (string? line, int failCount, string output) = await RunAsync(test, nameof(ParkedTraceLab.ParkedTraceLabAsync), async () => await test.ParkedTraceLabAsync(Wrong), directory);
 
             Assert.Equal(1, failCount);
             Assert.Equal(withoutTrace, line);
@@ -436,7 +428,8 @@ public sealed class ParkedTraceTests(ParkedCoreLab fixture) : IClassFixture<Park
                 _ = File.CreateSymbolicLink(zip, target);
             }
 
-            (string? line, int failCount, string output) = await RunAsync(Wrong, directory);
+            ParkedTraceLab test = new();
+            (string? line, int failCount, string output) = await RunAsync(test, nameof(ParkedTraceLab.ParkedTraceLabAsync), async () => await test.ParkedTraceLabAsync(Wrong), directory);
 
             Assert.Equal(1, failCount);
             AssertNoPath(line);
@@ -473,7 +466,8 @@ public sealed class ParkedTraceTests(ParkedCoreLab fixture) : IClassFixture<Park
         _ = Directory.CreateDirectory(Path.Combine(zip, "inner"));
         try
         {
-            (string? line, int failCount, string output) = await RunAsync(Wrong, directory);
+            ParkedTraceLab test = new();
+            (string? line, int failCount, string output) = await RunAsync(test, nameof(ParkedTraceLab.ParkedTraceLabAsync), async () => await test.ParkedTraceLabAsync(Wrong), directory);
 
             Assert.Equal(1, failCount);
             AssertNoPath(line);

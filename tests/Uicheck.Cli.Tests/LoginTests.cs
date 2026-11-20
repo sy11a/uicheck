@@ -17,7 +17,7 @@ public sealed class LoginTests : IAsyncLifetime
     private FixtureServer _server = null!;
 
     public async ValueTask InitializeAsync() =>
-        _server = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        _server = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
 
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 

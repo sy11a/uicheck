@@ -178,7 +178,13 @@ public abstract class ParkedTest : PageTest
             return;
         }
 
-        await trace.StopAsync(Context, GetType().Name).ConfigureAwait(false);
+        if (await trace.StopAsync(Context, GetType().Name).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        // A failed test whose zip was not written says so; its result stays its own.
+        await TestContext.Out.WriteLineAsync(ParkedTrace.NotWritten).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -188,7 +194,7 @@ public abstract class ParkedTest : PageTest
     /// </summary>
     /// <param name="args">The arguments of the step: the target first.</param>
     /// <returns>The task of the step.</returns>
-    protected async Task OpenAsync(params string[] args)
+    protected internal async Task OpenAsync(params string[] args)
     {
         ParkedSite site = Loaded();
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
@@ -232,15 +238,24 @@ public abstract class ParkedTest : PageTest
     /// </summary>
     /// <param name="args">The arguments of the step: the address, then the value.</param>
     /// <returns>The task of the step.</returns>
-    protected async Task SetAsync(params string[] args)
+    protected internal async Task SetAsync(params string[] args)
     {
+        ArgumentNullException.ThrowIfNull(args);
         ParkedSite site = Opened();
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
         Answer answer = await StepAsync(
             "set",
-            async () => await SetCommand
-                .RunOnPageAsync(Page, site.Layer, args, cancellationToken)
-                .ConfigureAwait(false))
+            async () => args.Length < 2
+                ? new Answer("set needs a value", ExitCode.Usage)
+                : await ElementCommand
+                    .RunOnPageAsync(
+                        Page,
+                        site.Layer,
+                        "set",
+                        args,
+                        async resolved => await SetCommand.WriteAsync(resolved, args).ConfigureAwait(false),
+                        cancellationToken)
+                    .ConfigureAwait(false))
             .ConfigureAwait(false);
         Pass(answer);
     }
@@ -250,14 +265,20 @@ public abstract class ParkedTest : PageTest
     /// </summary>
     /// <param name="args">The arguments of the step: the address first.</param>
     /// <returns>The task of the step.</returns>
-    protected async Task ActAsync(params string[] args)
+    protected internal async Task ActAsync(params string[] args)
     {
         ParkedSite site = Opened();
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
         Answer answer = await StepAsync(
             "act",
-            async () => await ActCommand
-                .RunOnPageAsync(Page, site.Layer, args, cancellationToken)
+            async () => await ElementCommand
+                .RunOnPageAsync(
+                    Page,
+                    site.Layer,
+                    "act",
+                    args,
+                    async resolved => await ActCommand.ClickAsync(resolved).ConfigureAwait(false),
+                    cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);
         Pass(answer);
@@ -270,14 +291,20 @@ public abstract class ParkedTest : PageTest
     /// <param name="expected">The answer line the journal held.</param>
     /// <param name="args">The arguments of the step: the address first.</param>
     /// <returns>The task of the step.</returns>
-    protected async Task ExpectGetAsync(string expected, params string[] args)
+    protected internal async Task ExpectGetAsync(string expected, params string[] args)
     {
         ParkedSite site = Opened();
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
         Answer answer = await StepAsync(
             "get",
-            async () => await GetCommand
-                .RunOnPageAsync(Page, site.Layer, args, cancellationToken)
+            async () => await ElementCommand
+                .RunOnPageAsync(
+                    Page,
+                    site.Layer,
+                    "get",
+                    args,
+                    async resolved => await GetCommand.AnswerAsync(resolved).ConfigureAwait(false),
+                    cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);
         Pass(answer);
@@ -290,7 +317,7 @@ public abstract class ParkedTest : PageTest
     /// does nothing: the recording starts there.
     /// </summary>
     /// <returns>The task of the step.</returns>
-    protected Task MarkAsync()
+    protected internal Task MarkAsync()
     {
         if (_recorded is not null && ReferenceEquals(_recorded, Page))
         {
@@ -312,7 +339,7 @@ public abstract class ParkedTest : PageTest
     /// <param name="count">The number of the matches.</param>
     /// <param name="expected">The first matches in the order of the answer.</param>
     /// <returns>The task of the step.</returns>
-    protected async Task ExpectNetAsync(string glob, string? path, int count, params NetExpect[] expected)
+    protected internal async Task ExpectNetAsync(string glob, string? path, int count, params NetExpect[] expected)
     {
         ArgumentNullException.ThrowIfNull(glob);
         ArgumentNullException.ThrowIfNull(expected);
@@ -351,7 +378,7 @@ public abstract class ParkedTest : PageTest
     /// exit 0 with <c>stale=no</c>. Any other answer fails the test with its line.
     /// </summary>
     /// <returns>The task of the step.</returns>
-    protected async Task ExpectFreshAsync()
+    protected internal async Task ExpectFreshAsync()
     {
         ParkedSite site = Opened();
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
@@ -381,7 +408,7 @@ public abstract class ParkedTest : PageTest
     /// <param name="baseline">The name of the baseline: step&lt;n&gt;.</param>
     /// <param name="sourceFile">The source file of the test: the compiler gives it.</param>
     /// <returns>The task of the step.</returns>
-    protected async Task ExpectShotAsync(
+    protected internal async Task ExpectShotAsync(
         string address,
         string baseline,
         [CallerFilePath] string sourceFile = "")
@@ -395,14 +422,18 @@ public abstract class ParkedTest : PageTest
         byte[]? picture = null;
         Answer answer = await StepAsync(
             "shot",
-            async () => await ShotCommand
+            async () => await ElementCommand
                 .RunOnPageAsync(
                     Page,
                     site.Layer,
+                    "shot",
                     [address],
-                    bytes =>
+                    async resolved =>
                     {
-                        picture = bytes;
+                        // The picture as the shot command takes it: the PNG of the element.
+                        picture = await resolved.Locator
+                            .ScreenshotAsync(new LocatorScreenshotOptions { Type = ScreenshotType.Png })
+                            .ConfigureAwait(false);
                         return new Answer("shot", ExitCode.Ok);
                     },
                     cancellationToken)
@@ -444,7 +475,7 @@ public abstract class ParkedTest : PageTest
     /// <param name="baseline">The name of the baseline: step&lt;n&gt;.</param>
     /// <param name="sourceFile">The source file of the test: the compiler gives it.</param>
     /// <returns>The task of the step.</returns>
-    protected async Task ExpectTreeAsync(
+    protected internal async Task ExpectTreeAsync(
         string address,
         string baseline,
         [CallerFilePath] string sourceFile = "")
@@ -507,11 +538,13 @@ public abstract class ParkedTest : PageTest
     private static async Task<string?> DifferenceAsync(ILocator region, string expected)
     {
         long started = TimeProvider.System.GetTimestamp();
-        string snapshot = await SnapshotAsync(region, started).ConfigureAwait(false);
+        string snapshot = await StepAsync(
+                "tree",
+                async () => await region.AriaSnapshotAsync(SnapshotOptions(started)).ConfigureAwait(false))
+            .ConfigureAwait(false);
         while (!string.Equals(TreeText(snapshot), expected, StringComparison.Ordinal))
         {
-            if (!await PollAsync(started).ConfigureAwait(false) ||
-                await NextSnapshotAsync(region, started).ConfigureAwait(false) is not { } next)
+            if (await NextSnapshotAsync(region, started).ConfigureAwait(false) is not { } next)
             {
                 return snapshot;
             }
@@ -528,14 +561,12 @@ public abstract class ParkedTest : PageTest
     private static async Task<string> SettledAsync(ILocator region)
     {
         long started = TimeProvider.System.GetTimestamp();
-        string snapshot = await SnapshotAsync(region, started).ConfigureAwait(false);
-        while (await PollAsync(started).ConfigureAwait(false))
+        string snapshot = await StepAsync(
+                "tree",
+                async () => await region.AriaSnapshotAsync(SnapshotOptions(started)).ConfigureAwait(false))
+            .ConfigureAwait(false);
+        while (await NextSnapshotAsync(region, started).ConfigureAwait(false) is { } next)
         {
-            if (await NextSnapshotAsync(region, started).ConfigureAwait(false) is not { } next)
-            {
-                break;
-            }
-
             if (string.Equals(TreeText(next), TreeText(snapshot), StringComparison.Ordinal))
             {
                 return next;
@@ -573,21 +604,16 @@ public abstract class ParkedTest : PageTest
         return unix.EndsWith('\n') ? unix[..^1] : unix;
     }
 
-    // The aria snapshot of the region, waiting no longer than the part of the wait of an
-    // element that the poll has left; never the wait of Playwright, and at least 1 ms, as
-    // 0 would wait for ever. It is text of the page: it goes into the received file only.
-    private static async Task<string> SnapshotAsync(ILocator region, long started)
-    {
-        return await StepAsync(
-            "tree",
-            async () => await region.AriaSnapshotAsync(SnapshotOptions(started)).ConfigureAwait(false))
-            .ConfigureAwait(false);
-    }
-
-    // A later snapshot of the poll; null when the wait ran out while it was taken, so that
-    // the poll ends with the snapshot before it.
+    // A later snapshot of the poll, one poll after the one before it; null when the wait of
+    // an element is over, before or after the poll, or ran out while the snapshot was taken,
+    // so that the poll ends with the snapshot before it.
     private static async Task<string?> NextSnapshotAsync(ILocator region, long started)
     {
+        if (!await PollAsync(started).ConfigureAwait(false))
+        {
+            return null;
+        }
+
         return await StepAsync(
             "tree",
             async () =>
@@ -604,7 +630,10 @@ public abstract class ParkedTest : PageTest
             .ConfigureAwait(false);
     }
 
-    // The options of a snapshot of the poll.
+    // The options of an aria snapshot of the region: it waits no longer than the part of the
+    // wait of an element that the poll has left; never the wait of Playwright, and at least
+    // 1 ms, as 0 would wait for ever. A snapshot is text of the page: it goes into the
+    // received file only.
     private static LocatorAriaSnapshotOptions SnapshotOptions(long started) =>
         new() { Timeout = (float)Math.Max(Remaining(started).TotalMilliseconds, 1) };
 

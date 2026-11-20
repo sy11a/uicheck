@@ -7,9 +7,7 @@ namespace Uicheck.Browser.Tests;
 // A context whose close never finishes: every other member goes to the real context, and the close closes the real
 // context but answers with a task that never completes. A proxy made at run time derives from this class, so it is
 // not sealed.
-#pragma warning disable MA0053, CA1852 // DispatchProxy derives from it at run time
 internal class HangingClose : DispatchProxy
-#pragma warning restore MA0053, CA1852
 {
     private IBrowserContext? _real;
     private Action? _closing;

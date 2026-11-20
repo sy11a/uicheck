@@ -25,49 +25,19 @@ public static class AddressResolver
     public static TimeSpan ElementWait { get; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Resolves the address of an element of the page.
+    /// Resolves the address of an element of the page. A session holds the references of its
+    /// last find or tree; without one (a parked test, decision 0002 B11) a reference is a
+    /// usage failure, and the bare text publishes no references.
     /// </summary>
-    /// <param name="page">The page of the session.</param>
-    /// <param name="text">The address as the agent typed it.</param>
-    /// <param name="session">The session the command runs in: its table holds the references.</param>
+    /// <param name="page">The page of the session or of the test.</param>
+    /// <param name="text">The address as the agent typed it, or as the journal held it.</param>
+    /// <param name="session">The session the command runs in; null on the page of a parked test.</param>
+    /// <param name="siteLayer">The layer of the site; null when the site has none.</param>
     /// <param name="command">The name of the command that asks for the address.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The address of the element, or the answer of the caller.</returns>
     [CLSCompliant(false)]
     public static async Task<AddressResolution> ResolveAsync(
-        IPage page,
-        string text,
-        HostSession session,
-        string command,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(session);
-        return await ResolveCoreAsync(page, text, session, session.Context.Options.SiteLayer, command, cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Resolves the address of an element of the page without a session: a parked test
-    /// has no table of references, so a reference is a usage failure, and the bare text
-    /// publishes no references (decision 0002 B11).
-    /// </summary>
-    /// <param name="page">The page of the test.</param>
-    /// <param name="text">The address as the journal held it.</param>
-    /// <param name="layer">The layer of the site; null when the site has none.</param>
-    /// <param name="command">The name of the command that asks for the address.</param>
-    /// <param name="cancellationToken">The token that stops the command.</param>
-    /// <returns>The address of the element, or the answer of the caller.</returns>
-    [CLSCompliant(false)]
-    public static async Task<AddressResolution> ResolveAsync(
-        IPage page,
-        string text,
-        ISiteLayer? layer,
-        string command,
-        CancellationToken cancellationToken) =>
-        await ResolveCoreAsync(page, text, session: null, layer, command, cancellationToken).ConfigureAwait(false);
-
-    // Resolves the address: the session, when there is one, holds the references.
-    private static async Task<AddressResolution> ResolveCoreAsync(
         IPage page,
         string text,
         HostSession? session,

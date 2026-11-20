@@ -51,11 +51,11 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     {
         string token = await HostTokenAsync("net-token");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
         // The click answers before its request is done: the helper waits for the answer of the save.
-        await run.Test.ActStepAsync(Save);
-        await run.Test.ExpectNetStepAsync("*save*", "status", 1, new NetExpect("POST", 200, token));
+        await run.Test.ActAsync(Save);
+        await run.Test.ExpectNetAsync("*save*", "status", 1, new NetExpect("POST", 200, token));
 
         Assert.Equal("p\"Saved\"", token);
     }
@@ -64,11 +64,11 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task ExpectNet_ASaveWithoutAValue_PassesOnMethodAndStatusAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
-        await run.Test.ActStepAsync(Save);
-        await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
-        await run.Test.ExpectNetStepAsync("*save*", "status", 1);
+        await run.Test.ActAsync(Save);
+        await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
+        await run.Test.ExpectNetAsync("*save*", "status", 1);
     }
 
     [Fact]
@@ -79,11 +79,11 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         {
             string token = await HostTokenAsync("net-broken");
             await using ParkedRun run = await ParkedRun.StartAsync(_world);
-            await run.Test.OpenStepAsync("/");
-            await run.Test.ActStepAsync(Save);
+            await run.Test.OpenAsync("/");
+            await run.Test.ActAsync(Save);
 
             string message = await ParkedAssert.FailureAsync(
-                async () => await run.Test.ExpectNetStepAsync("*save*", "status", 1, new NetExpect("POST", 200, "p\"Saved\"")));
+                async () => await run.Test.ExpectNetAsync("*save*", "status", 1, new NetExpect("POST", 200, "p\"Saved\"")));
 
             Assert.Equal("p\"Error\"", token);
             Assert.Contains("net match 1: status", message, StringComparison.Ordinal);
@@ -92,7 +92,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
             AssertNoRequestDetail(message);
 
             // The same save with the status it really has: the step passes.
-            await run.Test.ExpectNetStepAsync("*save*", "status", 1, new NetExpect("POST", 500, token));
+            await run.Test.ExpectNetAsync("*save*", "status", 1, new NetExpect("POST", 500, token));
         }
         finally
         {
@@ -104,13 +104,13 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task ExpectNet_AWrongCount_FailsOnTheNumberOfTheMatchesAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
-        await run.Test.ActStepAsync(Save);
+        await run.Test.OpenAsync("/");
+        await run.Test.ActAsync(Save);
 
         string tooMany = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*save*", NoPath, 2, new NetExpect("POST", 200)));
+            async () => await run.Test.ExpectNetAsync("*save*", NoPath, 2, new NetExpect("POST", 200)));
         string tooFew = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*save*", NoPath, 0));
+            async () => await run.Test.ExpectNetAsync("*save*", NoPath, 0));
 
         Assert.Contains("net: the number of the matches", tooMany, StringComparison.Ordinal);
         Assert.Contains("net: the number of the matches", tooFew, StringComparison.Ordinal);
@@ -124,12 +124,12 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task ExpectNet_MoreExpectsThanTheCount_FailsBeforeLookingAtTheRequestsAsync(int count, int listed)
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
-        await run.Test.ActStepAsync(Save);
+        await run.Test.OpenAsync("/");
+        await run.Test.ActAsync(Save);
         NetExpect[] expected = [.. Enumerable.Repeat(new NetExpect("POST", 200), listed)];
 
         string message = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*save*", NoPath, count, expected));
+            async () => await run.Test.ExpectNetAsync("*save*", NoPath, count, expected));
 
         Assert.Equal("net: more matches expected than the count", message);
     }
@@ -138,43 +138,43 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task ExpectNet_CountZeroWithNoMatch_PassesAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
-        await run.Test.ExpectNetStepAsync("*nothing-like-this*", NoPath, 0);
+        await run.Test.ExpectNetAsync("*nothing-like-this*", NoPath, 0);
     }
 
     [Fact]
     public async Task ExpectNet_AStringAndABareWord_AreNotTheSameValueTokenAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
-        await run.Test.ActStepAsync(Save);
+        await run.Test.OpenAsync("/");
+        await run.Test.ActAsync(Save);
 
         // The string is quoted as text of the page, the bare word is not: a string and a word differ.
-        await run.Test.ExpectNetStepAsync("*save*", "status", 1, new NetExpect("POST", 200, "p\"Saved\""));
+        await run.Test.ExpectNetAsync("*save*", "status", 1, new NetExpect("POST", 200, "p\"Saved\""));
         string bare = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*save*", "status", 1, new NetExpect("POST", 200, "Saved")));
+            async () => await run.Test.ExpectNetAsync("*save*", "status", 1, new NetExpect("POST", 200, "Saved")));
         Assert.Contains("net match 1: status", bare, StringComparison.Ordinal);
 
         // A number is a bare token: the quoted number is another value.
-        await run.Test.ExpectNetStepAsync("*save*", "id", 1, new NetExpect("POST", 200, "10042"));
+        await run.Test.ExpectNetAsync("*save*", "id", 1, new NetExpect("POST", 200, "10042"));
         string quoted = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*save*", "id", 1, new NetExpect("POST", 200, "p\"10042\"")));
+            async () => await run.Test.ExpectNetAsync("*save*", "id", 1, new NetExpect("POST", 200, "p\"10042\"")));
         Assert.Contains("net match 1: id", quoted, StringComparison.Ordinal);
 
         // A path the body does not have says so, as the host does.
-        await run.Test.ExpectNetStepAsync("*save*", "nothing.here", 1, new NetExpect("POST", 200, "missing"));
+        await run.Test.ExpectNetAsync("*save*", "nothing.here", 1, new NetExpect("POST", 200, "missing"));
     }
 
     [Fact]
     public async Task ExpectNet_AValueWithoutAPath_FailsWithoutNamingTheRequestAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
-        await run.Test.ActStepAsync(Save);
+        await run.Test.OpenAsync("/");
+        await run.Test.ActAsync(Save);
 
         string message = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200, "p\"Saved\"")));
+            async () => await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("POST", 200, "p\"Saved\"")));
 
         Assert.Equal("net match 1: a value needs a JSON path", message);
     }
@@ -183,11 +183,11 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task ExpectNet_AWrongMethod_FailsOnTheMethodAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
-        await run.Test.ActStepAsync(Save);
+        await run.Test.OpenAsync("/");
+        await run.Test.ActAsync(Save);
 
         string message = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("GET", 200)));
+            async () => await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("GET", 200)));
 
         Assert.Contains("net match 1: method", message, StringComparison.Ordinal);
         AssertNoRequestDetail(message);
@@ -197,10 +197,10 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task ExpectNet_AnEmptyGlob_FailsWithTheLineOfTheHostAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
         HostReply host = await _world.Lab.AskAsync("net-glob", "net");
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectNetStepAsync(string.Empty, NoPath, 0));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectNetAsync(string.Empty, NoPath, 0));
 
         Assert.Equal("net needs a glob", host.Line);
         Assert.Equal(host.Line, message);
@@ -210,17 +210,17 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task ExpectNet_ARequestWithAQueryAndAnAnswer_NeverPutsTheQueryOrTheBodyInAFailureAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
         // The refresh button asks for /__build?token=secret and the server answers a JSON body.
-        await run.Test.ActStepAsync("css:#btn-refresh");
+        await run.Test.ActAsync("css:#btn-refresh");
         string message = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*__build*", "build", 1, new NetExpect("GET", 500, "p\"b1\"")));
+            async () => await run.Test.ExpectNetAsync("*__build*", "build", 1, new NetExpect("GET", 500, "p\"b1\"")));
         string wrongValue = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*__build*", "build", 1, new NetExpect("GET", 200, "p\"b9\"")));
+            async () => await run.Test.ExpectNetAsync("*__build*", "build", 1, new NetExpect("GET", 200, "p\"b9\"")));
 
         // The glob matches the path and the query of the request, and the step passes with the real values.
-        await run.Test.ExpectNetStepAsync("*__build?token=*", "build", 1, new NetExpect("GET", 200, "p\"b1\""));
+        await run.Test.ExpectNetAsync("*__build?token=*", "build", 1, new NetExpect("GET", 200, "p\"b1\""));
         Assert.Contains("net match 1: status", message, StringComparison.Ordinal);
         Assert.Contains("net match 1: build", wrongValue, StringComparison.Ordinal);
         Assert.DoesNotContain("secret", message, StringComparison.OrdinalIgnoreCase);
@@ -235,20 +235,20 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     public async Task Mark_ASaveBeforeTheMarkIsNotCounted_AndOneAfterItIsAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
-        await run.Test.ActStepAsync(Save);
+        await run.Test.OpenAsync("/");
+        await run.Test.ActAsync(Save);
         // The save has its answer before the mark.
-        await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
+        await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
 
-        await run.Test.MarkStepAsync();
+        await run.Test.MarkAsync();
 
-        await run.Test.ExpectNetStepAsync("*save*", NoPath, 0);
+        await run.Test.ExpectNetAsync("*save*", NoPath, 0);
         string counted = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200)));
+            async () => await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("POST", 200)));
         Assert.Contains("net: the number of the matches", counted, StringComparison.Ordinal);
 
-        await run.Test.ActStepAsync(Save);
-        await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
+        await run.Test.ActAsync(Save);
+        await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
     }
 
     [Fact]
@@ -256,11 +256,11 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
 
-        await run.Test.MarkStepAsync();
-        await run.Test.OpenStepAsync("/");
-        await run.Test.ActStepAsync(Save);
+        await run.Test.MarkAsync();
+        await run.Test.OpenAsync("/");
+        await run.Test.ActAsync(Save);
 
-        await run.Test.ExpectNetStepAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
+        await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
     }
 
     // ---- the cap of a body (fix #45 item 3) ----
@@ -300,12 +300,12 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     {
         string host = await HostBigTokenAsync("net-cap-" + button, button);
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__bigpage");
-        await run.Test.ActStepAsync("css:#" + button);
+        await run.Test.OpenAsync("/__bigpage");
+        await run.Test.ActAsync("css:#" + button);
 
-        await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "not-json"));
+        await run.Test.ExpectNetAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "not-json"));
         string read = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\"")));
+            async () => await run.Test.ExpectNetAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\"")));
 
         Assert.Equal("not-json", host);
         Assert.Contains("net match 1: status", read, StringComparison.Ordinal);
@@ -318,10 +318,10 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     {
         string host = await HostBigTokenAsync("net-cap-" + button, button);
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__bigpage");
-        await run.Test.ActStepAsync("css:#" + button);
+        await run.Test.OpenAsync("/__bigpage");
+        await run.Test.ActAsync("css:#" + button);
 
-        await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\""));
+        await run.Test.ExpectNetAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\""));
 
         Assert.Equal("p\"Big\"", host);
     }
@@ -334,12 +334,12 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     {
         string host = await HostBigTokenAsync("net-cap-huge", "huge-length", "/__hugepage", "*__huge/*");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__hugepage");
-        await run.Test.ActStepAsync("css:#huge-length");
+        await run.Test.OpenAsync("/__hugepage");
+        await run.Test.ActAsync("css:#huge-length");
 
-        await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "not-json"));
+        await run.Test.ExpectNetAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "not-json"));
         string read = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\"")));
+            async () => await run.Test.ExpectNetAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\"")));
 
         Assert.Equal("not-json", host);
         Assert.Contains("net match 1: status", read, StringComparison.Ordinal);
@@ -353,10 +353,10 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     {
         string host = await HostBigTokenAsync("net-cap-small", "small-length", "/__hugepage", "*__huge/*");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__hugepage");
-        await run.Test.ActStepAsync("css:#small-length");
+        await run.Test.OpenAsync("/__hugepage");
+        await run.Test.ActAsync("css:#small-length");
 
-        await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\""));
+        await run.Test.ExpectNetAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\""));
 
         Assert.Equal("p\"Huge\"", host);
     }
@@ -416,12 +416,12 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     {
         string host = await HostBigTokenAsync("net-cap-twice-chunked", "twice-chunked");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__bigpage");
-        await run.Test.ActStepAsync("css:#twice-chunked");
+        await run.Test.OpenAsync("/__bigpage");
+        await run.Test.ActAsync("css:#twice-chunked");
 
-        await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "not-json"));
+        await run.Test.ExpectNetAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "not-json"));
         string read = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\"")));
+            async () => await run.Test.ExpectNetAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\"")));
 
         Assert.Equal("not-json", host);
         Assert.Contains("net match 1: status", read, StringComparison.Ordinal);
@@ -437,12 +437,12 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     {
         string host = await HostBigTokenAsync("net-cap-tiny-chunked", "tiny-chunked", "/__hugepage", "*__huge/*");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/__hugepage");
-        await run.Test.ActStepAsync("css:#tiny-chunked");
+        await run.Test.OpenAsync("/__hugepage");
+        await run.Test.ActAsync("css:#tiny-chunked");
 
-        await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "not-json"));
+        await run.Test.ExpectNetAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "not-json"));
         string read = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectNetStepAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\"")));
+            async () => await run.Test.ExpectNetAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\"")));
 
         Assert.Equal("not-json", host);
         Assert.Contains("net match 1: status", read, StringComparison.Ordinal);

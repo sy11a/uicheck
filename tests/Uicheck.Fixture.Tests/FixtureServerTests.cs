@@ -15,7 +15,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _server = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        _server = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         // Straight to the loopback server: a system proxy (Windows) must not stand in between.
         _handler = new SocketsHttpHandler { UseProxy = false };
         _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = _server.BaseAddress };
@@ -35,10 +35,6 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
 
     private static Uri Rel(string path) => new(path, UriKind.Relative);
 
-    private async Task<string> GetStringAsync(string path) => await _http.GetStringAsync(Rel(path), Ct);
-
-    private async Task<HttpResponseMessage> GetResponseAsync(string path) => await _http.GetAsync(Rel(path), Ct);
-
     private async Task<HttpResponseMessage> PostResponseAsync(string path, string body)
     {
         using StringContent content = new(body);
@@ -51,7 +47,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [Fact]
     public async Task Shell_HasTheLabShapeAsync()
     {
-        string html = await GetStringAsync("/");
+        string html = await _http.GetStringAsync(Rel("/"), Ct);
 
         Assert.Equal(150, Count(html, "<a href=\"#m"));
         Assert.Equal(8, Count(html, "<button id=\"btn-"));
@@ -64,7 +60,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [Fact]
     public async Task Shell_IsCacheableAndRevalidatesTo304Async()
     {
-        using HttpResponseMessage first = await GetResponseAsync("/");
+        using HttpResponseMessage first = await _http.GetAsync(Rel("/"), Ct);
         string etag = first.Headers.ETag!.Tag;
 
         using HttpRequestMessage again = new(HttpMethod.Get, "/");
@@ -79,7 +75,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [Fact]
     public async Task Bundle_IsImmutableAndPublishesItsBuildAsync()
     {
-        using HttpResponseMessage response = await GetResponseAsync("/static/app.b7.js");
+        using HttpResponseMessage response = await _http.GetAsync(Rel("/static/app.b7.js"), Ct);
         string js = await response.Content.ReadAsStringAsync(Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -91,7 +87,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [Fact]
     public async Task Favicon_Answers200Async()
     {
-        using HttpResponseMessage response = await GetResponseAsync("/favicon.ico");
+        using HttpResponseMessage response = await _http.GetAsync(Rel("/favicon.ico"), Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("image/png", response.Content.Headers.ContentType!.MediaType);
@@ -114,17 +110,17 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [Fact]
     public async Task Deploy_ChangesBuildAndScreenBundleHashButKeepsTheOldBundleAsync()
     {
-        string oldPage = await GetStringAsync("/screen/SO301000");
+        string oldPage = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
         Match oldBundle = BundleSrc.Match(oldPage);
         string oldPath = $"/Scripts/Screens/{oldBundle.Groups["id"].Value}.{oldBundle.Groups["hash"].Value}.bundle.js";
 
         using HttpResponseMessage deploy = await PostResponseAsync("/__deploy", string.Empty);
         await _server.DeployAsync();
 
-        string build = await GetStringAsync("/__build");
-        string newPage = await GetStringAsync("/screen/SO301000");
+        string build = await _http.GetStringAsync(Rel("/__build"), Ct);
+        string newPage = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
         Match newBundle = BundleSrc.Match(newPage);
-        using HttpResponseMessage oldAnswer = await GetResponseAsync(oldPath);
+        using HttpResponseMessage oldAnswer = await _http.GetAsync(Rel(oldPath), Ct);
 
         Assert.Equal(HttpStatusCode.OK, deploy.StatusCode);
         Assert.Equal("b3", _server.Build);
@@ -139,7 +135,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [Fact]
     public async Task ScreenShell_StaysCacheableAcrossADeployAsync()
     {
-        using HttpResponseMessage first = await GetResponseAsync("/screen/AR301000");
+        using HttpResponseMessage first = await _http.GetAsync(Rel("/screen/AR301000"), Ct);
         await _server.DeployAsync();
         using HttpRequestMessage again = new(HttpMethod.Get, "/screen/AR301000");
         _ = again.Headers.TryAddWithoutValidation("If-None-Match", first.Headers.ETag!.Tag);
@@ -154,7 +150,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [InlineData("AR301000")]
     public async Task Wrappers_HaveTheDocumentedKeysAsync(string screenId)
     {
-        using JsonDocument json = JsonDocument.Parse(await GetStringAsync("/ui/wrappers/" + screenId));
+        using JsonDocument json = JsonDocument.Parse(await _http.GetStringAsync(Rel("/ui/wrappers/" + screenId), Ct));
         JsonElement root = json.RootElement;
         JsonElement form = root.GetProperty("containers")[0];
         JsonElement grid = root.GetProperty("containers")[1];
@@ -182,7 +178,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [Fact]
     public async Task Wrappers_UnknownScreen_Is404Async()
     {
-        using HttpResponseMessage response = await GetResponseAsync("/ui/wrappers/ZZ000000");
+        using HttpResponseMessage response = await _http.GetAsync(Rel("/ui/wrappers/ZZ000000"), Ct);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -192,8 +188,8 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [InlineData("AR301000")]
     public async Task ScreenPage_UsesEveryWrapperIdAsADomIdAsync(string screenId)
     {
-        string page = await GetStringAsync("/screen/" + screenId);
-        using JsonDocument json = JsonDocument.Parse(await GetStringAsync("/ui/wrappers/" + screenId));
+        string page = await _http.GetStringAsync(Rel("/screen/" + screenId), Ct);
+        using JsonDocument json = JsonDocument.Parse(await _http.GetStringAsync(Rel("/ui/wrappers/" + screenId), Ct));
 
         foreach (JsonElement container in json.RootElement.GetProperty("containers").EnumerateArray())
         {
@@ -241,9 +237,9 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     public async Task ScreenFile_ServesThePageOfTheScreenAsync(string screenId, string query)
     {
         string path = "/Scripts/Screens/" + screenId + ".html";
-        using HttpResponseMessage response = await GetResponseAsync(path + query);
+        using HttpResponseMessage response = await _http.GetAsync(Rel(path + query), Ct);
         string page = await response.Content.ReadAsStringAsync(Ct);
-        string old = await GetStringAsync("/screen/" + screenId + query);
+        string old = await _http.GetStringAsync(Rel("/screen/" + screenId + query), Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
@@ -259,7 +255,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
     [InlineData("/Other/Scripts/Screens/SO301000.html")]
     public async Task ScreenFile_NotAScreenOfTheLab_Is404Async(string path)
     {
-        using HttpResponseMessage response = await GetResponseAsync(path);
+        using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

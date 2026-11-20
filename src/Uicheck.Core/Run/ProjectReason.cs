@@ -79,8 +79,9 @@ internal static class ProjectReason
     // The names of elements and attributes a reason may show: those of MSBuild the guard
     // names, the properties of the allow-list and the elements and attributes of nuget.config.
     // Any other name is unknown.
-    private static readonly HashSet<string> _vocabulary = new(StringComparer.Ordinal)
-    {
+    private static readonly HashSet<string> _vocabulary =
+    [
+        with(StringComparer.Ordinal),
         "Project", "PropertyGroup", "ItemGroup", "Target", "Import", "ImportGroup", "UsingTask",
         "Exec", "Sdk", "Condition", "Label", "InitialTargets", "DefaultTargets", "TreatAsLocalProperty",
         "Choose", "When", "Otherwise", "ItemDefinitionGroup", "ProjectExtensions", "Compile",
@@ -96,7 +97,7 @@ internal static class ProjectReason
         "packageSourceCredentials", "apikeys", "disabledPackageSources", "trustedSigners",
         "fallbackPackageFolders", "packageRestore", "bindingRedirects", "packageManagement",
         "activePackageSource", "auditSources",
-    };
+    ];
 
     // A file of the root that is not there.
     internal static string Missing(string file) => "missing " + file;

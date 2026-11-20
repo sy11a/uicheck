@@ -46,9 +46,8 @@ internal sealed class RunWorld : IDisposable
 
     public RunExecution Execution(ITestRunner runner, ManualClock clock) => new(runner, Environment, clock, owner: null);
 
-    // One run on a clock of its own that never moves.
-    public async Task<RunOutcome> RunAsync(ITestRunner runner, RunRequest? request = null) =>
-        await Execution(runner, new ManualClock()).RunAsync(request ?? Request(), TestContext.Current.CancellationToken);
+    // An execution on a clock of its own that never moves.
+    public RunExecution Execution(ITestRunner runner) => Execution(runner, new ManualClock());
 
     // The one run directory of the state.
     public string OnlyRun() => Assert.Single(Directory.GetDirectories(RunDirectory.RunsDirectory(State)));

@@ -30,7 +30,7 @@ public sealed class SkillInstallChildTests : IDisposable
         Assert.SkipUnless(OperatingSystem.IsLinux(), "mkfifo and statx on Linux");
         string target = Path.Combine(_root, "uicheck", "SKILL.md");
         _ = Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        Dictionary<string, string?> environment = new(StringComparer.Ordinal);
+        Dictionary<string, string?> environment = [with(StringComparer.Ordinal)];
         ChildRun.Result made = await ChildRun.RunAsync("mkfifo", ["-m", "600", target], _root, environment, _limit);
         Assert.True(made.Code is 0, made.Output);
 

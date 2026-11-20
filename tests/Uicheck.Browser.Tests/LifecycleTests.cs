@@ -12,7 +12,7 @@ public sealed class LifecycleTests
         await using LabHost lab = await LabHost.StartAsync(login: true);
         _ = await lab.AskAsync("crash", "open", "/");
         HostReply mark = await lab.AskAsync("crash", "mark");
-        Assert.True(await lab.CrashBrowserAsync());
+        Assert.True(await lab.Browser.RestartAsync(TestContext.Current.CancellationToken));
 
         HostReply reply = await lab.AskAsync("crash", "find", "Description");
         HostReply next = await lab.AskAsync("crash", "mark");

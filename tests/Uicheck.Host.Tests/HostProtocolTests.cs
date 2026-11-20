@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Pipes;
+using System.Text;
 using System.Text.RegularExpressions;
 using Uicheck.Core.Host;
 using Xunit;
@@ -16,7 +17,7 @@ public sealed partial class HostProtocolTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        HostReply reply = await Wire.AskAsync(host.Paths, "default", "ping");
+        HostReply reply = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
 
         Assert.Equal(0, reply.Code);
         Match match = PingLine.Match(reply.Line);
@@ -31,7 +32,7 @@ public sealed partial class HostProtocolTests
         await using RunningHost host = await RunningHost.StartAsync(state);
 
         int received = await Wire.SendRawAsync(host.Paths, HostProtocol.MaxFrame + 1, []);
-        HostReply reply = await Wire.AskAsync(host.Paths, "default", "ping");
+        HostReply reply = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
 
         Assert.Equal(0, received);
         Assert.Equal(0, reply.Code);
@@ -44,7 +45,7 @@ public sealed partial class HostProtocolTests
         await using RunningHost host = await RunningHost.StartAsync(state);
 
         int received = await Wire.SendRawAsync(host.Paths, HostProtocol.MaxFrame, new byte[HostProtocol.MaxFrame]);
-        HostReply reply = await Wire.AskAsync(host.Paths, "default", "ping");
+        HostReply reply = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
 
         Assert.Equal(0, received);
         Assert.Equal(0, reply.Code);
@@ -63,8 +64,9 @@ public sealed partial class HostProtocolTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        _ = await Wire.SendJsonAsync(host.Paths, json ?? string.Empty);
-        HostReply reply = await Wire.AskAsync(host.Paths, "default", "ping");
+        byte[] body = Encoding.UTF8.GetBytes(json ?? string.Empty);
+        _ = await Wire.SendRawAsync(host.Paths, body.Length, body);
+        HostReply reply = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
 
         Assert.False(host.Outcome.IsCompleted);
         Assert.Equal(0, reply.Code);
@@ -76,7 +78,7 @@ public sealed partial class HostProtocolTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        HostReply reply = await Wire.AskAsync(host.Paths, "default", "frobnicate");
+        HostReply reply = await Wire.AskAsync(host.Paths, "default", 10_000, "frobnicate");
 
         Assert.Equal(2, reply.Code);
         Assert.DoesNotContain('\n', reply.Line);
@@ -88,9 +90,9 @@ public sealed partial class HostProtocolTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        HostReply first = await Wire.AskAsync(host.Paths, "default", "ping");
-        HostReply second = await Wire.AskAsync(host.Paths, "other", "ping");
-        HostReply third = await Wire.AskAsync(host.Paths, "other", "ping");
+        HostReply first = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
+        HostReply second = await Wire.AskAsync(host.Paths, "other", 10_000, "ping");
+        HostReply third = await Wire.AskAsync(host.Paths, "other", 10_000, "ping");
 
         Assert.EndsWith("sessions=1", first.Line, StringComparison.Ordinal);
         Assert.EndsWith("sessions=2", second.Line, StringComparison.Ordinal);
@@ -116,9 +118,9 @@ public sealed partial class HostProtocolTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        HostReply refused = await Wire.AskAsync(host.Paths, name, "ping");
-        HostReply unknownCommand = await Wire.AskAsync(host.Paths, name, "frobnicate");
-        HostReply dashed = await Wire.AskAsync(host.Paths, "a-b", "ping");
+        HostReply refused = await Wire.AskAsync(host.Paths, name, 10_000, "ping");
+        HostReply unknownCommand = await Wire.AskAsync(host.Paths, name, 10_000, "frobnicate");
+        HostReply dashed = await Wire.AskAsync(host.Paths, "a-b", 10_000, "ping");
 
         Assert.Equal(("bad session name", 2), (refused.Line, refused.Code));
         Assert.Equal(("bad session name", 2), (unknownCommand.Line, unknownCommand.Code));
@@ -134,10 +136,10 @@ public sealed partial class HostProtocolTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        HostReply longest = await Wire.AskAsync(host.Paths, new string('a', 64), "ping");
-        HostReply mixed = await Wire.AskAsync(host.Paths, "A9.b_c-d", "ping");
-        HostReply digit = await Wire.AskAsync(host.Paths, "9", "ping");
-        HostReply tooLong = await Wire.AskAsync(host.Paths, new string('a', 65), "ping");
+        HostReply longest = await Wire.AskAsync(host.Paths, new string('a', 64), 10_000, "ping");
+        HostReply mixed = await Wire.AskAsync(host.Paths, "A9.b_c-d", 10_000, "ping");
+        HostReply digit = await Wire.AskAsync(host.Paths, "9", 10_000, "ping");
+        HostReply tooLong = await Wire.AskAsync(host.Paths, new string('a', 65), 10_000, "ping");
 
         Assert.Equal(0, longest.Code);
         Assert.EndsWith("sessions=2", longest.Line, StringComparison.Ordinal);
@@ -153,17 +155,17 @@ public sealed partial class HostProtocolTests
         await using RunningHost host = await RunningHost.StartAsync(state);
 
         // The start-up ping of the test kit made the default session: 31 more fill the host.
-        HostReply last = await Wire.AskAsync(host.Paths, "default", "ping");
+        HostReply last = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
         for (int index = 1; index < 32; index++)
         {
-            last = await Wire.AskAsync(host.Paths, "s" + index.ToString(CultureInfo.InvariantCulture), "ping");
+            last = await Wire.AskAsync(host.Paths, "s" + index.ToString(CultureInfo.InvariantCulture), 10_000, "ping");
             Assert.Equal(0, last.Code);
         }
 
-        HostReply over = await Wire.AskAsync(host.Paths, "s32", "ping");
-        HostReply overAgain = await Wire.AskAsync(host.Paths, "s33", "frobnicate");
-        HostReply known = await Wire.AskAsync(host.Paths, "s31", "ping");
-        HostReply first = await Wire.AskAsync(host.Paths, "default", "ping");
+        HostReply over = await Wire.AskAsync(host.Paths, "s32", 10_000, "ping");
+        HostReply overAgain = await Wire.AskAsync(host.Paths, "s33", 10_000, "frobnicate");
+        HostReply known = await Wire.AskAsync(host.Paths, "s31", 10_000, "ping");
+        HostReply first = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
 
         Assert.Equal(32, HostContext.MaxSessions);
         Assert.EndsWith("sessions=32", last.Line, StringComparison.Ordinal);
@@ -182,21 +184,21 @@ public sealed partial class HostProtocolTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        HostReply upper = await Wire.AskAsync(host.Paths, "A", "mark");
-        HostReply lower = await Wire.AskAsync(host.Paths, "a", "mark");
-        HostReply pingLower = await Wire.AskAsync(host.Paths, "a", "ping");
+        HostReply upper = await Wire.AskAsync(host.Paths, "A", 10_000, "mark");
+        HostReply lower = await Wire.AskAsync(host.Paths, "a", 10_000, "mark");
+        HostReply pingLower = await Wire.AskAsync(host.Paths, "a", 10_000, "ping");
 
         // The start-up ping made "default"; with "A" that is two: 30 more fill the host.
         HostReply last = pingLower;
         for (int index = 1; index <= 30; index++)
         {
-            last = await Wire.AskAsync(host.Paths, "s" + index.ToString(CultureInfo.InvariantCulture), "ping");
+            last = await Wire.AskAsync(host.Paths, "s" + index.ToString(CultureInfo.InvariantCulture), 10_000, "ping");
             Assert.Equal(0, last.Code);
         }
 
-        HostReply lowerWhenFull = await Wire.AskAsync(host.Paths, "a", "mark");
-        HostReply upperWhenFull = await Wire.AskAsync(host.Paths, "A", "ping");
-        HostReply other = await Wire.AskAsync(host.Paths, "B", "ping");
+        HostReply lowerWhenFull = await Wire.AskAsync(host.Paths, "a", 10_000, "mark");
+        HostReply upperWhenFull = await Wire.AskAsync(host.Paths, "A", 10_000, "ping");
+        HostReply other = await Wire.AskAsync(host.Paths, "B", 10_000, "ping");
         string[] journals = Directory.GetFiles(Path.Combine(state.Path, "journal"));
         string[] lines = journals.Length is 1
             ? await File.ReadAllLinesAsync(journals[0], TestContext.Current.CancellationToken)
@@ -260,7 +262,7 @@ public sealed partial class HostProtocolTests
         await using RunningHost host = await RunningHost.StartAsync(state);
         bool pidWhileUp = File.Exists(host.Paths.PidPath);
 
-        _ = await Wire.AskAsync(host.Paths, "default", "stop");
+        _ = await Wire.AskAsync(host.Paths, "default", 10_000, "stop");
         HostOutcome outcome = await host.Outcome.WaitAsync(
             TimeSpan.FromSeconds(15),
             TimeProvider.System,
@@ -308,7 +310,7 @@ public sealed partial class HostProtocolTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        HostReply reply = await Wire.AskAsync(host.Paths, "default", "stop");
+        HostReply reply = await Wire.AskAsync(host.Paths, "default", 10_000, "stop");
         HostOutcome outcome = await host.Outcome.WaitAsync(
             TimeSpan.FromSeconds(15),
             TimeProvider.System,

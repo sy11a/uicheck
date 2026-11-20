@@ -27,4 +27,10 @@
     <Compile Include="..\Uicheck.Core.Tests\Run\ParkedTemplateText.cs" Link="Template\ParkedTemplateText.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The repository files the tests read as text (SYA1004): the affected selection runs this project when one of
+         them changes. SkillBlockCommandTests reads the block of step 7 from SETUP.md. -->
+    <Sy11aTestRepositoryReads Include="../../SETUP.md" />
+  </ItemGroup>
+
 </Project>

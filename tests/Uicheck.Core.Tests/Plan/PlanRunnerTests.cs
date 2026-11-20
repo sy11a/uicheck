@@ -21,7 +21,7 @@ public sealed class PlanRunnerTests
                 + "],\"cleanup\":[" + Step("c1", "act", ",\"addr\":\"Cancel\"") + "]");
         ScriptHost host = new();
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["mark", "open SO301000", "get Order.Status", "shot Order.Status", "act Cancel"], host.Calls);
         Assert.Equal(["p1 pass", "s1 pass", "s2 pass", "e1 pass", "c1 pass"], Records(result));
@@ -37,7 +37,7 @@ public sealed class PlanRunnerTests
             ",\"evidence\":[" + Step("e1", "shot", ",\"addr\":\"A\"") + "],\"cleanup\":[" + Step("c1", "act", ",\"addr\":\"Cancel\"") + "]");
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"On Hold\"");
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass", "s2 fail value", "s3 skipped stopped", "e1 pass", "c1 pass"], Records(result));
         Assert.Equal(["open SO301000", "get Order.Status", "shot A", "act Cancel"], host.Calls);
@@ -50,7 +50,7 @@ public sealed class PlanRunnerTests
         string json = Json(Get("s1", "Open") + "," + Get("s2", "Open", "Order.Total"), ",\"limits\":{\"on_fail\":\"continue\"}");
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"On Hold\"").On("get Order.Total", "p\"Open\"");
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 fail value", "s2 pass"], Records(result));
         Assert.Equal(1, result.Exit);
@@ -62,7 +62,7 @@ public sealed class PlanRunnerTests
         string json = Json(Open, ",\"limits\":{\"on_fail\":\"continue\"},\"pre\":[" + Get("p1", "Open") + "]");
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"On Hold\"");
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["p1 fail value", "s1 skipped stopped"], Records(result));
         Assert.Equal(["get Order.Status"], host.Calls);
@@ -76,7 +76,7 @@ public sealed class PlanRunnerTests
         ScriptHost host = new ScriptHost()
             .On("act A1", "busy", 4).On("act A2", "0 matches: \"A2\"", 1).On("act A3", "busy", 4).On("act A4", "busy", 4);
 
-        PlanRunResult result = await RunAsync(Compiled(Json(steps, ",\"limits\":{\"on_fail\":\"continue\"}")), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(steps, ",\"limits\":{\"on_fail\":\"continue\"}")), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(
             ["s1 error timeout", "s2 fail miss", "s3 error timeout", "s4 error timeout", "s5 skipped stopped", "s6 skipped stopped"],
@@ -91,7 +91,7 @@ public sealed class PlanRunnerTests
         string steps = Acts(3);
         ScriptHost host = new ScriptHost().On("act A1", "busy", 4).On("act A2", "busy", 4);
 
-        PlanRunResult result = await RunAsync(Compiled(Json(steps, ",\"limits\":{\"on_fail\":\"continue\"}")), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(steps, ",\"limits\":{\"on_fail\":\"continue\"}")), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 error timeout", "s2 error timeout", "s3 pass"], Records(result));
     }
@@ -106,7 +106,7 @@ public sealed class PlanRunnerTests
                 + Step("c1", "act", ",\"addr\":\"Cancel\"") + "]");
         ScriptHost host = new ScriptHost().On("open SO301000", "login expired: run uicheck login lab", 3);
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 error site", "s2 skipped stopped", "e1 skipped stopped", "c1 skipped stopped"], Records(result));
         Assert.Equal(["open SO301000"], host.Calls);
@@ -119,7 +119,7 @@ public sealed class PlanRunnerTests
         string json = Json(Step("s1", "act", ",\"addr\":\"A\",\"expect\":{\"exit\":3}") + "," + Step("s2", "mark"));
         ScriptHost host = new ScriptHost().On("act A", "site unavailable", 3);
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass", "s2 pass"], Records(result));
         Assert.Equal(0, result.Exit);
@@ -136,7 +136,7 @@ public sealed class PlanRunnerTests
         ScriptHost host = new();
         host.Cost["open SO301000"] = TimeSpan.FromSeconds(2);
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass", "s2 skipped run-time", "s3 skipped run-time", "e1 skipped run-time", "c1 pass"], Records(result));
         Assert.Equal(["open SO301000", "act Cancel"], host.Calls);
@@ -149,7 +149,7 @@ public sealed class PlanRunnerTests
         ScriptHost host = new();
         host.Cost["open SO301000"] = TimeSpan.FromMilliseconds(999);
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Open + "," + Step("s2", "mark"), ",\"limits\":{\"run_s\":1}")), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Open + "," + Step("s2", "mark"), ",\"limits\":{\"run_s\":1}")), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass", "s2 pass"], Records(result));
     }
@@ -167,7 +167,7 @@ public sealed class PlanRunnerTests
         host.Cost["act C1"] = TimeSpan.FromSeconds(59);
         host.Cost["act C2"] = TimeSpan.FromSeconds(2);
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass", "c1 pass", "c2 pass", "c3 skipped run-time"], Records(result));
         Assert.Empty(result.Warnings);
@@ -180,7 +180,7 @@ public sealed class PlanRunnerTests
         ScriptHost host = new ScriptHost()
             .On("get Order.Status", "p\"On Hold\"").On("get Order.Status", "p\"On Hold\"").On("get Order.Status", "p\"Open\"");
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Get("s1", "Open", within: "1"))), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Get("s1", "Open", within: "1"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass"], Records(result));
         Assert.Equal(3, host.Calls.Count);
@@ -192,7 +192,7 @@ public sealed class PlanRunnerTests
     {
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"On Hold\"");
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Get("s1", "Open", within: "0.5"))), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Get("s1", "Open", within: "0.5"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 fail value"], Records(result));
         Assert.Equal(3, host.Calls.Count);
@@ -203,7 +203,7 @@ public sealed class PlanRunnerTests
     {
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"On Hold\"").On("get Order.Status", "p\"Open\"");
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Get("s1", "Open"))), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Get("s1", "Open"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 fail value"], Records(result));
         _ = Assert.Single(host.Calls);
@@ -214,7 +214,7 @@ public sealed class PlanRunnerTests
     {
         ScriptHost host = new ScriptHost().On("get Order.Status", "site unavailable", 3);
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Get("s1", "Open", within: "5"))), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Get("s1", "Open", within: "5"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 error site"], Records(result));
         _ = Assert.Single(host.Calls);
@@ -227,7 +227,7 @@ public sealed class PlanRunnerTests
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"On Hold\"");
         host.Cost["get Order.Status"] = TimeSpan.FromMilliseconds(250);
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Get("s1", "Open", within: "30"), ",\"limits\":{\"run_s\":2}")), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Get("s1", "Open", within: "30"), ",\"limits\":{\"run_s\":2}")), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 fail value"], Records(result));
         Assert.InRange(host.Calls.Count, 3, 4);
@@ -240,7 +240,7 @@ public sealed class PlanRunnerTests
         string json = Json(Step("s1", "mark") + "," + Get("s2", "Open") + "," + Step("s3", "mark"), ",\"limits\":{\"on_fail\":\"continue\"}");
         ScriptHost host = new ScriptHost().On("get Order.Status", "browser restarted: reopened http://h/SO301000, marks lost; p\"Open\"");
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass", "s2 error restart", "s3 skipped stopped"], Records(result));
         Assert.Equal(4, result.Exit);
@@ -252,7 +252,7 @@ public sealed class PlanRunnerTests
     {
         ScriptHost host = new ScriptHost().On("get Order.Status", "page restarted: reopened http://h/SO301000, marks lost; p\"Open\"");
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Get("s1", "Open") + "," + Step("s2", "mark"))), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Get("s1", "Open") + "," + Step("s2", "mark"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass", "s2 pass"], Records(result));
         Assert.Equal(["restarted at s1"], result.Warnings);
@@ -266,7 +266,7 @@ public sealed class PlanRunnerTests
         string json = Json(Step("s1", "mark", ",\"expect\":{\"exit\":1}") + "," + Get("s2", "Open"), ",\"limits\":{\"on_fail\":\"continue\"}");
         ScriptHost host = new ScriptHost().On("get Order.Status", "browser restarted: reopened x, marks lost; p\"Open\"");
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 fail exit", "s2 pass"], Records(result));
         Assert.Equal(["restarted at s2"], result.Warnings);
@@ -277,7 +277,7 @@ public sealed class PlanRunnerTests
     {
         ScriptHost host = new ScriptHost().On("act css:x", "bad selector: css:x", 2);
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Step("s1", "act", ",\"addr\":\"css:x\""))), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Step("s1", "act", ",\"addr\":\"css:x\""))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 fail usage"], Records(result));
         Assert.Equal(1, result.Exit);
@@ -296,7 +296,7 @@ public sealed class PlanRunnerTests
         string steps = Acts(3);
         ScriptHost host = new ScriptHost().On("act A1", "x", first).On("act A2", "x", second).On("act A3", "x", third);
 
-        PlanRunResult result = await RunAsync(Compiled(Json(steps, ",\"limits\":{\"on_fail\":\"continue\"}")), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(steps, ",\"limits\":{\"on_fail\":\"continue\"}")), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(exit, result.Exit);
     }
@@ -311,7 +311,7 @@ public sealed class PlanRunnerTests
                 + Step("c2", "act", ",\"addr\":\"Gone\"") + "]");
         ScriptHost host = new ScriptHost().On("shot A", "not found: A", 1).On("act Cancel", "busy", 4).On("act Gone", "0 matches: \"Gone\"", 1);
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 pass", "e1 fail miss", "c1 error timeout", "c2 fail miss"], Records(result));
         Assert.Equal(["evidence e1 fail miss", "cleanup c1 error timeout", "cleanup c2 fail miss"], result.Warnings);
@@ -324,7 +324,7 @@ public sealed class PlanRunnerTests
         string json = Json(Open + "," + Step("s2", "mark") + "," + Step("s3", "act", ",\"addr\":\"Save\""), ",\"pre\":[" + Step("p1", "mark") + "]");
         ScriptHost host = new();
 
-        PlanRunResult result = await RunAsync(Compiled(json, from: "s2"), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json, from: "s2"), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s2 pass", "s3 pass"], Records(result));
         Assert.Equal(["mark", "act Save"], host.Calls);
@@ -335,7 +335,7 @@ public sealed class PlanRunnerTests
     {
         ScriptHost host = new ScriptHost().On("open SO301000", "opened http://h/SO301000 title=p\"Sales Orders\" build=p\"51c8bbfc\"");
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Open)), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Open)), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal("p\"51c8bbfc\"", result.Build);
     }
@@ -347,7 +347,7 @@ public sealed class PlanRunnerTests
         ScriptHost host = new() { During = request => cancel.CancelIf(request is "open SO301000") };
         string json = Json(Open + "," + Step("s2", "mark"), ",\"cleanup\":[" + Step("c1", "act", ",\"addr\":\"Cancel\"") + "]");
 
-        PlanRunResult result = await RunAsync(Compiled(json), host, token: cancel.Token);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, cancel.Token);
 
         Assert.Equal(["s1 error stopped", "s2 skipped stopped", "c1 skipped stopped"], Records(result));
         Assert.Equal(["interrupted"], result.Warnings);
@@ -364,7 +364,7 @@ public sealed class PlanRunnerTests
             ",\"evidence\":[" + Step("e1", "shot", ",\"addr\":\"A\"") + "],\"cleanup\":[" + Step("c1", "act", ",\"addr\":\"Cancel\"") + "]");
         ScriptHost host = new ScriptHost().On("get Order.Total", "p\"-79,228,162,514,264,337,593,543,950,335\"");
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 fail num", "s2 skipped stopped", "e1 pass", "c1 pass"], Records(result));
         Assert.Equal(1, result.Exit);
@@ -377,7 +377,7 @@ public sealed class PlanRunnerTests
         string json = Json(Get("s1", "Open") + "," + Step("s2", "mark"), ",\"cleanup\":[" + Step("c1", "act", ",\"addr\":\"Cancel\"") + "]");
         ScriptHost host = new ScriptHost().On("get Order.Status", null!);
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 error judge", "s2 skipped stopped", "c1 pass"], Records(result));
         Assert.Equal(4, result.Exit);
@@ -393,7 +393,7 @@ public sealed class PlanRunnerTests
             ",\"cleanup\":[" + Step("c1", "act", ",\"addr\":\"Cancel\"") + "]");
         ScriptHost host = new ScriptHost().On("act A", null!, 3);
 
-        PlanRunResult result = await RunAsync(Compiled(json), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 error judge", "s2 skipped stopped", "c1 pass"], Records(result));
         Assert.Equal(4, result.Records[0].Severity);
@@ -407,7 +407,7 @@ public sealed class PlanRunnerTests
     {
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"\\ud800\"");
 
-        PlanRunResult result = await RunAsync(Compiled(Json(Get("s1", "Open"))), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Get("s1", "Open"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(["s1 fail value"], Records(result));
         Assert.Equal(1, result.Exit);
@@ -423,7 +423,7 @@ public sealed class PlanRunnerTests
             .On("set Login.Password hunter2", "set Login.Password=p\"hunter2\"")
             .On("set Login.ApiToken hunter3", "not shown: hunter3", 1);
 
-        PlanRunResult result = await RunAsync(Compiled(json, from: null), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json, from: null), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.All(result.Records, record => Assert.DoesNotContain("hunter", record.Answer ?? string.Empty, StringComparison.Ordinal));
     }

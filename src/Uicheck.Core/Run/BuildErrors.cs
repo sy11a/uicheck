@@ -64,7 +64,7 @@ public sealed class BuildErrors
         }
 
         string parked = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(parkDir, ParkedName)));
-        HashSet<string> errors = new(StringComparer.Ordinal);
+        HashSet<string> errors = [with(StringComparer.Ordinal)];
         string? first = null;
         foreach (string raw in Encoding.UTF8.GetString(buffer, 0, total).Split('\n'))
         {

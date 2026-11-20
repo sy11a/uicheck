@@ -46,7 +46,7 @@ public sealed class ParkedSiteTests
     public async Task ContextOptions_AGoodState_IsTheJsonAndNothingElseIsSetAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
         LabParked test = new("lab");
@@ -80,7 +80,7 @@ public sealed class ParkedSiteTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
         string[] stateBefore = ParkedSandbox.Listing(box.State);
@@ -102,7 +102,7 @@ public sealed class ParkedSiteTests
     public async Task Site_TheVariableWithAValidName_OverridesTheSiteOfTheTestAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         string xdg = Path.Combine(box.Root, "xdg");
         // The login state of the site alt only: the test says lab, the variable says alt.
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "alt"));
@@ -128,7 +128,7 @@ public sealed class ParkedSiteTests
     public async Task Site_TheVariableWithAnInvalidName_FailsWithBadSiteNameAndTheValueIsNotInTheLineAsync(string invalid)
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env().Set("UICHECK_SITE", invalid);
 
@@ -142,7 +142,7 @@ public sealed class ParkedSiteTests
     public async Task Site_AnEmptyVariable_UsesTheSiteOfTheTestAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env().Set("UICHECK_SITE", string.Empty);
 
@@ -155,7 +155,7 @@ public sealed class ParkedSiteTests
     public async Task Site_ATooLongVariable_FailsWithBadSiteNameAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         string tooLong = new('a', 300);
         using ParkedEnv env = box.Env().Set("UICHECK_SITE", tooLong);
@@ -175,7 +175,7 @@ public sealed class ParkedSiteTests
     public async Task Site_AnInvalidSiteOfTheTestAndNoVariable_IsNoSiteAsync(string site)
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         using ParkedEnv env = box.Env();
 
         string message = Failure(new LabParked(site));
@@ -188,7 +188,7 @@ public sealed class ParkedSiteTests
     public async Task Site_AValidNameThatTheFileDoesNotHave_IsNoSiteNamedAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         using ParkedEnv env = box.Env();
 
         string message = Failure(new LabParked("ghost"));
@@ -228,7 +228,7 @@ public sealed class ParkedSiteTests
     public async Task Site_ABrokenFileOfTheSites_FailsWithTheLineOfTheReaderAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync("{ \"sites\": { \"lab\": s3cr3t-" + ParkedSandbox.CookieSecret + " ");
+        await File.WriteAllTextAsync(box.SitesFile, "{ \"sites\": { \"lab\": s3cr3t-" + ParkedSandbox.CookieSecret + " ", TestContext.Current.CancellationToken);
         using ParkedEnv env = box.Env();
         string reader = SiteProfiles.Load(box.SitesFile).Error!;
 
@@ -244,7 +244,7 @@ public sealed class ParkedSiteTests
     public async Task Site_ALayerThatIsNotCompiledIn_IsUnknownLayerAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
 
@@ -262,7 +262,7 @@ public sealed class ParkedSiteTests
     public async Task State_ASecondSiteUnderOneRootWithoutALogin_IsTheExpiredLineNotTheLoginOfTheFirstAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
         _ = new LabParked("lab").ContextOptions();
@@ -281,7 +281,7 @@ public sealed class ParkedSiteTests
     public async Task State_TwoSitesUnderOneRoot_EachLoadsTheLoginOfItsOwnDirectoryAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         string altJson = ParkedSandbox.StateJson.Replace("lab_session", "alt_session", StringComparison.Ordinal);
         _ = Directory.CreateDirectory(box.StateOf("alt"));
@@ -310,7 +310,7 @@ public sealed class ParkedSiteTests
     public async Task State_ASecondSiteByTheVariableUnderOneRoot_ReadsItsOwnDirectoryAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
         _ = new LabParked("lab").ContextOptions();
@@ -330,7 +330,7 @@ public sealed class ParkedSiteTests
     public async Task State_ALoginStateRightInTheRoot_IsTheOldLayoutLineAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.StateRoot);
         using ParkedEnv env = box.Env();
         string[] before = ParkedSandbox.Listing(box.Root);
@@ -349,7 +349,7 @@ public sealed class ParkedSiteTests
     public async Task State_ALoginStateRightInTheRoot_IsTheOldLayoutLineBeforeTheSiteIsLookedUpAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.StateRoot);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
@@ -369,7 +369,7 @@ public sealed class ParkedSiteTests
     public async Task State_TheSameSiteTwiceFromOneOverriddenStateDirectory_LoadsBothTimesAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         using ParkedEnv env = box.Env();
 
@@ -385,7 +385,7 @@ public sealed class ParkedSiteTests
     public async Task State_TwoSitesWithoutTheVariable_BothLoadAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         string xdg = Path.Combine(box.Root, "xdg");
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "lab"));
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "alt"));
@@ -405,7 +405,7 @@ public sealed class ParkedSiteTests
     public async Task State_Missing_IsExactlyTheExpiredLineOfTheProbeAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         _ = Directory.CreateDirectory(box.State);
         using ParkedEnv env = box.Env();
         string[] before = ParkedSandbox.Listing(box.Root);
@@ -421,7 +421,7 @@ public sealed class ParkedSiteTests
     public async Task State_NoStateDirectoryAtAll_IsTheExpiredLineToo_AndNothingIsCreatedAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         using ParkedEnv env = box.Env();
         string[] before = ParkedSandbox.Listing(box.Root);
 
@@ -443,7 +443,7 @@ public sealed class ParkedSiteTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State, mode);
         using ParkedEnv env = box.Env();
         string[] before = ParkedSandbox.Listing(box.Root);
@@ -461,7 +461,7 @@ public sealed class ParkedSiteTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.StateOf("alt"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
         using ParkedEnv env = box.Env().Set("UICHECK_SITE", "alt");
 
@@ -475,7 +475,7 @@ public sealed class ParkedSiteTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix links");
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         string elsewhere = Path.Combine(box.Root, "elsewhere-" + ParkedSandbox.DirectorySecret);
         await ParkedSandbox.WriteStateAsync(elsewhere);
         _ = Directory.CreateDirectory(box.State);
@@ -494,7 +494,7 @@ public sealed class ParkedSiteTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix links");
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         _ = Directory.CreateDirectory(box.State);
         string target = Path.Combine(box.Root, "nowhere-" + ParkedSandbox.DirectorySecret);
         _ = File.CreateSymbolicLink(box.StateFile, target);
@@ -522,7 +522,7 @@ public sealed class ParkedSiteTests
     public async Task State_TwoSitesWithoutTheVariable_StillLoadAfterTheClaimOfEveryDirectoryAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(CaseSitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, CaseSitesJson(), TestContext.Current.CancellationToken);
         string xdg = Path.Combine(box.Root, "xdg");
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "alt"));
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "lab"));
@@ -545,7 +545,7 @@ public sealed class ParkedSiteTests
     public async Task State_TwoSiteNamesThatDifferInCaseOnlyWithoutTheVariable_TheSecondIsRefusedAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(CaseSitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, CaseSitesJson(), TestContext.Current.CancellationToken);
         string xdg = Path.Combine(box.Root, "xdg");
         await ParkedSandbox.WriteStateAsync(Path.Combine(xdg, "uicheck", "lab"));
         if (!File.Exists(Path.Combine(xdg, "uicheck", "Lab", "storage-state.json")))
@@ -569,7 +569,7 @@ public sealed class ParkedSiteTests
     public async Task State_TheRootInAnotherCaseForASecondSite_IsNotTheOtherSiteLineAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         string otherCase = Path.Combine(box.Root, Path.GetFileName(box.StateRoot).ToUpperInvariant());
         using ParkedEnv env = box.Env();
@@ -589,7 +589,7 @@ public sealed class ParkedSiteTests
     public async Task State_TheRootInAnotherCaseForTheSameSite_IsNotTheOtherSiteLineAsync()
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(ParkedSandbox.SitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
         await ParkedSandbox.WriteStateAsync(box.State);
         string otherCase = Path.Combine(box.Root, Path.GetFileName(box.StateRoot).ToUpperInvariant());
         using ParkedEnv env = box.Env();
@@ -657,7 +657,7 @@ public sealed class ParkedSiteTests
     private static async Task<(object? Options, string? Message)> OptionsForAsync(string site, string json)
     {
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(HostSitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, HostSitesJson(), TestContext.Current.CancellationToken);
         await WriteRawStateAsync(box.StateOf(site), json);
         using ParkedEnv env = box.Env();
         try
@@ -873,8 +873,8 @@ public sealed class ParkedSiteTests
     {
         using ParkedSandbox box = new();
         string json = CookieState(".co.uk");
-        await box.WriteSitesAsync("{ \"sites\": { \"uk\": { \"baseUrl\": \"https://shop.example.co.uk\", "
-            + "\"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" } } } }");
+        await File.WriteAllTextAsync(box.SitesFile, "{ \"sites\": { \"uk\": { \"baseUrl\": \"https://shop.example.co.uk\", "
+            + "\"loginProbe\": { \"url\": \"/\", \"selector\": \"#x\" } } } }", TestContext.Current.CancellationToken);
         await WriteRawStateAsync(box.StateOf("uk"), json);
         using ParkedEnv env = box.Env();
 
@@ -890,7 +890,7 @@ public sealed class ParkedSiteTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using ParkedSandbox box = new();
-        await box.WriteSitesAsync(HostSitesJson());
+        await File.WriteAllTextAsync(box.SitesFile, HostSitesJson(), TestContext.Current.CancellationToken);
         await WriteRawStateAsync(box.StateOf("web"), CookieState(OtherDomain));
         File.SetUnixFileMode(Path.Combine(box.StateOf("web"), "storage-state.json"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
         using ParkedEnv env = box.Env();

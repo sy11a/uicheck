@@ -24,4 +24,13 @@
     <ProjectReference Include="..\Uicheck.Parked.Template\Uicheck.Parked.Template.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The repository files the tests read as text (SYA1004): the affected selection runs this project when one of
+         them changes. BoundaryTests reads the lock files of the executable side and of Uicheck.Testing. -->
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck.Core/packages.lock.json" />
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck.Acuui/packages.lock.json" />
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck/packages.lock.json" />
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck.Testing/packages.lock.json" />
+  </ItemGroup>
+
 </Project>

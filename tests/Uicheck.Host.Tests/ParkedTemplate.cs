@@ -12,7 +12,8 @@ internal static class ParkedTemplate
     public static readonly string[] FileNames =
         ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "Parked.csproj", "nuget.config"];
 
-    private static readonly TimeSpan _limit = TimeSpan.FromMinutes(1);
+    // The time a run of the script may take.
+    public static readonly TimeSpan Limit = TimeSpan.FromMinutes(1);
 
     public static string FindRepositoryRoot()
     {
@@ -49,24 +50,20 @@ internal static class ParkedTemplate
         throw new InvalidOperationException("Directory.Packages.props has no exact pin of " + id);
     }
 
-    // `sh scripts/parked-template.sh <arguments>`, the way verify-release.sh runs it (the script finds the
-    // repository from its own path, not from the working directory). Every test that needs the template skips where
-    // no sh is on the PATH (a stock Windows).
-    public static async Task<ChildRun.Result> RunAsync(string repositoryRoot, params string[] arguments)
+    // scripts/parked-template.sh, run as `sh <script> <arguments>` the way verify-release.sh runs it (the script finds
+    // the repository from its own path, not from the working directory), with no variables on top and the Limit. Every
+    // test that needs the template skips here where no sh is on the PATH (a stock Windows).
+    public static string Script(string repositoryRoot)
     {
         ChildRun.SkipUnlessShell("sh");
-        return await ChildRun.RunAsync(
-            "sh",
-            [Path.Combine(repositoryRoot, "scripts", "parked-template.sh"), .. arguments],
-            repositoryRoot,
-            new Dictionary<string, string?>(StringComparer.Ordinal),
-            _limit);
+        return Path.Combine(repositoryRoot, "scripts", "parked-template.sh");
     }
 
     // The five files of the version into a folder; the script must exit 0.
     public static async Task WriteAsync(string repositoryRoot, string packageVersion, string outDirectory)
     {
-        ChildRun.Result result = await RunAsync(repositoryRoot, packageVersion, outDirectory);
+        ChildRun.Result result = await ChildRun.RunAsync(
+            "sh", [Script(repositoryRoot), packageVersion, outDirectory], repositoryRoot, new Dictionary<string, string?>(StringComparer.Ordinal), Limit);
         Assert.True(result.Code is 0, "scripts/parked-template.sh " + packageVersion + ": " + result.Output);
     }
 }

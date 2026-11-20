@@ -123,9 +123,7 @@ internal static class AskCommand
         }
 
         AskStore queue = new(stateDirectory, TimeProvider.System);
-        Answer answer = cancel
-            ? await queue.CancelAsync(number, cancellationToken).ConfigureAwait(false)
-            : await queue.AnswerAsync(number, addr, cancellationToken).ConfigureAwait(false);
+        Answer answer = await queue.DecideAsync(number, addr, cancel, cancellationToken).ConfigureAwait(false);
         await Console.Out.WriteLineAsync(answer.Line).ConfigureAwait(false);
         return (int)answer.Code;
     }

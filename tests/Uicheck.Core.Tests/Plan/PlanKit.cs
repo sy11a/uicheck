@@ -53,11 +53,8 @@ internal static class PlanKit
     {
         PlanCompileResult result = Compile(json, from, resumedFrom: resumedFrom);
         Assert.True(result.Plan is not null, result.Refusal);
-        return result.Plan!;
+        return result.Plan;
     }
-
-    internal static async Task<PlanRunResult> RunAsync(CompiledPlan plan, ScriptHost host, AutoClock? clock = null, CancellationToken? token = null) =>
-        await PlanRunner.RunAsync(plan, host, clock ?? host.Clock, token ?? TestContext.Current.CancellationToken);
 
     // The records of a run as "id status why", in order.
     internal static string[] Records(PlanRunResult result) =>

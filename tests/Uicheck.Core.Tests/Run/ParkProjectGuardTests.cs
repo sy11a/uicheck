@@ -583,6 +583,7 @@ public sealed class ParkProjectGuardTests : IDisposable
     [InlineData("value=\"packages\"", "value=\"packages;PlantedMarker\"", "source not allowed")]
     [InlineData("value=\"packages\"", "value=\"\"", "source not allowed")]
     [InlineData("value=\"packages\"", "value=\"/PlantedMarker/feed\"", "source not relative")]
+    [InlineData("value=\"packages\"", "value=\"\\PlantedMarker\\feed\"", "source not relative")]
     [InlineData("value=\"packages\"", "value=\"../PlantedMarker\"", "source outside parkDir")]
     [InlineData("value=\"packages\"", "value=\"packages/../../PlantedMarker\"", "source outside parkDir")]
     [InlineData("value=\"packages\"", "value=\".\"", "source outside parkDir")]
@@ -628,6 +629,33 @@ public sealed class ParkProjectGuardTests : IDisposable
         _park.Replace(Config, old, replacement);
 
         _park.AssertRefused(Config + ": " + reason);
+    }
+
+    // A source that names the folder of the parkDir from the root (on Windows: from the root of the current drive, \x)
+    // is not relative, even though it lands inside the parkDir: the copied nuget.config would name the folder of the
+    // original parkDir.
+    [Fact]
+    public void Check_ASourceIntoTheParkDirFromTheRoot_IsRefusedAsNotRelative()
+    {
+        string inside = Path.Join(_park.ParkDir, "packages");
+        string value = OperatingSystem.IsWindows() ? inside[Path.GetPathRoot(inside)!.Length..].Insert(0, "\\") : inside;
+
+        _park.Replace(Config, "value=\"packages\"", "value=\"" + value + "\"");
+
+        _park.AssertRefused(Config + ": source not relative");
+    }
+
+    // A source relative to the drive of the parkDir (C:packages) names the folder from the current folder of that drive,
+    // not from the parkDir: on Windows it is not relative, even where it would land on the folder of the parkDir; elsewhere
+    // the colon is no drive and the source is no folder at all.
+    [Fact]
+    public void Check_ASourceRelativeToTheDriveOfTheParkDir_IsRefused()
+    {
+        string drive = OperatingSystem.IsWindows() ? _park.ParkDir[..2] : "C:";
+
+        _park.Replace(Config, "value=\"packages\"", "value=\"" + drive + "packages\"");
+
+        _park.AssertRefused(Config + (OperatingSystem.IsWindows() ? ": source not relative" : ": source not allowed"));
     }
 
     [Theory]

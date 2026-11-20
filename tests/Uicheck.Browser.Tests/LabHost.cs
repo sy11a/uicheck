@@ -17,7 +17,6 @@ namespace Uicheck.Browser.Tests;
 internal sealed class LabHost : IAsyncDisposable
 {
     private readonly CancellationTokenSource _cancel = new();
-    private IHostBrowser? _browser;
     private HostServer? _server;
     private Task<HostOutcome>? _outcome;
 
@@ -34,6 +33,10 @@ internal sealed class LabHost : IAsyncDisposable
 
     // The browser of the host with its count of contexts (made and still open).
     public CountingBrowser? Counting { get; private set; }
+
+    // The browser of the host. Its RestartAsync makes it go away and come back (a new generation): the pages of
+    // the sessions are closed, the way a crash leaves them.
+    public IHostBrowser Browser => Counting ?? throw new InvalidOperationException("no browser yet");
 
     // The work the command "__probe" runs on the queue of the host with the session it is asked in: a test reaches the
     // internal seams of the core with a live session this way (e.g. the clear of the cache with its deadline and step).
@@ -85,20 +88,12 @@ internal sealed class LabHost : IAsyncDisposable
         return reply ?? throw new InvalidOperationException("the host did not answer");
     }
 
-    // The browser of the host goes away and comes back (a new generation): the pages of
-    // the sessions are closed, the way a crash leaves them.
-    public async Task<bool> CrashBrowserAsync()
-    {
-        IHostBrowser browser = _browser ?? throw new InvalidOperationException("no browser yet");
-        return await browser.RestartAsync(TestContext.Current.CancellationToken);
-    }
-
     // The site goes away (its address refuses connections) ...
     public async Task SiteDownAsync() => await Fixture.DisposeAsync();
 
     // ... and comes back on the same address with its login sessions.
     public async Task SiteBackAsync() =>
-        Fixture = await FixtureServer.RestartAsync(Fixture, TestContext.Current.CancellationToken);
+        Fixture = await FixtureServer.StartAsync(Fixture.BaseAddress.Port, Fixture.LoginSessions, TestContext.Current.CancellationToken);
 
     public Uri Url(string path) => new(Fixture.BaseAddress, path);
 
@@ -149,7 +144,7 @@ internal sealed class LabHost : IAsyncDisposable
         Func<SiteProfile, SiteProfile>? shape,
         LabSite site)
     {
-        Fixture = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        Fixture = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         Paths = new HostPaths(MakeStateDirectory(), "lab");
         SiteProfile profile = LabProfile.Make(site.BaseAddress(Fixture.BaseAddress), withBuild, acuui ? "acuui" : null);
 
@@ -191,7 +186,6 @@ internal sealed class LabHost : IAsyncDisposable
                 HostBrowser browser = new(made, Environment.GetEnvironmentVariables());
                 CountingBrowser counting = new(browser);
                 Counting = counting;
-                _browser = counting;
                 return (counting, [.. BrowserRegistration.Commands(counting), new PageGoneCommand(), new ThrowCommand(counting), new ProbeCommand(this)]);
             },
         };

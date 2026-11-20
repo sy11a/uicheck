@@ -609,7 +609,7 @@ public sealed class TrxReaderTests
         string directory = Path.Combine(temp.Path, "r.trx");
         _ = Directory.CreateDirectory(directory);
 
-        NoResults(await ReadAtOnceAsync(directory, TestContext.Current.CancellationToken));
+        NoResults(await Task.Run(() => TrxReader.Read(directory), TestContext.Current.CancellationToken));
     }
 
     [Fact(Timeout = AtOnce)]
@@ -620,7 +620,7 @@ public sealed class TrxReaderTests
         string path = Path.Combine(temp.Path, "r.trx");
         await File.WriteAllBytesAsync(path, [], TestContext.Current.CancellationToken);
 
-        NoResults(await ReadAtOnceAsync(path, TestContext.Current.CancellationToken));
+        NoResults(await Task.Run(() => TrxReader.Read(path), TestContext.Current.CancellationToken));
     }
 
     // The small tier starts no child process, so no mkfifo: a link to a directory stands in for the file whose open
@@ -636,7 +636,7 @@ public sealed class TrxReaderTests
         string link = Path.Combine(temp.Path, "link.trx");
         _ = Directory.CreateSymbolicLink(link, target);
 
-        NoResults(await ReadAtOnceAsync(link, TestContext.Current.CancellationToken));
+        NoResults(await Task.Run(() => TrxReader.Read(link), TestContext.Current.CancellationToken));
     }
 
     // A device shows no size and is never opened: /dev/zero has no end.
@@ -645,12 +645,8 @@ public sealed class TrxReaderTests
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "no /dev/zero on Windows");
 
-        NoResults(await ReadAtOnceAsync("/dev/zero", TestContext.Current.CancellationToken));
+        NoResults(await Task.Run(() => TrxReader.Read("/dev/zero"), TestContext.Current.CancellationToken));
     }
-
-    // Reads the file on another thread, so that the timeout of the test fires when the read waits.
-    private static async Task<TrxReport> ReadAtOnceAsync(string path, CancellationToken cancellation) =>
-        await Task.Run(() => TrxReader.Read(path), cancellation);
 
     [Fact]
     public void Read_TheStream_StaysOpen()

@@ -28,31 +28,21 @@ public sealed class PlanRunSignalTests(ITestOutputHelper output)
     private const string Summary =
         @"^plan p1: 1/3 pass 0 fail( \(s2 stopped\))? 1 error 1 skip \d+\.\ds exit 4 1 warn result \S*p1-\d{8}-\d{9}-[a-z0-9]{6}\.json$";
 
+    // One signal in a waiting step interrupts the run and writes its result. A second signal right after the first (from
+    // one shell, kill is a builtin) only cancels again: it never cuts the write of the result file.
     [Theory]
     [InlineData("TERM", 15)]
     [InlineData("INT", 2)]
     [InlineData("HUP", 1)]
     [InlineData("QUIT", 3)]
-    public async Task PlanRun_SignalInAWaitingStep_InterruptsTheRunAndWritesItsResultAsync(string signal, int number)
-    {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "signals of a Linux process");
-        await AssertInterruptedAsync([signal], [number]);
-    }
-
-    // A second signal right after the first (from one shell, kill is a builtin) only cancels again: it never cuts the write
-    // of the result file.
-    [Theory]
     [InlineData("TERM", 15, "TERM", 15)]
     [InlineData("TERM", 15, "QUIT", 3)]
-    public async Task PlanRun_SecondSignalRightAfterTheFirst_KeepsTheResultFileAsync(
-        string first, int firstNumber, string second, int secondNumber)
+    public async Task PlanRun_SignalsInAWaitingStep_InterruptTheRunAndWriteItsResultAsync(
+        string first, int firstNumber, string? second = null, int secondNumber = 0)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "signals of a Linux process");
-        await AssertInterruptedAsync([first, second], [firstNumber, secondNumber]);
-    }
-
-    private async Task AssertInterruptedAsync(string[] signals, int[] numbers)
-    {
+        string[] signals = second is null ? [first] : [first, second];
+        int[] numbers = second is null ? [firstNumber] : [firstNumber, secondNumber];
         using TempState root = new();
         root.Create();
         string state = Path.Combine(root.Path, "lab");
@@ -92,7 +82,7 @@ public sealed class PlanRunSignalTests(ITestOutputHelper output)
         using JsonDocument result = JsonDocument.Parse(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
         JsonElement root = result.RootElement;
         Assert.Equal(4, root.GetProperty("exit").GetInt32());
-        Assert.Equal(["interrupted"], root.GetProperty("warnings").EnumerateArray().Select(warning => warning.GetString()!), StringComparer.Ordinal);
+        Assert.Equal(["interrupted"], root.GetProperty("warnings").EnumerateArray().Select(warning => warning.GetString()), StringComparer.Ordinal);
         Assert.Equal(
             ["s1 pass -", "s2 error stopped", "s3 skipped stopped", "c1 skipped stopped"],
             root.GetProperty("steps").EnumerateArray().Select(step => Line(step)),

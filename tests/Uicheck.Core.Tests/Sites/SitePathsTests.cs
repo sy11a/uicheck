@@ -370,7 +370,7 @@ public sealed class SitePathsTests : IDisposable
     // The environment the tests give to the core: variables, and the two folders of Windows.
     private sealed class FakeEnvironment : IUserEnvironment
     {
-        private readonly Dictionary<string, string> _variables = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _variables = [with(StringComparer.Ordinal)];
 
         public string ApplicationData { get; init; } = string.Empty;
 

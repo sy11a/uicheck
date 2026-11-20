@@ -16,7 +16,7 @@ public sealed class PlanStdoutTests
         string json = Json(Step("s1", "open", ",\"addr\":\"SO301000\"") + "," + Get("s2") + "," + Step("s3", "mark"));
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"On Hold\"");
 
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(json), host), Path);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.Equal(
             [
@@ -29,7 +29,8 @@ public sealed class PlanStdoutTests
     [Fact]
     public async Task Lines_AllPass_AreTheSummaryAloneAsync()
     {
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost()), Path);
+        ScriptHost host = new();
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(Json(Step("s1", "mark"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.Equal(["plan p1: 1/1 pass 0 fail 0 skip 0.0s exit 0 result " + Path], lines);
     }
@@ -43,7 +44,7 @@ public sealed class PlanStdoutTests
         ScriptHost host = new ScriptHost().On("act Save", "timeout after 10s", 4).On("act Cancel", "0 matches: \"Cancel\"", 1);
         host.Cost["act Save"] = TimeSpan.FromMilliseconds(10_040);
 
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(json, from: "s2"), host), Path);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(json, from: "s2"), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.Equal(
             [
@@ -62,7 +63,7 @@ public sealed class PlanStdoutTests
             ",\"evidence\":[" + Step("e1", "shot", ",\"addr\":\"A\"") + "],\"cleanup\":[" + Step("c1", "act", ",\"addr\":\"Cancel\"") + "]");
         ScriptHost host = new ScriptHost().On("shot A", "not found: A", 1).On("act Cancel", "busy", 4);
 
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(json), host), Path);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.Equal(["plan p1: 1/1 pass 0 fail 0 skip 0.0s exit 0 2 warn result " + Path], lines);
     }
@@ -70,7 +71,8 @@ public sealed class PlanStdoutTests
     [Fact]
     public async Task Lines_SevenFails_ShowFiveThenTheRestAsMoreAsync()
     {
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(Fails(7, string.Empty)), FailingHost(7)), Path);
+        ScriptHost host = FailingHost(7);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(Fails(7, string.Empty)), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.Equal(7, lines.Count);
         Assert.StartsWith("plan p1: 0/7 pass 7 fail (s1 value) 0 skip ", lines[0], StringComparison.Ordinal);
@@ -81,7 +83,8 @@ public sealed class PlanStdoutTests
     [Fact]
     public async Task Lines_FiveFails_ShowAllFiveAndNoMoreAsync()
     {
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(Fails(5, string.Empty)), FailingHost(5)), Path);
+        ScriptHost host = FailingHost(5);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(Fails(5, string.Empty)), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.Equal(6, lines.Count);
         Assert.StartsWith("s5 ", lines[5], StringComparison.Ordinal);
@@ -97,7 +100,8 @@ public sealed class PlanStdoutTests
     {
         string json = Fails(7, ",\"out_chars\":" + outChars.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(json), FailingHost(7)), Path);
+        ScriptHost host = FailingHost(7);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.InRange(string.Join('\n', lines).Length, 0, outChars);
         Assert.StartsWith("+", lines[^1], StringComparison.Ordinal);
@@ -111,7 +115,8 @@ public sealed class PlanStdoutTests
     {
         string path = "/" + new string('d', 230) + "/p1-20260101-120000000-abc123.json";
 
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(Json(Step("s1", "mark"))), new ScriptHost()), path);
+        ScriptHost host = new();
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(Json(Step("s1", "mark"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken), path);
 
         Assert.Equal("plan p1: 1/1 pass 0 fail 0 skip 0.0s exit 0 result p1-20260101-120000000-abc123.json", lines[0]);
     }
@@ -123,7 +128,8 @@ public sealed class PlanStdoutTests
         string json = Fails(7, string.Empty).Replace("\"p1\"", "\"" + id + "\"", StringComparison.Ordinal);
         string path = "/" + new string('d', 230) + "/" + id + "-20260101-120000000-abc123.json";
 
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(json), FailingHost(7)), path);
+        ScriptHost host = FailingHost(7);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken), path);
 
         Assert.InRange(lines[0].Length, 1, 200);
         Assert.StartsWith("plan " + id + ": 0/7 pass 7 fail", lines[0], StringComparison.Ordinal);
@@ -144,7 +150,7 @@ public sealed class PlanStdoutTests
         ScriptHost host = FailingHost(7);
         host.Cost["get Order.F1"] = TimeSpan.FromSeconds(1000);
 
-        PlanRunResult result = await RunAsync(Compiled(json, from: "s2"), host);
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json, from: "s2"), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
         string summary = PlanStdout.Lines(result, path)[0];
 
         Assert.InRange(summary.Length, 150, 200);
@@ -162,7 +168,7 @@ public sealed class PlanStdoutTests
     {
         ScriptHost host = new ScriptHost().On("get Order.Status", "p\"" + new string('x', 500) + "\"");
 
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(Json(Get("s1"))), host), Path);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(Json(Get("s1"))), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.Equal(300, lines[1].Length);
         Assert.EndsWith("… 0.0s", lines[1], StringComparison.Ordinal);
@@ -171,7 +177,8 @@ public sealed class PlanStdoutTests
     [Fact]
     public async Task Lines_NoResultFile_SayResultNotWrittenAsync()
     {
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(Fails(7, string.Empty)), FailingHost(7)), resultPath: null);
+        ScriptHost host = FailingHost(7);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(Fails(7, string.Empty)), host, host.Clock, asks: null, TestContext.Current.CancellationToken), resultPath: null);
 
         Assert.EndsWith(" exit 1 result not written", lines[0], StringComparison.Ordinal);
         Assert.Equal("+2 more: result not written", lines[^1]);
@@ -183,7 +190,7 @@ public sealed class PlanStdoutTests
     {
         ScriptHost host = new ScriptHost().On("act Save Order", "0 matches: \"Save Order\"", 1);
 
-        IReadOnlyList<string> lines = PlanStdout.Lines(await RunAsync(Compiled(Json(Step("s1", "act", ",\"addr\":\"Save Order\""))), host), Path);
+        IReadOnlyList<string> lines = PlanStdout.Lines(await PlanRunner.RunAsync(Compiled(Json(Step("s1", "act", ",\"addr\":\"Save Order\""))), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.Equal("s1 act \"Save Order\" fail miss: want \"exit 0\" got 0 matches: \"Save Order\" 0.0s", lines[1]);
     }
@@ -195,7 +202,7 @@ public sealed class PlanStdoutTests
         ScriptHost host = new ScriptHost().On("set Login.Password hunter2", "set Login.Password=p\"hunter2\" (field read back p\"hunter2\")", 1);
 
         IReadOnlyList<string> lines = PlanStdout.Lines(
-            await RunAsync(Compiled(Json(Step("s1", "set", ",\"addr\":\"Login.Password\",\"value\":\"hunter2\""))), host), Path);
+            await PlanRunner.RunAsync(Compiled(Json(Step("s1", "set", ",\"addr\":\"Login.Password\",\"value\":\"hunter2\""))), host, host.Clock, asks: null, TestContext.Current.CancellationToken), Path);
 
         Assert.All(lines, line => Assert.DoesNotContain("hunter2", line, StringComparison.Ordinal));
         Assert.Equal(2, lines.Count);

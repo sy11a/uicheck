@@ -190,7 +190,7 @@ public sealed partial class CacheClearTests
     private static async Task<JsonElement[]> JournalAsync(LabHost lab, string session)
     {
         string[] lines = await File.ReadAllLinesAsync(Path.Combine(lab.StatePath, "journal", session + ".jsonl"), TestContext.Current.CancellationToken);
-        return [.. lines.Select(line => JsonDocument.Parse(line).RootElement.Clone())];
+        return [.. lines.Select(line => JsonElement.Parse(line))];
     }
 
     [Fact]
@@ -425,14 +425,15 @@ public sealed partial class CacheClearTests
         await using LabHost lab = await LabHost.StartAsync(login: true, busyWait: TimeSpan.Zero);
         await WarmAsync(lab, "n");
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        lab.Counting!.HoldNextContext(release.Task);
+        TaskCompletionSource contextHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lab.Counting!.HoldNextContext(release.Task, contextHeld);
 
         Task<HostReply> clear = Task.Run(async () => await lab.AskAsync("n", "cache", "clear"), TestContext.Current.CancellationToken);
         List<HostReply> busy = [];
         try
         {
             // A clear that answers without asking for its context answers here, and the test fails on its line.
-            Task held = lab.Counting.ContextHeldAsync(TestContext.Current.CancellationToken);
+            Task held = contextHeld.Task.WaitAsync(TestContext.Current.CancellationToken);
             Task first = await Task.WhenAny(held, clear);
             Assert.True(
                 first == held,
@@ -738,17 +739,21 @@ public sealed partial class CacheClearTests
                 stop.Token);
 
             // A clear that answers without reaching the step answers here, and the test fails on its line.
-#pragma warning disable VSTHRD003 // the task of the step of this test, completed when the clear holds there
             if (await Task.WhenAny(reached.Task, held) == held)
-#pragma warning restore VSTHRD003
             {
                 return await held;
             }
 
             await stop.CancelAsync();
-#pragma warning disable VSTHRD003 // the clear this probe started above
-            thrown = await Record.ExceptionAsync(async () => await held);
-#pragma warning restore VSTHRD003
+            try
+            {
+                _ = await held;
+            }
+            catch (OperationCanceledException exception)
+            {
+                thrown = exception;
+            }
+
             return new Answer("held and cancelled", ExitCode.Ok);
         };
 

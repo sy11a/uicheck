@@ -421,7 +421,7 @@ internal static class LargeScreen
             return (200, SavePayload());
         }
 
-        Dictionary<string, string> edits = new(StringComparer.Ordinal);
+        Dictionary<string, string> edits = [with(StringComparer.Ordinal)];
         try
         {
             using JsonDocument json = JsonDocument.Parse(body);
@@ -500,7 +500,7 @@ internal static class LargeScreen
 
     private static ScreenField[] Fields(string[] specs, SplitMix64 rnd)
     {
-        HashSet<string> names = new(StringComparer.Ordinal);
+        HashSet<string> names = [with(StringComparer.Ordinal)];
         List<ScreenField> fields = [];
         foreach (string spec in specs)
         {
@@ -563,14 +563,14 @@ internal static class LargeScreen
             ScreenField[] fields = Fields(specs, rnd);
             boxes.Add(kind is 'G'
                 ? Grid(view, caption, TabId(tab), fields, [], rnd.NextInt(0, 6), rnd)
-                : new("fs" + view, view, caption, IsGrid: false, TabId(tab), string.Empty, fields, [], []));
+                : new("fs" + view, view, caption, IsGrid: false, TabId(tab), string.Empty, fields, [with(StringComparer.Ordinal)], []));
         }
 
         foreach ((string key, _, int count, string gridView, string[] grid) in _dialogs)
         {
             int start = rnd.NextInt(0, _dialogLabels.Length);
             string[] specs = [.. Enumerable.Range(0, count).Select(i => _dialogLabels[(start + i) % _dialogLabels.Length])];
-            boxes.Add(new("fs" + key, key, string.Empty, IsGrid: false, "pnl" + key, string.Empty, Fields(specs, rnd), [], []));
+            boxes.Add(new("fs" + key, key, string.Empty, IsGrid: false, "pnl" + key, string.Empty, Fields(specs, rnd), [with(StringComparer.Ordinal)], []));
             if (grid.Length > 0)
             {
                 boxes.Add(Grid(gridView, gridView, "pnl" + key, Fields(grid, rnd), [], 0, rnd));
@@ -955,7 +955,7 @@ internal static class LargeScreen
     private static string BuildSave(IReadOnlyDictionary<string, string>? edits = null)
     {
         SplitMix64 rnd = new(Seed + 1);
-        Dictionary<string, object> document = new(StringComparer.Ordinal);
+        Dictionary<string, object> document = [with(StringComparer.Ordinal)];
         foreach (Box box in Summary)
         {
             foreach (ScreenField f in box.Fields)
@@ -966,8 +966,8 @@ internal static class LargeScreen
 
         document["NoteID"] = NoteId(rnd);
         document["LastModifiedDateTime"] = "2026-11-17T10:42:00";
-        Dictionary<string, object> forms = new(StringComparer.Ordinal);
-        Dictionary<string, object> grids = new(StringComparer.Ordinal);
+        Dictionary<string, object> forms = [with(StringComparer.Ordinal)];
+        Dictionary<string, object> grids = [with(StringComparer.Ordinal)];
         foreach (Box box in _containers.Where(b => b.View is not SummaryView && b.Parent.StartsWith("tab", StringComparison.Ordinal)))
         {
             if (box.IsGrid)

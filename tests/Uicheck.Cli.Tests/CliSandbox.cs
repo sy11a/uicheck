@@ -40,7 +40,7 @@ internal sealed class CliSandbox : IDisposable
     public bool AllowHeadless { get; set; }
 
     // More variables of the environment, set (or removed, for null) for each run only.
-    public Dictionary<string, string?> Variables { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string?> Variables { get; } = [with(StringComparer.Ordinal)];
 
     public string SitesFile => Path.Combine(ConfigPath, "sites.json");
 

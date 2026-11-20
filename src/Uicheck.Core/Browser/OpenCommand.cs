@@ -53,7 +53,7 @@ public sealed class OpenCommand : BrowserCommand
         }
 
         return await RunOnPageAsync(
-            session.Browser?.Page,
+            session.Page,
             profile,
             session.Context.Options.SiteLayer,
             args,
@@ -90,43 +90,19 @@ public sealed class OpenCommand : BrowserCommand
 
         // The layer of the site is asked first: it owns the targets of its own site, and
         // a null answer means that the text is not one of them.
-        Uri? url = layer?.OpenUrl(profile, args[0]);
-        string shown;
-        string? note = url is null ? null : layer?.OpenNote(profile, args[0]);
+        Uri? url = Target(profile, layer, args[0], out bool ofLayer);
         if (url is null)
         {
-            url = Resolve(profile, args[0]);
-            if (url is null)
-            {
-                return new Answer("open needs an http or https URL", ExitCode.Usage);
-            }
-
-            shown = SiteAddress.Shown(url);
-        }
-        else
-        {
-            shown = ShownTarget(profile, args[0], url);
+            return new Answer("open needs an http or https URL", ExitCode.Usage);
         }
 
+        string? note = ofLayer ? layer?.OpenNote(profile, args[0]) : null;
+        string shown = ofLayer ? ShownTarget(profile, args[0], url) : SiteAddress.Shown(url);
         if (page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
-        return await OpenAsync(page, url, profile, shown, note, layer, cancellationToken).ConfigureAwait(false);
-    }
-
-    // Goes to the URL of the page and tells what the site answered; the note of the layer
-    // follows the line of a page that loaded.
-    private static async Task<Answer> OpenAsync(
-        IPage page,
-        Uri url,
-        SiteProfile profile,
-        string shown,
-        string? note,
-        ISiteLayer? layer,
-        CancellationToken cancellationToken)
-    {
         IResponse? response;
         try
         {
@@ -141,6 +117,20 @@ public sealed class OpenCommand : BrowserCommand
             return await FailedAsync(page, url, exception, cancellationToken).ConfigureAwait(false);
         }
 
+        return await OpenedAsync(page, response, profile, shown, note, layer, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The answer of a page that loaded: what the site answered, the build of the page, and
+    // the note of the layer after the line. The layer holds the answer until its page is ready.
+    private static async Task<Answer> OpenedAsync(
+        IPage page,
+        IResponse? response,
+        SiteProfile profile,
+        string shown,
+        string? note,
+        ISiteLayer? layer,
+        CancellationToken cancellationToken)
+    {
         string line = "opened " + shown;
         if (response?.Status is { } status && status >= 400)
         {
@@ -172,7 +162,13 @@ public sealed class OpenCommand : BrowserCommand
     {
         try
         {
-            return await GoOnceAsync(page, url, cancellationToken).ConfigureAwait(false);
+            // A failed navigation goes on once the error page of the browser committed: the
+            // error page never interrupts the next navigation of the page.
+            return await ErrorPageCommit.SettledAsync(
+                page,
+                async () => await page.GotoAsync(url.AbsoluteUri, GoOptions()).ConfigureAwait(false),
+                cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -186,25 +182,21 @@ public sealed class OpenCommand : BrowserCommand
         }
 
         await Task.Delay(_retryPause, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        return await GoOnceAsync(page, url, cancellationToken).ConfigureAwait(false);
-    }
-
-    // Goes to the URL of the page once. A failed navigation goes on once the error page of the
-    // browser committed: the error page never interrupts the next navigation of the page.
-    private static async Task<IResponse?> GoOnceAsync(IPage page, Uri url, CancellationToken cancellationToken)
-    {
         return await ErrorPageCommit.SettledAsync(
             page,
-            async () => await page.GotoAsync(
-                url.AbsoluteUri,
-                new PageGotoOptions
-                {
-                    Timeout = (float)_timeout.TotalMilliseconds,
-                    WaitUntil = WaitUntilState.Load,
-                })
-                .ConfigureAwait(false),
+            async () => await page.GotoAsync(url.AbsoluteUri, GoOptions()).ConfigureAwait(false),
             cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    // The options of a navigation of the open: the time the page may take, and the load.
+    private static PageGotoOptions GoOptions()
+    {
+        return new PageGotoOptions
+        {
+            Timeout = (float)_timeout.TotalMilliseconds,
+            WaitUntil = WaitUntilState.Load,
+        };
     }
 
     // The build of the opened page as the answer shows it: the marker of the profile, else

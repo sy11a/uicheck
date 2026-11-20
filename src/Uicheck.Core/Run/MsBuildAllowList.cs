@@ -84,18 +84,20 @@ internal static class MsBuildAllowList
     // The packages a PackageReference may name: those of the project file of the template. A
     // package of nuget.org brings its build/*.targets, its analyzers and its source generators
     // into the build, so no other id passes. NuGet compares ids without regard to case.
-    private static readonly HashSet<string> _references = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> _references =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "Uicheck.Testing", "NUnit", "NUnit3TestAdapter", "Microsoft.NET.Test.Sdk",
-    };
+    ];
 
     // The packages a PackageVersion may pin: those of the template, the transitive Playwright
     // packages of Uicheck.Testing among them.
-    private static readonly HashSet<string> _versions = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> _versions =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "Uicheck.Testing", "NUnit", "NUnit3TestAdapter", "Microsoft.NET.Test.Sdk",
         "Microsoft.Playwright", "Microsoft.Playwright.NUnit",
-    };
+    ];
 
     // The characters of the suffix of a pinned version: [1.2.3-dirty], [1.2.3-beta.1].
     private static readonly SearchValues<char> _suffix =
@@ -138,7 +140,7 @@ internal static class MsBuildAllowList
 
         int compiles = 0;
         int defaultsOff = 0;
-        HashSet<string> packages = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> packages = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (XmlElement group in ProjectXml.Elements(root))
         {
             refusal = group.Name switch

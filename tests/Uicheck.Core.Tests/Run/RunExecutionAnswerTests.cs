@@ -28,12 +28,12 @@ public sealed class RunExecutionAnswerTests : IDisposable
             await release.WaitAsync(token);
             return FakeTestRunner.WriteTrx(request, FakeTestRunner.Result("One", "Passed"));
         });
-        Task<RunOutcome> running = _world.RunAsync(first, _world.Request(categories: RunWorld.First));
+        Task<RunOutcome> running = _world.Execution(first).RunAsync(_world.Request(categories: RunWorld.First), TestContext.Current.CancellationToken);
         await entered.WaitAsync(TestContext.Current.CancellationToken);
         File.SetLastWriteTimeUtc(Path.Combine(_world.State, RunLock.FileName), new DateTime(2026, 1, 1, 7, 8, 9, DateTimeKind.Utc));
 
         FakeTestRunner second = FakeTestRunner.Passing();
-        RunOutcome busy = await _world.RunAsync(second);
+        RunOutcome busy = await _world.Execution(second).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("busy: run since 07:08:09", ExitCode.Timeout), busy.Refusal);
         Assert.Empty(second.Requests);
@@ -41,7 +41,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         Assert.Null((await running).Refusal);
 
         // The lock of the ended run is free: the next run takes it.
-        Assert.Null((await _world.RunAsync(FakeTestRunner.Passing())).Refusal);
+        Assert.Null((await _world.Execution(FakeTestRunner.Passing()).RunAsync(_world.Request(), TestContext.Current.CancellationToken)).Refusal);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
             Path.Combine(_world.State, RunLock.FileName), "2025-12-31T00:00:00.0000000+00:00\n4242 123456789\n", TestContext.Current.CancellationToken);
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome outcome = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), TestContext.Current.CancellationToken);
 
         Assert.Null(outcome.Refusal);
         Assert.Equal((new TestRunChild(4242, "123456789"), 0), Assert.Single(runner.Looks));
@@ -95,7 +95,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         File.SetLastWriteTimeUtc(lockPath, since);
         FakeTestRunner runner = new(request => FakeTestRunner.Exit(request, 0)) { Running = true };
 
-        RunOutcome outcome = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), TestContext.Current.CancellationToken);
 
         Assert.Equal(
             new Answer("busy: an earlier run's tests are still running (pid 4242); stop them or delete run.lock", ExitCode.Timeout),
@@ -108,7 +108,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
 
         // The lock stays free of the refused run: once the child no longer runs, the next run takes it over.
         FakeTestRunner next = FakeTestRunner.Passing();
-        Assert.Null((await _world.RunAsync(next, _world.Request(categories: RunWorld.First))).Refusal);
+        Assert.Null((await _world.Execution(next).RunAsync(_world.Request(categories: RunWorld.First), TestContext.Current.CancellationToken)).Refusal);
         _ = Assert.Single(next.Looks);
     }
 
@@ -138,7 +138,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         // A runner that would see any child running: a lock with no readable child still runs.
         FakeTestRunner runner = new(request => FakeTestRunner.WriteTrx(request, FakeTestRunner.Result("One", "Passed"))) { Running = true };
 
-        RunOutcome outcome = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), TestContext.Current.CancellationToken);
 
         Assert.Null(outcome.Refusal);
         Assert.Empty(runner.Looks);
@@ -158,7 +158,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
             TestContext.Current.CancellationToken);
         FakeTestRunner runner = new(request => FakeTestRunner.WriteTrx(request, FakeTestRunner.Result("One", "Passed"))) { Running = true };
 
-        RunOutcome outcome = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), TestContext.Current.CancellationToken);
 
         Assert.Null(outcome.Refusal);
         Assert.Empty(runner.Looks);
@@ -176,7 +176,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
             TestContext.Current.CancellationToken);
         FakeTestRunner runner = new(request => FakeTestRunner.Exit(request, 0)) { Running = true };
 
-        RunOutcome outcome = await _world.RunAsync(runner, _world.Request(categories: RunWorld.First));
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(categories: RunWorld.First), TestContext.Current.CancellationToken);
 
         Assert.Equal(
             new Answer("busy: an earlier run's tests are still running (pid 4242); stop them or delete run.lock", ExitCode.Timeout),
@@ -196,7 +196,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         _ = Directory.CreateDirectory(Path.Combine(_world.State, RunLock.FileName));
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("test run failed: no run directory", ExitCode.Unavailable), outcome.Refusal);
         Assert.Empty(runner.Requests);
@@ -212,7 +212,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         _ = File.CreateSymbolicLink(Path.Combine(_world.State, RunLock.FileName), target);
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("test run failed: no run directory", ExitCode.Unavailable), outcome.Refusal);
         Assert.Empty(runner.Requests);
@@ -225,7 +225,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         Directory.Delete(_world.State);
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("test run failed: no run directory", ExitCode.Unavailable), outcome.Refusal);
         Assert.Empty(runner.Requests);
@@ -261,7 +261,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         };
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome outcome = await _world.RunAsync(runner, request);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("run refused: a path holds a character MSBuild reads", ExitCode.Usage), outcome.Refusal);
         Assert.Empty(runner.Requests);
@@ -282,7 +282,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         _world.Environment["PATH"] = "bin" + Path.PathSeparator + Path.Combine(".", "bin");
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("no dotnet", ExitCode.Usage), outcome.Refusal);
         Assert.Empty(runner.Requests);
@@ -295,7 +295,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         FakeTestRunner runner = new((request, _) => Task.FromResult(
             new TestRunOutcome(Started: false, ExitCode: null, Killed: false, request.TrxPath, request.LogPath)));
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("no dotnet", ExitCode.Usage), outcome.Refusal);
         _ = Assert.Single(runner.Requests);
@@ -310,7 +310,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         FakeTestRunner runner = new((request, _) => Task.FromResult(
             new TestRunOutcome(Started: true, ExitCode: null, Killed: false, request.TrxPath, request.LogPath) { Unbound = true }));
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("run refused: the child could not be bound to the run", ExitCode.Unavailable), outcome.Refusal);
         Assert.Equal(RunAnswer.ChildUnbound, outcome.Refusal?.Line);
@@ -324,7 +324,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         Answer? expected = ParkProjectGuard.Check(_world.Park.ParkDir);
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.NotNull(expected);
         Assert.Equal(expected, outcome.Refusal);
@@ -340,7 +340,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(_world.State, "global.json"), "{}", TestContext.Current.CancellationToken);
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("test project refused: build folder under a global.json", ExitCode.Usage), outcome.Refusal);
         Assert.Empty(runner.Requests);
@@ -358,7 +358,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
             return Task.FromResult(FakeTestRunner.Exit(request, 1));
         });
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("build failed: 1 error, first parked/One.cs(3,5) CS0103; log " + Log, ExitCode.Unavailable), outcome.Refusal);
         _ = Assert.Single(runner.Requests);
@@ -383,7 +383,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
             return FakeTestRunner.Exit(request, exitCode);
         });
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new Answer("test run failed: no results; log " + Log, ExitCode.Unavailable), outcome.Refusal);
         _ = Assert.Single(runner.Requests);
@@ -397,7 +397,7 @@ public sealed class RunExecutionAnswerTests : IDisposable
                 ? FakeTestRunner.Exit(request, 0)
                 : FakeTestRunner.WriteTrx(request, FakeTestRunner.Result("Two", "Passed"))));
 
-        RunOutcome outcome = await _world.RunAsync(runner, _world.Request(categories: [RunWorld.Missing, RunWorld.Second]));
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(categories: [RunWorld.Missing, RunWorld.Second]), TestContext.Current.CancellationToken);
 
         Assert.Null(outcome.Refusal);
         Assert.Equal([RunWorld.Missing, RunWorld.Second], outcome.Categories.Select(category => category.Category), StringComparer.Ordinal);

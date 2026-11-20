@@ -161,16 +161,13 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
             return null;
         }
 
-        if (SiteScreen(page) is not (Uri site, string screen, _))
+        if (SiteScreen(page) is not (Uri site, string screen, Uri url))
         {
             return null;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-
-        // A new build of the screen fetches its wrapper again.
-        string build = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty;
-        ScreenWrapper? wrapper = await WrapperAsync(page.Context, site, screen, build, cancellationToken)
+        ScreenWrapper? wrapper = await WrapperAsync(page, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
         if (wrapper is null && address.Field is not null)
         {
@@ -456,27 +453,33 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 
     /// <summary>
     /// The wrapper of a screen through the cache of the layer, fetched through the context
-    /// of a page: the login cookies apply.
+    /// of a page: the login cookies apply. A new build of the screen fetches its wrapper
+    /// again; the build marker is read only from a page that showed that screen of the site.
     /// </summary>
-    /// <param name="context">The browser context of the session.</param>
+    /// <param name="page">The page of the session: its context fetches, its build keys the cache.</param>
+    /// <param name="url">The address of the page as it was checked; null when it is none.</param>
     /// <param name="site">The base URL of the stand: the cache keys on its origin.</param>
     /// <param name="screen">The screen id.</param>
-    /// <param name="build">The build of the screen; empty when it is not known.</param>
     /// <param name="cancellationToken">The token that stops the fetch.</param>
     /// <returns>The wrapper, or null when there is none.</returns>
     internal async Task<ScreenWrapper?> WrapperAsync(
-        IBrowserContext context,
+        IPage page,
+        Uri? url,
         Uri site,
         string screen,
-        string build,
         CancellationToken cancellationToken)
     {
+        string build = url is not null
+            && SiteOrigin.Same(url, site)
+            && string.Equals(ScreenAddress.ScreenFromUrl(url), screen, StringComparison.Ordinal)
+            ? await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty
+            : string.Empty;
         cancellationToken.ThrowIfCancellationRequested();
         return await _wrappers
             .GetAsync(
                 SiteOrigin.Of(site),
                 screen,
-                async () => await FetchAsync(context, ScreenAddress.WrapperUrl(site, screen)).ConfigureAwait(false),
+                async () => await FetchAsync(page.Context, ScreenAddress.WrapperUrl(site, screen)).ConfigureAwait(false),
                 build,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -668,14 +671,33 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     // The build as the answer shows it: page text is quoted, a missing build is unknown.
     private static string QuoteBuild(string? value) => value is null ? "unknown" : PageText.Quote(value);
 
-    /// <inheritdoc/>
-    [CLSCompliant(false)]
-    public async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken)
+    // The site, the screen and the address a search of the text looks in: null when the
+    // text is empty or the page is no screen of the site. A cancelled search throws.
+    private (Uri Site, string Screen, Uri Url)? SearchScreen(IPage page, string text, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(text);
 
-        if (text.Length is 0 || SiteScreen(page) is not (Uri site, string screen, _))
+        if (text.Length is 0 || SiteScreen(page) is not { } target)
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return target;
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken)
+    {
+        if (SearchScreen(page, text, cancellationToken) is not (Uri site, string screen, Uri url))
+        {
+            return [];
+        }
+
+        IReadOnlyList<HiddenElement> hidden = await ScreenPage.HiddenAsync(page, text).ConfigureAwait(false);
+        if (hidden.Count is 0)
         {
             return [];
         }
@@ -683,36 +705,21 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         // The wrapper tells whether the word of a tab is an action as well: act takes the
         // action first, so such a tab is named by its id. It is fetched only when something
         // hidden matches.
-        cancellationToken.ThrowIfCancellationRequested();
-        return await ScreenTabs
-            .HiddenAsync(
-                page,
-                text,
-                async () => await WrapperAsync(
-                        page.Context,
-                        site,
-                        screen,
-                        await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty,
-                        cancellationToken)
-                    .ConfigureAwait(false))
+        ScreenWrapper? wrapper = await WrapperAsync(page, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
+        return await ScreenTabs.HiddenAsync(page, hidden, wrapper).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     [CLSCompliant(false)]
     public async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IPage page, string text, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(page);
-        ArgumentNullException.ThrowIfNull(text);
-
-        if (text.Length is 0 || SiteScreen(page) is not (Uri site, string screen, _))
+        if (SearchScreen(page, text, cancellationToken) is not (Uri site, string screen, Uri url))
         {
             return [];
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        string build = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty;
-        ScreenWrapper? wrapper = await WrapperAsync(page.Context, site, screen, build, cancellationToken)
+        ScreenWrapper? wrapper = await WrapperAsync(page, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
         return wrapper is null
             ? []

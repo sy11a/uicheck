@@ -275,7 +275,7 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
         int controlPort = FreePort();
         await using OwnRun run = new(
             ["--port", sitePort.ToString(CultureInfo.InvariantCulture), "--control-port", controlPort.ToString(CultureInfo.InvariantCulture)]);
-        string line = await run.FirstLineAsync();
+        string line = await run.Output.FirstLineAsync(Ct).WaitAsync(_wait, TimeProvider.System, Ct);
         int code = await run.StopAsync();
 
         Assert.Equal(
@@ -321,13 +321,12 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
     private sealed class OwnRun : IAsyncDisposable
     {
         private readonly CancellationTokenSource _stop = new();
-        private readonly LineWriter _output = new();
         private readonly Task<int> _run;
 
-        public OwnRun(string[] args) => _run = FixtureHost.RunAsync(args, _output, TextWriter.Null, _stop.Token);
+        public OwnRun(string[] args) => _run = FixtureHost.RunAsync(args, Output, TextWriter.Null, _stop.Token);
 
-        public async Task<string> FirstLineAsync() =>
-            await _output.FirstLineAsync(Ct).WaitAsync(_wait, TimeProvider.System, Ct);
+        // The output the run writes to.
+        public LineWriter Output { get; } = new();
 
         public async Task<int> StopAsync()
         {
@@ -339,7 +338,7 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
         {
             _ = await StopAsync();
             _stop.Dispose();
-            await _output.DisposeAsync();
+            await Output.DisposeAsync();
         }
     }
 }

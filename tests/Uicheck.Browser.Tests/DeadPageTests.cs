@@ -171,7 +171,7 @@ public sealed class DeadPageTests
 
         // The old browser closes and a new one comes up; the event of the old one comes on a thread of Playwright,
         // at whatever time it comes. Whether it came before or after the new browser was set cannot be steered here.
-        Assert.True(await lab.CrashBrowserAsync());
+        Assert.True(await lab.Browser.RestartAsync(TestContext.Current.CancellationToken));
         await Task.Delay(1000, TestContext.Current.CancellationToken);
 
         Assert.True(lab.Counting.IsAlive);
@@ -229,6 +229,8 @@ public sealed class DeadPageTests
         // still make b answer busy.
         await using LabHost lab = await LabHost.StartAsync(login: true);
         CountingBrowser counting = lab.Counting!;
+        TaskCompletionSource<long> heldClose = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        counting.TellCloseHeld(heldClose);
         counting.HangCloses = true;
         Assert.Equal(0, (await lab.AskAsync("a", Open, Home)).Code);
         counting.HangCloses = false;
@@ -236,7 +238,7 @@ public sealed class DeadPageTests
         await PageOfAGoneAsync(lab);
 
         Task<HostReply> a = Task.Run(async () => await lab.AskAsync("a", "get", "css:#signed-in"), TestContext.Current.CancellationToken);
-        long closeAsked = await counting.CloseHeldAsync(_bound, TestContext.Current.CancellationToken);
+        long closeAsked = await heldClose.Task.WaitAsync(_bound, TimeProvider.System, TestContext.Current.CancellationToken);
         TimeSpan intoTheClose = TimeSpan.FromSeconds(2.5) - TimeProvider.System.GetElapsedTime(closeAsked);
         if (intoTheClose > TimeSpan.Zero)
         {

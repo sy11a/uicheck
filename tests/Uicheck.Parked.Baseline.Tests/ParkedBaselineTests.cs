@@ -77,7 +77,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     private async Task<ParkedRun> OpenedAsync()
     {
         ParkedRun run = await _start();
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
         return run;
     }
 
@@ -89,7 +89,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         string[] stateBefore = Names(_statePath);
         await using ParkedRun run = await OpenedAsync();
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
 
         Assert.Equal("no baseline: " + TreeVerified + " (accept " + TreeReceived + ")", message);
         AssertClean(message);
@@ -103,11 +103,11 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     public async Task ExpectTree_TheReceivedFileAcceptedByRenaming_PassesAndTheReceivedFileIsGoneAsync()
     {
         await using ParkedRun run = await OpenedAsync();
-        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
         File.Move(InDir(TreeReceived), InDir(TreeVerified));
         string accepted = await File.ReadAllTextAsync(InDir(TreeVerified), TestContext.Current.CancellationToken);
 
-        await run.Test.ExpectTreeStepAsync(Region, "step1", Source);
+        await run.Test.ExpectTreeAsync(Region, "step1", Source);
 
         Assert.Equal([TreeVerified], Names(_dir));
         Assert.Equal(accepted, await File.ReadAllTextAsync(InDir(TreeVerified), TestContext.Current.CancellationToken));
@@ -119,12 +119,12 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         await using ParkedRun run = await OpenedAsync();
         await File.WriteAllTextAsync(InDir(TreeReceived), "OLD RUN", TestContext.Current.CancellationToken);
 
-        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
         Assert.DoesNotContain("OLD RUN", await File.ReadAllTextAsync(InDir(TreeReceived), TestContext.Current.CancellationToken), StringComparison.Ordinal);
 
         File.Move(InDir(TreeReceived), InDir(TreeVerified));
         await File.WriteAllTextAsync(InDir(TreeReceived), "OLD RUN", TestContext.Current.CancellationToken);
-        await run.Test.ExpectTreeStepAsync(Region, "step1", Source);
+        await run.Test.ExpectTreeAsync(Region, "step1", Source);
         Assert.Equal([TreeVerified], Names(_dir));
     }
 
@@ -133,9 +133,9 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     {
         await using ParkedRun run = await OpenedAsync();
         string accepted = await AcceptedTreeAsync(run);
-        await run.Test.SetStepAsync("css:#desc", "a changed description");
+        await run.Test.SetAsync("css:#desc", "a changed description");
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
 
         Assert.Equal("tree differs: baseline=LabParked.step1", message);
         AssertClean(message);
@@ -148,9 +148,9 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     // Takes the snapshot of the region as the baseline of step1 and proves that it passes; returns its text.
     private async Task<string> AcceptedTreeAsync(ParkedRun run, string region = Region)
     {
-        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(region, "step1", Source));
+        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(region, "step1", Source));
         File.Move(InDir(TreeReceived), InDir(TreeVerified));
-        await run.Test.ExpectTreeStepAsync(region, "step1", Source);
+        await run.Test.ExpectTreeAsync(region, "step1", Source);
         return await File.ReadAllTextAsync(InDir(TreeVerified), TestContext.Current.CancellationToken);
     }
 
@@ -163,10 +163,10 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         // The whole page is the region: the save adds the text of the toast to it, content the baseline lacks.
         const string body = "css:body";
         string accepted = await AcceptedTreeAsync(run, body);
-        await run.Test.ActStepAsync("role:button[name=\"Save\"]");
-        await run.Test.ExpectNetStepAsync("*save*", path: null, 1, new NetExpect("POST", 200));
+        await run.Test.ActAsync("role:button[name=\"Save\"]");
+        await run.Test.ExpectNetAsync("*save*", path: null, 1, new NetExpect("POST", 200));
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(body, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(body, "step1", Source));
 
         Assert.Equal("tree differs: baseline=LabParked.step1", message);
         AssertClean(message);
@@ -181,9 +181,9 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     {
         await using ParkedRun run = await OpenedAsync();
         _ = await AcceptedTreeAsync(run);
-        await run.Test.SetStepAsync("css:#desc", "typed after the baseline");
+        await run.Test.SetAsync("css:#desc", "typed after the baseline");
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
 
         Assert.Equal("tree differs: baseline=LabParked.step1", message);
     }
@@ -216,7 +216,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
 
         await File.WriteAllBytesAsync(InDir(TreeVerified), bytes, TestContext.Current.CancellationToken);
 
-        await run.Test.ExpectTreeStepAsync(Region, "step1", Source);
+        await run.Test.ExpectTreeAsync(Region, "step1", Source);
 
         Assert.Equal([TreeVerified], Names(_dir));
         Assert.Equal(bytes, await File.ReadAllBytesAsync(InDir(TreeVerified), TestContext.Current.CancellationToken));
@@ -231,7 +231,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         Assert.True(lines.Length > 1);
         await File.WriteAllTextAsync(InDir(TreeVerified), string.Join('\n', lines[..^1]) + "\n", TestContext.Current.CancellationToken);
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
 
         Assert.Equal("tree differs: baseline=LabParked.step1", message);
     }
@@ -241,7 +241,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     {
         await using ParkedRun run = await OpenedAsync();
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync("css:#nope", "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync("css:#nope", "step1", Source));
 
         Assert.Equal("not found: css:#nope", message);
         Assert.Empty(Names(_dir));
@@ -255,7 +255,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         await using ParkedRun run = await OpenedAsync();
         await File.WriteAllBytesAsync(InDir(TreeVerified), new byte[size], TestContext.Current.CancellationToken);
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
 
         Assert.Equal("bad baseline: " + TreeVerified, message);
         AssertClean(message);
@@ -272,10 +272,10 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     public async Task ExpectTree_NoBaseline_TheReceivedFileHoldsTheSettledRegionAsync()
     {
         await using ParkedRun run = await _start();
-        await run.Test.OpenStepAsync("/__settle");
-        await run.Test.ActStepAsync("css:#go");
+        await run.Test.OpenAsync("/__settle");
+        await run.Test.ActAsync("css:#go");
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync("css:#late", "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync("css:#late", "step1", Source));
 
         Assert.Equal("no baseline: " + TreeVerified + " (accept " + TreeReceived + ")", message);
         string received = await File.ReadAllTextAsync(InDir(TreeReceived), TestContext.Current.CancellationToken);
@@ -300,7 +300,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         await using ParkedRun run = await OpenedAsync();
         await File.WriteAllBytesAsync(InDir(TreeVerified), bytes, TestContext.Current.CancellationToken);
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
 
         Assert.Equal("bad baseline: " + TreeVerified, message);
         AssertClean(message);
@@ -316,14 +316,14 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     public async Task ExpectTree_AnOversizedSnapshot_LeavesNoOlderReceivedFileAsync(bool withBaseline)
     {
         await using ParkedRun run = await _start();
-        await run.Test.OpenStepAsync("/__bigtree");
+        await run.Test.OpenAsync("/__bigtree");
         await File.WriteAllTextAsync(InDir(TreeReceived), "OLD RUN", TestContext.Current.CancellationToken);
         if (withBaseline)
         {
             await File.WriteAllTextAsync(InDir(TreeVerified), "- paragraph: other\n", TestContext.Current.CancellationToken);
         }
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync("css:#bigtext", "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync("css:#bigtext", "step1", Source));
 
         Assert.Equal("baseline io failed: " + TreeReceived, message);
         AssertClean(message);
@@ -337,7 +337,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         await using ParkedRun run = await OpenedAsync();
         await File.WriteAllBytesAsync(InDir(TreeVerified), [0xFF, 0xFE, 0xFD, 0xC0, 0x80], TestContext.Current.CancellationToken);
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
 
         Assert.Equal("bad baseline: " + TreeVerified, message);
         Assert.Equal([TreeVerified], Names(_dir));
@@ -351,7 +351,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         string[] stateBefore = Names(_statePath);
         await using ParkedRun run = await OpenedAsync();
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotAsync(Region, "step1", Source));
 
         Assert.Equal("no baseline: " + ShotVerified + " (accept " + ShotReceived + ")", message);
         AssertClean(message);
@@ -365,10 +365,10 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     public async Task ExpectShot_TheReceivedFileAcceptedByRenaming_PassesAndTheReceivedFileIsGoneAsync()
     {
         await using ParkedRun run = await OpenedAsync();
-        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotStepAsync(Region, "step1", Source));
+        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotAsync(Region, "step1", Source));
         File.Move(InDir(ShotReceived), InDir(ShotVerified));
 
-        await run.Test.ExpectShotStepAsync(Region, "step1", Source);
+        await run.Test.ExpectShotAsync(Region, "step1", Source);
 
         Assert.Equal([ShotVerified], Names(_dir));
     }
@@ -377,12 +377,12 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     public async Task ExpectShot_ThePageChanged_FailsWithTheDiffLineAndTheReceivedFileStaysAsync()
     {
         await using ParkedRun run = await OpenedAsync();
-        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotStepAsync(Region, "step1", Source));
+        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotAsync(Region, "step1", Source));
         File.Move(InDir(ShotReceived), InDir(ShotVerified));
         byte[] accepted = await File.ReadAllBytesAsync(InDir(ShotVerified), TestContext.Current.CancellationToken);
-        await run.Test.SetStepAsync("css:#desc", "a changed description of the order");
+        await run.Test.SetAsync("css:#desc", "a changed description of the order");
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotStepAsync(Region, "step1", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotAsync(Region, "step1", Source));
 
         ShotDiffResult diff = ShotDiff.Compare(InDir(ShotVerified), InDir(ShotReceived), tolerance: 0);
         Assert.Equal(ShotDiffKind.Different, diff.Kind);
@@ -410,8 +410,8 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     {
         await using ParkedRun run = await OpenedAsync();
 
-        string tree = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, baseline, Source));
-        string shot = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotStepAsync(Region, baseline, Source));
+        string tree = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, baseline, Source));
+        string shot = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotAsync(Region, baseline, Source));
 
         Assert.Equal("bad baseline name", tree);
         Assert.Equal("bad baseline name", shot);
@@ -423,7 +423,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     {
         await using ParkedRun run = await OpenedAsync();
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step123456789", Source));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step123456789", Source));
 
         Assert.Equal("no baseline: LabParked.step123456789.tree.verified.yml (accept LabParked.step123456789.tree.received.yml)", message);
     }
@@ -443,8 +443,8 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
 
         foreach (string source in sources)
         {
-            string tree = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", source));
-            string shot = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotStepAsync(Region, "step1", source));
+            string tree = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", source));
+            string shot = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotAsync(Region, "step1", source));
 
             Assert.Equal("no baseline directory", tree);
             Assert.Equal("no baseline directory", shot);
@@ -485,11 +485,11 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
             {
                 if (tree)
                 {
-                    await run.Test.ExpectTreeStepAsync(Region, "step1", Source);
+                    await run.Test.ExpectTreeAsync(Region, "step1", Source);
                     return;
                 }
 
-                await run.Test.ExpectShotStepAsync(Region, "step1", Source);
+                await run.Test.ExpectShotAsync(Region, "step1", Source);
             });
 
             Assert.Equal("bad baseline: " + linkName, message);
@@ -527,8 +527,8 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
             await using ParkedRun run = await OpenedAsync();
             string source = Path.Combine(link, "Steps.cs");
 
-            string tree = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", source));
-            string shot = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotStepAsync(Region, "step1", source));
+            string tree = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", source));
+            string shot = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotAsync(Region, "step1", source));
 
             Assert.Equal("no baseline directory", tree);
             Assert.Equal("no baseline directory", shot);
@@ -578,7 +578,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix links");
         await using ParkedRun run = await OpenedAsync();
-        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
         File.Move(InDir(TreeReceived), InDir(TreeVerified));
         string target = Path.Combine(_outside, Path.GetFileName(_dir) + "-late.bin");
         await File.WriteAllTextAsync(target, "LATE TARGET", TestContext.Current.CancellationToken);
@@ -587,9 +587,9 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         {
             // A later run finds the received name taken by a link: it is refused, not written through.
             _ = File.CreateSymbolicLink(InDir(TreeReceived), target);
-            await run.Test.SetStepAsync("css:#desc", "changed");
+            await run.Test.SetAsync("css:#desc", "changed");
 
-            string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
+            string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
 
             Assert.Equal("bad baseline: " + TreeReceived, message);
             Assert.Equal("LATE TARGET", await File.ReadAllTextAsync(target, TestContext.Current.CancellationToken));
@@ -611,12 +611,12 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         string[] tempBefore = ParkedSandbox.TempFiles();
         await using (ParkedRun run = await OpenedAsync())
         {
-            _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeStepAsync(Region, "step1", Source));
-            _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotStepAsync(Region, "step1", Source));
+            _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectTreeAsync(Region, "step1", Source));
+            _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectShotAsync(Region, "step1", Source));
             File.Move(InDir(TreeReceived), InDir(TreeVerified));
             File.Move(InDir(ShotReceived), InDir(ShotVerified));
-            await run.Test.ExpectTreeStepAsync(Region, "step1", Source);
-            await run.Test.ExpectShotStepAsync(Region, "step1", Source);
+            await run.Test.ExpectTreeAsync(Region, "step1", Source);
+            await run.Test.ExpectShotAsync(Region, "step1", Source);
         }
 
         Assert.Equal([TreeVerified, ShotVerified], Names(_dir));

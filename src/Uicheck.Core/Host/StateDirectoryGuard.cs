@@ -302,6 +302,7 @@ public static class StateDirectoryGuard
     // missing is made alone, from the top down, and looked at right after it was
     // made. The ancestors are looked at once more at the end: the making of the
     // components may have changed the way, and another user may have changed it too.
+    [SupportedOSPlatform("linux")]
     private static StateDirectoryCheck? CheckTheWay(string path, IStateDirectoryOwner? owner)
     {
         return CheckAncestors(path, owner)
@@ -312,6 +313,7 @@ public static class StateDirectoryGuard
     // Every ancestor of the state directory is looked at, the way OpenSSH looks at them
     // under StrictModes: another user must not be able to replace the directory of the
     // host in it. The walk goes up from the directory to the root of the path.
+    [SupportedOSPlatform("linux")]
     private static StateDirectoryCheck? CheckAncestors(string path, IStateDirectoryOwner? owner)
     {
         string? current = Path.GetDirectoryName(path);
@@ -337,6 +339,7 @@ public static class StateDirectoryGuard
 
     // The look at an ancestor of the state directory that is there: an ancestor that is
     // missing is made with the way, and it is looked at then.
+    [SupportedOSPlatform("linux")]
     private static StateDirectoryCheck? CheckAncestorWhenThere(
         string ancestor,
         string path,
@@ -356,6 +359,7 @@ public static class StateDirectoryGuard
     // host cannot be replaced by another user: it must not be writable by the group
     // or by the others, unless it is sticky, the way /tmp is, and it must belong to
     // the root or to the user that runs now.
+    [SupportedOSPlatform("linux")]
     private static StateDirectoryCheck? CheckAncestor(
         string ancestor,
         string path,
@@ -382,6 +386,7 @@ public static class StateDirectoryGuard
     // the link itself belongs to the root or to the user that runs now, which the proof
     // reads without following it, and when the directory it points at belongs to them as
     // well: that directory is the real parent of the state directory.
+    [SupportedOSPlatform("linux")]
     private static StateDirectoryCheck? CheckLinkAncestor(
         string ancestor,
         string path,
@@ -409,6 +414,7 @@ public static class StateDirectoryGuard
     // another user may fill the hole it leaves in the path. Every link on the way is
     // looked at too: another user must not be able to put a link of their own in its
     // place.
+    [SupportedOSPlatform("linux")]
     private static StateDirectoryRefusal? LinkRefusal(string link, IStateDirectoryOwner? owner)
     {
         List<string> followed = [];
@@ -493,6 +499,7 @@ public static class StateDirectoryGuard
     // target of a link is taken as text and walked part by part on disk, never made whole
     // first. Every link it follows is added to the list, by its real path. A chain of links
     // longer than the guard follows gives no path at all.
+    [SupportedOSPlatform("linux")]
     private static string? RealPath(string path, List<string> followed)
     {
         string full = Path.GetFullPath(path);
@@ -530,7 +537,10 @@ public static class StateDirectoryGuard
 
             followed.Add(next);
 
-            if (Path.IsPathRooted(target))
+            // The walk runs on Linux alone (PrepareUnix refuses every other system before
+            // the way is looked at): there a target that starts at the root is fully
+            // qualified, and no other target is read from anywhere but the link's directory.
+            if (Path.IsPathFullyQualified(target))
             {
                 real = root;
             }

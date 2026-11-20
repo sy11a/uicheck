@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using Uicheck.Core.Output;
 
@@ -240,10 +241,13 @@ public static class BrowserInstall
         {
             exit = driver(["install", "chromium"]);
         }
-#pragma warning disable CA1031 // Any failure of the driver is one answer; the reason never reaches the console.
-        catch (Exception)
-#pragma warning restore CA1031
+        catch (Exception exception) when (
+            exception is Win32Exception or InvalidOperationException or IOException or
+            UnauthorizedAccessException or PlatformNotSupportedException)
         {
+            // The driver did not start or broke off (the start of its process, a missing
+            // folder or file, a platform it does not run on): one answer, and the reason never
+            // reaches the console.
             return new Answer(DriverError, ExitCode.Unavailable);
         }
 

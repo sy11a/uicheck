@@ -36,14 +36,14 @@ public abstract class ElementCommand : BrowserCommand
             return new Answer(Name + " needs an address", ExitCode.Usage);
         }
 
-        IPage? page = session.Browser?.Page;
+        IPage? page = session.Page;
         if (page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, args[0], session, Name, cancellationToken)
+            .ResolveAsync(page, args[0], session, session.Context.Options.SiteLayer, Name, cancellationToken)
             .ConfigureAwait(false);
         if (resolution.Direct is not null && args.Length > 1)
         {
@@ -105,7 +105,7 @@ public abstract class ElementCommand : BrowserCommand
         }
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, args[0], layer, command, cancellationToken)
+            .ResolveAsync(page, args[0], session: null, layer, command, cancellationToken)
             .ConfigureAwait(false);
         if (resolution.Direct is not null && args.Count > 1)
         {

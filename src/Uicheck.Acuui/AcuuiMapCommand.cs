@@ -47,7 +47,7 @@ internal sealed class AcuuiMapCommand : Uicheck.Core.Browser.BrowserCommand
 
         string screen = args[0];
         SiteProfile? profile = session.Context.Options.Profile;
-        IPage? page = session.Browser?.Page;
+        IPage? page = session.Page;
         if (profile is null || page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
@@ -56,16 +56,9 @@ internal sealed class AcuuiMapCommand : Uicheck.Core.Browser.BrowserCommand
         // The cookies of the login live in the context: the fetch works on a blank page.
         // The wrapper comes from the origin of the site only; a build marker only from a page on it.
         Uri site = _layer.SiteFor(profile);
-        string build = string.Empty;
-        if (Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url)
-            && SiteOrigin.Same(url, site)
-            && string.Equals(ScreenAddress.ScreenFromUrl(url), screen, StringComparison.Ordinal))
-        {
-            build = await _layer.BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty;
-        }
-
+        _ = Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url);
         ScreenWrapper? wrapper = await _layer
-            .WrapperAsync(page.Context, site, screen, build, cancellationToken)
+            .WrapperAsync(page, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
         if (wrapper is null)
         {

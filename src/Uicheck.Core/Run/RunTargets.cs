@@ -174,7 +174,7 @@ public sealed class RunTargets
     /// <returns>The classes per category; null when <c>parked/</c> could not be listed.</returns>
     internal static Dictionary<string, List<string>>? ClassesPerCategory(string parkDir)
     {
-        Dictionary<string, List<string>> classes = new(StringComparer.Ordinal);
+        Dictionary<string, List<string>> classes = [with(StringComparer.Ordinal)];
         string parked = Path.Combine(parkDir, ParkedName);
         try
         {

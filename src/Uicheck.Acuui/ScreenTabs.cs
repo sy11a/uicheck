@@ -18,22 +18,15 @@ internal static class ScreenTabs
     /// The hidden matches of a find, with the word that opens the tab of each one.
     /// </summary>
     /// <param name="page">The page of the screen.</param>
-    /// <param name="text">The text of the find.</param>
-    /// <param name="wrapperAsync">The wrapper of the screen, fetched when something hidden matches; null when there is none.</param>
+    /// <param name="hidden">The hidden elements the text of the find matched, in the order of the page.</param>
+    /// <param name="wrapper">The wrapper of the screen; null when there is none.</param>
     /// <returns>The hidden matches, in the order of the page.</returns>
     public static async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(
         IPage page,
-        string text,
-        Func<Task<ScreenWrapper?>> wrapperAsync)
+        IReadOnlyList<HiddenElement> hidden,
+        ScreenWrapper? wrapper)
     {
-        IReadOnlyList<HiddenElement> hidden = await ScreenPage.HiddenAsync(page, text).ConfigureAwait(false);
-        if (hidden.Count is 0)
-        {
-            return [];
-        }
-
-        ScreenWrapper? wrapper = await wrapperAsync().ConfigureAwait(false);
-        Dictionary<string, string?> words = new(StringComparer.Ordinal);
+        Dictionary<string, string?> words = [with(StringComparer.Ordinal)];
         List<HiddenMatch> matches = [];
         foreach (HiddenElement element in hidden)
         {
@@ -196,7 +189,7 @@ internal static class ScreenTabs
         }
 
         // The grids the agent can name: a safe id and a view that is an address of the layer.
-        Dictionary<string, string> views = new(StringComparer.Ordinal);
+        Dictionary<string, string> views = [with(StringComparer.Ordinal)];
         foreach (WrapperContainer container in wrapper.Containers)
         {
             if (container is { IsCollection: true, Id: { } id, GraphView: { } view }

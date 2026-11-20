@@ -55,11 +55,11 @@
       },
       "Sy11a.Analyzers": {
         "type": "Direct",
-        "requested": "[0.36.0, 0.36.0]",
-        "resolved": "0.36.0",
-        "contentHash": "VW6n9SA+m5VdyB+ywOrxbOzq9KWw1wvEuqcxMm+/WN+fTO878PftYYeZH0oe3p9XMxXuttBN80Ow+SPxlZdx/g==",
+        "requested": "[0.44.0, 0.44.0]",
+        "resolved": "0.44.0",
+        "contentHash": "XtB/ABXvRkjGLOzW52bex9sl5GDPfFUIwJhun+eLi2NHotARzNTYOJQWHGAtEFwGhrr98mvVK7EiYggVNrSrng==",
         "dependencies": {
-          "Meziantou.Analyzer": "[3.0.318]",
+          "Meziantou.Analyzer": "[3.0.340]",
           "Microsoft.CodeAnalysis.BannedApiAnalyzers": "[5.6.0]",
           "Microsoft.VisualStudio.Threading.Analyzers": "[18.12.1]",
           "Roslynator.Analyzers": "[5.0.1]"
@@ -67,8 +67,8 @@
       },
       "Meziantou.Analyzer": {
         "type": "Transitive",
-        "resolved": "3.0.318",
-        "contentHash": "H3nJiK34glwVICWp6EnhQLgftwXvIIMwVFbafG5CXVlnFqXfNN5PToDdNmw7bFzEXfMHE6zwAT8Am89c9W8ThQ=="
+        "resolved": "3.0.340",
+        "contentHash": "0Dj49/kQSH0UgitHPNUH9o76+2Awo0TEvnOnSKaYG11vWdu85zmutX3es7ltfPeDddIzPx8mhjBVFq5LfrRmAQ=="
       },
       "Microsoft.ApplicationInsights": {
         "type": "Transitive",

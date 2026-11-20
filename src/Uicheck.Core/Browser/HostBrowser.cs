@@ -140,13 +140,7 @@ public sealed class HostBrowser : IHostBrowser
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        IBrowser? browser;
-        IPlaywright? playwright;
-        lock (_gate)
-        {
-            browser = _browser;
-            playwright = _playwright;
-        }
+        (IBrowser? browser, IPlaywright? playwright) = Current();
 
         if (browser is null)
         {
@@ -189,13 +183,7 @@ public sealed class HostBrowser : IHostBrowser
     /// <inheritdoc/>
     public async Task<bool> CheckDriverAsync(CancellationToken cancellationToken)
     {
-        IBrowser? browser;
-        IPlaywright? playwright;
-        lock (_gate)
-        {
-            browser = _browser;
-            playwright = _playwright;
-        }
+        (IBrowser? browser, IPlaywright? playwright) = Current();
 
         if (browser?.IsConnected is not true)
         {
@@ -222,33 +210,39 @@ public sealed class HostBrowser : IHostBrowser
         Close();
     }
 
-    // Starts the browser, or joins the launch that is on its way: the token stops the wait,
-    // and a launch nobody waits for any more goes on and gives the host its browser.
-    private async Task<bool> LaunchAsync(CancellationToken cancellationToken)
+    // The browser and its driver as they are now, read together under the gate.
+    private (IBrowser? Browser, IPlaywright? Playwright) Current()
+    {
+        lock (_gate)
+        {
+            return (_browser, _playwright);
+        }
+    }
+
+    // Starts the browser, or joins the launch that is on its way, and gives the caller its
+    // wait for that launch: the token stops the wait, and a launch nobody waits for any more
+    // goes on and gives the host its browser. A token that is cancelled already starts no
+    // launch. The launch runs on the pool: nothing of it runs under the gate. The gate only
+    // starts it, sets the reader of its failure, and makes the wait for the launch it read.
+    private Task<bool> LaunchAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        Task<bool> launch;
-        bool started = false;
         lock (_gate)
         {
             if (_launching is null)
             {
-                // The launch runs on the pool: nothing of it runs under the gate.
                 _launching = Task.Run(async () => await LaunchCoreAsync().ConfigureAwait(false), CancellationToken.None);
-                started = true;
+
+                // A launch whose waiters all left still has its failure read.
+                HandOver.Observe(_launching);
             }
 
-            launch = _launching;
+            // The wait sits under the gate on purpose: the task read outside the lock trips
+            // MA0214. WaitAsync only registers the token and returns; it never blocks, so it
+            // cannot deadlock the gate.
+            return _launching.WaitAsync(cancellationToken);
         }
-
-        if (started)
-        {
-            // A launch whose waiters all left still has its failure read.
-            HandOver.Observe(launch);
-        }
-
-        return await launch.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     // The launch itself: the driver of Playwright comes up when there is none, and Chromium

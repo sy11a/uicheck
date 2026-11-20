@@ -21,15 +21,15 @@ public sealed class ParkedTestSurfaceTests
     [
         "protected .ctor()",
         "protected abstract string Site { get; }",
-        "protected Task ActAsync(params string[] args)",
-        "protected Task ExpectFreshAsync()",
-        "protected Task ExpectGetAsync(string expected, params string[] args)",
-        "protected Task ExpectNetAsync(string glob, string path, int count, params NetExpect[] expected)",
-        "protected Task ExpectShotAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
-        "protected Task ExpectTreeAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
-        "protected Task MarkAsync()",
-        "protected Task OpenAsync(params string[] args)",
-        "protected Task SetAsync(params string[] args)",
+        "protected internal Task ActAsync(params string[] args)",
+        "protected internal Task ExpectFreshAsync()",
+        "protected internal Task ExpectGetAsync(string expected, params string[] args)",
+        "protected internal Task ExpectNetAsync(string glob, string path, int count, params NetExpect[] expected)",
+        "protected internal Task ExpectShotAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
+        "protected internal Task ExpectTreeAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
+        "protected internal Task MarkAsync()",
+        "protected internal Task OpenAsync(params string[] args)",
+        "protected internal Task SetAsync(params string[] args)",
         "public const string SiteVariable",
         "public override BrowserNewContextOptions ContextOptions()",
         "public override Task<BrowserTypeLaunchOptions> LaunchOptionsAsync()",
@@ -98,7 +98,7 @@ public sealed class ParkedTestSurfaceTests
         ];
 
         Assert.Equal(9, helpers.Length);
-        Assert.All(helpers, m => Assert.True(m.IsFamily && !m.IsPublic, m.Name));
+        Assert.All(helpers, m => Assert.True(m.IsFamilyOrAssembly && !m.IsPublic, m.Name));
         Assert.All(helpers, m => Assert.Equal(typeof(Task), m.ReturnType));
     }
 

@@ -23,7 +23,8 @@ public sealed class CtrfReportTests : IDisposable
     [Fact]
     public async Task Bytes_Run_MapsTheStatusesOfPreAndStepsAsync()
     {
-        using JsonDocument document = JsonDocument.Parse(CtrfReport.Bytes(await MixedRunAsync(), _started));
+        (CompiledPlan plan, ScriptHost host) = MixedRun();
+        using JsonDocument document = JsonDocument.Parse(CtrfReport.Bytes(await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started));
 
         JsonElement root = document.RootElement;
         Assert.Equal(("CTRF", "0.2.0"), (root.GetProperty("reportFormat").GetString(), root.GetProperty("specVersion").GetString()));
@@ -52,7 +53,8 @@ public sealed class CtrfReportTests : IDisposable
     {
         string path = Path.Combine(_temp.Path, "report.json");
 
-        Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
+        (CompiledPlan plan, ScriptHost host) = MixedRun();
+        Assert.Null(CtrfReport.Write(path, await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started));
 
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
         Assert.Equal("CTRF", document.RootElement.GetProperty("reportFormat").GetString());
@@ -66,7 +68,8 @@ public sealed class CtrfReportTests : IDisposable
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         string path = Path.Combine(_temp.Path, "report.json");
 
-        Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
+        (CompiledPlan plan, ScriptHost host) = MixedRun();
+        Assert.Null(CtrfReport.Write(path, await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started));
 
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
     }
@@ -77,7 +80,8 @@ public sealed class CtrfReportTests : IDisposable
         string path = Path.Combine(_temp.Path, "report.json");
         await File.WriteAllTextAsync(path, "old", TestContext.Current.CancellationToken);
 
-        Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
+        (CompiledPlan plan, ScriptHost host) = MixedRun();
+        Assert.Null(CtrfReport.Write(path, await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started));
 
         Assert.StartsWith("{\"reportFormat\":\"CTRF\"", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Equal(["report.json"], Directory.EnumerateFileSystemEntries(_temp.Path).Select(entry => Path.GetFileName(entry)), StringComparer.Ordinal);
@@ -92,7 +96,8 @@ public sealed class CtrfReportTests : IDisposable
         await File.WriteAllTextAsync(path, "old", TestContext.Current.CancellationToken);
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
 
-        Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
+        (CompiledPlan plan, ScriptHost host) = MixedRun();
+        Assert.Null(CtrfReport.Write(path, await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started));
 
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
         Assert.StartsWith("{\"reportFormat\":\"CTRF\"", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken), StringComparison.Ordinal);
@@ -113,7 +118,8 @@ public sealed class CtrfReportTests : IDisposable
         string path = Path.Combine(_temp.Path, "report.json");
         _ = File.CreateSymbolicLink(path, victim);
 
-        Assert.Null(CtrfReport.Write(path, await MixedRunAsync(), _started));
+        (CompiledPlan plan, ScriptHost host) = MixedRun();
+        Assert.Null(CtrfReport.Write(path, await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started));
 
         Assert.Null(new FileInfo(path).LinkTarget);
         if (!OperatingSystem.IsWindows())
@@ -131,7 +137,8 @@ public sealed class CtrfReportTests : IDisposable
     {
         string path = Path.Combine(_temp.Path, "no", "report.json");
 
-        Assert.Equal("ctrf not written: DirectoryNotFoundException", CtrfReport.Write(path, await MixedRunAsync(), _started));
+        (CompiledPlan plan, ScriptHost host) = MixedRun();
+        Assert.Equal("ctrf not written: DirectoryNotFoundException", CtrfReport.Write(path, await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started));
 
         Assert.Empty(Directory.EnumerateFileSystemEntries(_temp.Path));
     }
@@ -142,7 +149,8 @@ public sealed class CtrfReportTests : IDisposable
         string path = Path.Combine(_temp.Path, "report.json");
         _ = Directory.CreateDirectory(path);
 
-        string? refusal = CtrfReport.Write(path, await MixedRunAsync(), _started);
+        (CompiledPlan plan, ScriptHost host) = MixedRun();
+        string? refusal = CtrfReport.Write(path, await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started);
 
         Assert.StartsWith("ctrf not written: ", refusal, StringComparison.Ordinal);
         Assert.Equal(["report.json"], Directory.EnumerateFileSystemEntries(_temp.Path).Select(entry => Path.GetFileName(entry)), StringComparer.Ordinal);
@@ -155,8 +163,9 @@ public sealed class CtrfReportTests : IDisposable
             + test.GetProperty("suite").GetString();
     }
 
-    // pre p1 passes; under continue s1 fails, s2 errors, s3 passes and s4 is skipped by the run time. Evidence is no test.
-    private static async Task<PlanRunResult> MixedRunAsync()
+    // The plan and host of a mixed run: pre p1 passes; under continue s1 fails, s2 errors, s3 passes and s4 is skipped
+    // by the run time. Evidence is no test.
+    private static (CompiledPlan Plan, ScriptHost Host) MixedRun()
     {
         string json = Json(
             Step("s1", "get", ",\"addr\":\"A\",\"expect\":{\"value\":\"Open\"}") + "," + Step("s2", "act", ",\"addr\":\"Save\"") + ","
@@ -165,6 +174,6 @@ public sealed class CtrfReportTests : IDisposable
                 + Step("e1", "shot", ",\"addr\":\"A\"") + "]");
         ScriptHost host = new ScriptHost().On("get A", "p\"On Hold\"").On("act Save", "timeout", 4);
         host.Cost["mark"] = TimeSpan.FromMilliseconds(500);
-        return await RunAsync(Compiled(json), host);
+        return (Compiled(json), host);
     }
 }

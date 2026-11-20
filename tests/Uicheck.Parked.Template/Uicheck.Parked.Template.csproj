@@ -44,7 +44,9 @@
        assets of Microsoft.NET.Test.Sdk (OutputType=Exe and a generated Main) stay out, as in Uicheck.Testing.
        The reference to Uicheck.Testing is a project here, so that the build and the lock files cover the
        template. The shipped file is Parked.csproj, so its assembly and root namespace are Parked by
-       default; here they are set to the same name. -->
+       default; here they are set to the same name. The empty fixture of the template sits at the root of
+       this project, outside parked/, so the root namespace Parked is its folder's namespace and the
+       shipped Compile item never sees it. -->
   <PropertyGroup>
     <AssemblyName>Parked</AssemblyName>
     <RootNamespace>Parked</RootNamespace>
@@ -60,6 +62,7 @@
     </AssemblyAttribute>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="TemplateFixture.cs" />
     <ProjectReference Include="..\..\src\Uicheck.Testing\Uicheck.Testing.csproj" />
   </ItemGroup>
   <!-- in-repo: end -->

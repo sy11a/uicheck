@@ -102,7 +102,8 @@ public sealed partial class RunExitTests(LoggedInAcuuiLab fixture, ITestOutputHe
         Assert.True(File.Exists(Path.Combine(scene.ParkDir, "parked", "pending", "Broken.cs")));
         HashSet<string> before = Runs();
 
-        UicheckRun.Answered healthy = await RunAsync(scene, "healthy", during: null);
+        UicheckRun.Answered healthy = await UicheckRun.RunAsync(
+            _lab.StatePath, scene.Config, scene.Work, ["run", "--site", "lab", "--screens", Screen], during: null, output, "healthy");
 
         Assert.True(healthy.Code is 0 or 1, healthy.Describe());
         Assert.Matches(OneResultLine, healthy.Line);
@@ -123,7 +124,8 @@ public sealed partial class RunExitTests(LoggedInAcuuiLab fixture, ITestOutputHe
         {
             HashSet<string> before = Runs();
 
-            UicheckRun.Answered stale = await RunAsync(scene, "stale shell", during: null);
+            UicheckRun.Answered stale = await UicheckRun.RunAsync(
+            _lab.StatePath, scene.Config, scene.Work, ["run", "--site", "lab", "--screens", Screen], during: null, output, "stale shell");
 
             Assert.True(stale.Code is 1, stale.Describe());
             Assert.StartsWith("stale 1 of 1 screens: SO301000 build=", stale.Line, StringComparison.Ordinal);
@@ -137,7 +139,8 @@ public sealed partial class RunExitTests(LoggedInAcuuiLab fixture, ITestOutputHe
             await _lab.Fixture.ResetSwitchesAsync();
         }
 
-        UicheckRun.Answered afterReset = await RunAsync(scene, "after the unpin", during: null);
+        UicheckRun.Answered afterReset = await UicheckRun.RunAsync(
+            _lab.StatePath, scene.Config, scene.Work, ["run", "--site", "lab", "--screens", Screen], during: null, output, "after the unpin");
         if (!afterReset.Line.StartsWith("stale ", StringComparison.Ordinal))
         {
             Assert.Matches(OneResultLine, afterReset.Line);
@@ -160,7 +163,8 @@ public sealed partial class RunExitTests(LoggedInAcuuiLab fixture, ITestOutputHe
         {
             HashSet<string> before = Runs();
 
-            UicheckRun.Answered broken = await RunAsync(scene, "broken save", during: null);
+            UicheckRun.Answered broken = await UicheckRun.RunAsync(
+            _lab.StatePath, scene.Config, scene.Work, ["run", "--site", "lab", "--screens", Screen], during: null, output, "broken save");
 
             Assert.True(broken.Code is 1, broken.Describe());
             Match match = BrokenLine.Match(broken.Line);
@@ -200,8 +204,8 @@ public sealed partial class RunExitTests(LoggedInAcuuiLab fixture, ITestOutputHe
         HashSet<string> before = Runs();
         Signalled signalled = new();
 
-        UicheckRun.Answered stopped = await RunAsync(
-            scene, "sigterm", during: async (pid, exited) => await SignalWhenWaitingAsync(pid, marker, before, signalled, exited), "--timeout-seconds", "1800");
+        UicheckRun.Answered stopped = await UicheckRun.RunAsync(
+            _lab.StatePath, scene.Config, scene.Work, ["run", "--site", "lab", "--screens", Screen, "--timeout-seconds", "1800"], async (pid, exited) => await SignalWhenWaitingAsync(pid, marker, before, signalled, exited), output, "sigterm");
 
         Assert.True(signalled.At is not null, "the waiting test was never reached:\n" + stopped.Describe());
         TimeSpan afterSignal = stopped.Ended - signalled.At.Value;
@@ -303,14 +307,9 @@ public sealed partial class RunExitTests(LoggedInAcuuiLab fixture, ITestOutputHe
     private HashSet<string> Runs()
     {
         string runs = RunDirectory.RunsDirectory(_lab.StatePath);
-        return Directory.Exists(runs) ? [.. Directory.EnumerateDirectories(runs)] : [];
+        return Directory.Exists(runs) ? [with(StringComparer.Ordinal), .. Directory.EnumerateDirectories(runs)] : [with(StringComparer.Ordinal)];
     }
 
-    private async Task<UicheckRun.Answered> RunAsync(RunExitScene scene, string label, Func<int, CancellationToken, Task>? during, params string[] more)
-    {
-        return await UicheckRun.RunAsync(
-            _lab.StatePath, scene.Config, scene.Work, ["run", "--site", "lab", "--screens", Screen, .. more], during, output, label);
-    }
 
     // When the SIGTERM was sent, and how many processes of the run there were just before.
     private sealed class Signalled

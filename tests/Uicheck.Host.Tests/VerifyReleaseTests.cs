@@ -70,7 +70,7 @@ public sealed class VerifyReleaseTests : IDisposable
     {
         Write(await GoodAsync(), _release);
 
-        (int code, string output) = await VerifyAsync();
+        (int code, string output) = await VerifyAsync(Path.Combine(_repository, "scripts", "verify-release.sh"), HashPath);
 
         Assert.True(code is 0, output);
         Assert.Contains("verify-release: OK " + ZipName, output, StringComparison.Ordinal);
@@ -142,7 +142,7 @@ public sealed class VerifyReleaseTests : IDisposable
         Write(release, _release);
         BreakHashFile(refusal);
 
-        (int code, string output) = await VerifyAsync();
+        (int code, string output) = await VerifyAsync(Path.Combine(_repository, "scripts", "verify-release.sh"), HashPath);
 
         string line = "verify-release: " + expected
             .Replace("{v}", _packageVersion, StringComparison.Ordinal)
@@ -182,7 +182,7 @@ public sealed class VerifyReleaseTests : IDisposable
             zip.WriteByte(0);
         }
 
-        (int code, string output) = await VerifyAsync();
+        (int code, string output) = await VerifyAsync(Path.Combine(_repository, "scripts", "verify-release.sh"), HashPath);
 
         Assert.True(code is 1, output);
         Assert.Equal(
@@ -240,7 +240,7 @@ public sealed class VerifyReleaseTests : IDisposable
         Break(release, "zip-pdb");
         Write(release, _release);
 
-        (int code, string output) = await VerifyAsync();
+        (int code, string output) = await VerifyAsync(Path.Combine(_repository, "scripts", "verify-release.sh"), HashPath);
 
         Assert.True(code is 1, output);
         Assert.Contains("verify-release: run: skipped (failed checks before it: 1)\n", output, StringComparison.Ordinal);
@@ -734,9 +734,6 @@ public sealed class VerifyReleaseTests : IDisposable
         throw new InvalidOperationException("no central directory header of " + name);
     }
 
-    private async Task<(int Code, string Output)> VerifyAsync() =>
-        await VerifyAsync(Path.Combine(_repository, "scripts", "verify-release.sh"), HashPath);
-
     // Runs the script as a child of the test; the process tree is killed on the time limit.
     private async Task<(int Code, string Output)> VerifyAsync(
         string script, string hashPath, IReadOnlyDictionary<string, string?>? extra = null)
@@ -758,9 +755,9 @@ public sealed class VerifyReleaseTests : IDisposable
 
     private sealed class Release
     {
-        public SortedDictionary<string, byte[]> Zip { get; } = new(StringComparer.Ordinal);
+        public SortedDictionary<string, byte[]> Zip { get; } = [with(StringComparer.Ordinal)];
 
-        public SortedDictionary<string, byte[]> Nupkg { get; } = new(StringComparer.Ordinal);
+        public SortedDictionary<string, byte[]> Nupkg { get; } = [with(StringComparer.Ordinal)];
 
         public List<string> ZipLinks { get; } = [];
 

@@ -55,6 +55,11 @@ rules:
   - from: "Uicheck-Cli"
     to: ["N:System.CommandLine", "N:System.CommandLine.*"]
     principle: "cli-parses-the-command-line"
+  # skill install on Linux opens its target once with O_NOFOLLOW and hands the core the
+  # SafeFileHandle of that descriptor (sy11a/sy11a_uicheck#189).
+  - from: "Uicheck-Cli"
+    to: ["N:Microsoft.Win32.SafeHandles"]
+    principle: "the-skill-opener-hands-a-handle"
   # The core drives the browser: the command line asks the core, and the core owns the
   # browser of the site (decision 0002 B4).
   - from: "Uicheck-Core"
@@ -153,6 +158,11 @@ rules:
   - from: "Uicheck-Core"
     to: ["N:System.Reflection"]
     principle: "the-skill-is-embedded"
+  # skill install and the block read their target through the one handle the opener hands
+  # them, and own it (sy11a/sy11a_uicheck#189).
+  - from: "Uicheck-Core"
+    to: ["N:Microsoft.Win32.SafeHandles"]
+    principle: "the-skill-opener-hands-a-handle"
   # The channel of the host is a socket; a broken one ends the host
   # (decision 0002 B1, B14).
   - from: "Uicheck-Core"

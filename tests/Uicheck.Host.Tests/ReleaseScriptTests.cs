@@ -49,7 +49,7 @@ public sealed class ReleaseScriptTests : IDisposable
         await GitAsync("update-ref", "refs/remotes/origin/master", "HEAD");
         await GitAsync("checkout", "-q", "-b", "work");
 
-        (int code, string output) = await ReleaseAsync("1.2.3");
+        (int code, string output) = await ReleaseAsync([with(StringComparer.Ordinal)], "1.2.3");
 
         Assert.Equal(1, code);
         Assert.Equal("release: HEAD is not on the branch master (--allow-dirty for a test run)\n", output);
@@ -64,7 +64,7 @@ public sealed class ReleaseScriptTests : IDisposable
         await GitAsync("update-ref", "refs/remotes/origin/master", "HEAD");
         await GitAsync("checkout", "-q", "--detach", "HEAD");
 
-        (int code, string output) = await ReleaseAsync("1.2.3");
+        (int code, string output) = await ReleaseAsync([with(StringComparer.Ordinal)], "1.2.3");
 
         Assert.Equal(1, code);
         Assert.Equal("release: HEAD is not on the branch master (--allow-dirty for a test run)\n", output);
@@ -83,7 +83,7 @@ public sealed class ReleaseScriptTests : IDisposable
             await GitAsync("commit", "-q", "--allow-empty", "-m", "second");
         }
 
-        (int code, string output) = await ReleaseAsync("1.2.3");
+        (int code, string output) = await ReleaseAsync([with(StringComparer.Ordinal)], "1.2.3");
 
         Assert.Equal(1, code);
         Assert.Equal("release: origin/master does not hold HEAD: push and fetch first (--allow-dirty for a test run)\n", output);
@@ -103,7 +103,7 @@ public sealed class ReleaseScriptTests : IDisposable
         await GitAsync("update-ref", "refs/remotes/origin/master", "HEAD");
         string outside = LinkedFolder(link);
 
-        (int code, string output) = await ReleaseAsync("1.2.3");
+        (int code, string output) = await ReleaseAsync([with(StringComparer.Ordinal)], "1.2.3");
 
         Assert.Equal(1, code);
         Assert.Equal(expected, output);
@@ -126,7 +126,7 @@ public sealed class ReleaseScriptTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(_checkout, "src", "dirty.txt"), "x", TestContext.Current.CancellationToken);
         string outside = LinkedFolder("artifacts");
 
-        (int code, string output) = await ReleaseAsync("1.2.3", "--allow-dirty");
+        (int code, string output) = await ReleaseAsync([with(StringComparer.Ordinal)], "1.2.3", "--allow-dirty");
 
         Assert.Equal(1, code);
         Assert.Equal(
@@ -148,7 +148,7 @@ public sealed class ReleaseScriptTests : IDisposable
         await GitAsync("update-ref", "refs/remotes/origin/master", "HEAD");
         _ = LinkedFolder("artifacts");
 
-        (int code, string output) = await ReleaseAsync("1.2.3", "--allow-dirty");
+        (int code, string output) = await ReleaseAsync([with(StringComparer.Ordinal)], "1.2.3", "--allow-dirty");
 
         Assert.Equal(1, code);
         Assert.Equal("release: artifacts is a symlink\n", output);
@@ -167,7 +167,7 @@ public sealed class ReleaseScriptTests : IDisposable
         await GitAsync("update-ref", "refs/remotes/origin/master", "HEAD");
         WriteFile(file);
 
-        (int code, string output) = await ReleaseAsync("1.2.3");
+        (int code, string output) = await ReleaseAsync([with(StringComparer.Ordinal)], "1.2.3");
 
         Assert.Equal(1, code);
         Assert.Equal("release: the working tree is dirty: commit or stash first (--allow-dirty for a test run)\n", output);
@@ -189,7 +189,7 @@ public sealed class ReleaseScriptTests : IDisposable
         WriteFile("notes.txt");
         _ = LinkedFolder("artifacts");
 
-        (int code, string output) = await ReleaseAsync("1.2.3");
+        (int code, string output) = await ReleaseAsync([with(StringComparer.Ordinal)], "1.2.3");
 
         Assert.Equal(1, code);
         Assert.Equal("release: artifacts is a symlink\n", output);
@@ -316,9 +316,6 @@ public sealed class ReleaseScriptTests : IDisposable
         Assert.True(result.Code is 0, "git " + string.Join(' ', arguments) + ": " + result.Output);
         return result.Output.TrimEnd('\n');
     }
-
-    private async Task<(int Code, string Output)> ReleaseAsync(params string[] arguments) =>
-        await ReleaseAsync(new Dictionary<string, string?>(StringComparer.Ordinal), arguments);
 
     // The script with the git environment and the given variables on top of it.
     private async Task<(int Code, string Output)> ReleaseAsync(

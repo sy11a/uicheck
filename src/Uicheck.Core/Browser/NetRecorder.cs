@@ -20,11 +20,11 @@ public sealed class NetRecorder
     private readonly List<NetEntry> _net = [];
 
     // The requests of the table that are on their way, by the request itself.
-    private readonly Dictionary<IRequest, Flight> _flights = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IRequest, Flight> _flights = [with(ReferenceEqualityComparer.Instance)];
 
     // The requests of the table that have their end already, by the request itself: a
     // failure that comes after the answer leaves the line of the answer alone.
-    private readonly Dictionary<IRequest, NetEntry> _settled = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IRequest, NetEntry> _settled = [with(ReferenceEqualityComparer.Instance)];
 
     // The requests of the tables before the last reset: their answers and their failures
     // stay out. The table holds them weakly, so a request that is gone takes its note with

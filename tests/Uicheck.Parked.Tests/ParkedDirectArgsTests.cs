@@ -17,9 +17,9 @@ public sealed class ParkedDirectArgsTests(ParkedAcuuiLab fixture) : IClassFixtur
     public async Task ExpectGet_AGridViewAlone_IsTheRowCountAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("WORDS001");
+        await run.Test.OpenAsync("WORDS001");
 
-        await run.Test.ExpectGetStepAsync("3 rows", "Details");
+        await run.Test.ExpectGetAsync("3 rows", "Details");
     }
 
     [Theory]
@@ -29,14 +29,14 @@ public sealed class ParkedDirectArgsTests(ParkedAcuuiLab fixture) : IClassFixtur
     public async Task ExpectGet_AGridViewWithMoreArguments_FailsWithTheUsageLineAndRequestsNoMoreThanTheLayerAsync(params string[] more)
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("WORDS001");
+        await run.Test.OpenAsync("WORDS001");
         int before = _world.Lab.Fixture.RequestedPaths.Count;
-        await run.Test.ExpectGetStepAsync("3 rows", "Details");
+        await run.Test.ExpectGetAsync("3 rows", "Details");
         string[] alone = [.. _world.Lab.Fixture.RequestedPaths.Skip(before)];
         int requests = _world.Lab.Fixture.RequestedPaths.Count;
 
         string message = await ParkedAssert.FailureAsync(
-            async () => await run.Test.ExpectGetStepAsync("p\"Details\"", ["Details", .. more]));
+            async () => await run.Test.ExpectGetAsync("p\"Details\"", ["Details", .. more]));
 
         Assert.Equal(OneArgument, message);
 
@@ -50,9 +50,9 @@ public sealed class ParkedDirectArgsTests(ParkedAcuuiLab fixture) : IClassFixtur
     public async Task ExpectGet_AGridViewAloneAfterTheRefusal_IsStillTheRowCountAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("WORDS001");
-        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync("3 rows", "Details", "text"));
+        await run.Test.OpenAsync("WORDS001");
+        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetAsync("3 rows", "Details", "text"));
 
-        await run.Test.ExpectGetStepAsync("3 rows", "Details");
+        await run.Test.ExpectGetAsync("3 rows", "Details");
     }
 }

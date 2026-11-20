@@ -202,7 +202,7 @@ internal ref struct SiteProfileReader
             return null;
         }
 
-        Dictionary<string, SiteProfile> sites = new(StringComparer.Ordinal);
+        Dictionary<string, SiteProfile> sites = [with(StringComparer.Ordinal)];
         while (Next())
         {
             if (_reader.TokenType is JsonTokenType.EndObject)

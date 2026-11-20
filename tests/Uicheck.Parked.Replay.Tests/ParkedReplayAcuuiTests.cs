@@ -20,10 +20,10 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
         HostReply host = await _lab.AskAsync(session, "open", "SO301000");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
 
-        await run.Test.OpenStepAsync("SO301000");
+        await run.Test.OpenAsync("SO301000");
 
         Assert.Equal(0, host.Code);
-        await run.Test.ExpectGetStepAsync("p\"Open\"", "Order.Status");
+        await run.Test.ExpectGetAsync("p\"Open\"", "Order.Status");
     }
 
     // Two labs of the layer are two origins in one process: each site resolves its own fields (one layer
@@ -36,20 +36,20 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
 
         await using (ParkedRun first = await ParkedRun.StartAsync(_world))
         {
-            await first.Test.OpenStepAsync("SO301000");
-            await first.Test.ExpectGetStepAsync("p\"Open\"", "Order.Status");
+            await first.Test.OpenAsync("SO301000");
+            await first.Test.ExpectGetAsync("p\"Open\"", "Order.Status");
         }
 
         await using (ParkedRun other = await ParkedRun.StartAsync(second))
         {
-            await other.Test.OpenStepAsync("SO301000");
-            await other.Test.ExpectGetStepAsync("p\"Open\"", "Order.Status");
-            await other.Test.ExpectGetStepAsync("25 rows", "Details");
+            await other.Test.OpenAsync("SO301000");
+            await other.Test.ExpectGetAsync("p\"Open\"", "Order.Status");
+            await other.Test.ExpectGetAsync("25 rows", "Details");
         }
 
         await using ParkedRun again = await ParkedRun.StartAsync(_world);
-        await again.Test.OpenStepAsync("SO301000");
-        await again.Test.ExpectGetStepAsync("p\"Open\"", "Order.Status");
+        await again.Test.OpenAsync("SO301000");
+        await again.Test.ExpectGetAsync("p\"Open\"", "Order.Status");
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
         _ = await _lab.AskAsync(session, "open", "/screen/AR301000?v=2");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
 
-        await run.Test.OpenStepAsync("/screen/AR301000?v=2");
+        await run.Test.OpenAsync("/screen/AR301000?v=2");
 
         await ParkedAssert.ParityOfGetAsync(_lab, session, run.Test, "Invoice.Status");
     }
@@ -76,7 +76,7 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
         string session = "acuui-get-" + Guid.NewGuid().ToString("N");
         _ = await _lab.AskAsync(session, "open", "SO301000");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("SO301000");
+        await run.Test.OpenAsync("SO301000");
 
         await ParkedAssert.ParityOfGetAsync(_lab, session, run.Test, address);
     }
@@ -85,13 +85,13 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
     public async Task Get_TheKnownLinesOfTheLayer_AreTheOnesTheHostGivesAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("SO301000");
+        await run.Test.OpenAsync("SO301000");
 
-        await run.Test.ExpectGetStepAsync("p\"37.50\"", "Details[3].Quantity");
-        await run.Test.ExpectGetStepAsync("25 rows", "Details");
+        await run.Test.ExpectGetAsync("p\"37.50\"", "Details[3].Quantity");
+        await run.Test.ExpectGetAsync("25 rows", "Details");
         Assert.Equal(
             "unknown field: Order.Nope",
-            await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync("p\"x\"", "Order.Nope")));
+            await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetAsync("p\"x\"", "Order.Nope")));
     }
 
     [Fact]
@@ -101,14 +101,14 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
         _ = await _lab.AskAsync(session, "open", "SO301000");
         HostReply set = await _lab.AskAsync(session, "set", "Order.Description", "lab check");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("SO301000");
+        await run.Test.OpenAsync("SO301000");
 
-        await run.Test.SetStepAsync("Order.Description", "lab check");
+        await run.Test.SetAsync("Order.Description", "lab check");
 
         HostReply host = await _lab.AskAsync(session, "get", "Order.Description");
         Assert.Equal(0, set.Code);
         Assert.Equal("p\"lab check\"", host.Line);
-        await run.Test.ExpectGetStepAsync(host.Line, "Order.Description");
+        await run.Test.ExpectGetAsync(host.Line, "Order.Description");
     }
 
     [Fact]
@@ -118,9 +118,9 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
         _ = await _lab.AskAsync(session, "open", "SO301000");
         HostReply host = await _lab.AskAsync(session, "set", "Order.Nope", "x");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("SO301000");
+        await run.Test.OpenAsync("SO301000");
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.SetStepAsync("Order.Nope", "x"));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.SetAsync("Order.Nope", "x"));
 
         Assert.Equal(1, host.Code);
         Assert.Equal(host.Line, message);
@@ -130,29 +130,29 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
     public async Task Act_SaveOnTheScreen_ClicksAndTheNetStepSeesTheSaveAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("SO301000");
+        await run.Test.OpenAsync("SO301000");
 
-        await run.Test.ActStepAsync("save");
+        await run.Test.ActAsync("save");
 
-        await run.Test.ExpectNetStepAsync("*save*", "status", 1, new NetExpect("POST", 200, "p\"Saved\""));
+        await run.Test.ExpectNetAsync("*save*", "status", 1, new NetExpect("POST", 200, "p\"Saved\""));
     }
 
     [Fact]
     public async Task ExpectFresh_OnAFreshScreen_PassesAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("SO301000");
+        await run.Test.OpenAsync("SO301000");
 
-        await run.Test.ExpectFreshStepAsync();
+        await run.Test.ExpectFreshAsync();
     }
 
     [Fact]
     public async Task ExpectFresh_OnTheLabPageWithTheLayer_PassesAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
-        await run.Test.ExpectFreshStepAsync();
+        await run.Test.ExpectFreshAsync();
     }
 
     // A deploy moves the build for good, and a page that is opened afterwards is fresh again: the tests
@@ -163,12 +163,12 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
     {
         _ = await _lab.AskAsync("fresh-acuui", "open", "SO301000");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("SO301000");
-        await run.Test.ExpectFreshStepAsync();
+        await run.Test.OpenAsync("SO301000");
+        await run.Test.ExpectFreshAsync();
         await _lab.Fixture.DeployAsync();
 
         HostReply host = await _lab.AskAsync("fresh-acuui", "cache");
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectFreshStepAsync());
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectFreshAsync());
 
         Assert.Equal(1, host.Code);
         Assert.Contains("stale=yes", host.Line, StringComparison.Ordinal);

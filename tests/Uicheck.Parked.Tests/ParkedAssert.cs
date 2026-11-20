@@ -36,11 +36,11 @@ internal static class ParkedAssert
         HostReply host = await lab.AskAsync(session, "get", address);
         if (host.Code is 0)
         {
-            await test.ExpectGetStepAsync(host.Line, address);
+            await test.ExpectGetAsync(host.Line, address);
             return;
         }
 
-        string message = await FailureAsync(async () => await test.ExpectGetStepAsync("p\"x\"", address));
+        string message = await FailureAsync(async () => await test.ExpectGetAsync("p\"x\"", address));
         Assert.Equal(host.Line, message);
     }
 }

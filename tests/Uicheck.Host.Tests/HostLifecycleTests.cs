@@ -26,7 +26,7 @@ public sealed partial class HostLifecycleTests
         for (int round = 0; round < 30 && !busy.Exists(reply => BusyLine.IsMatch(reply.Line)); round++)
         {
             HostReply[] replies = await Task.WhenAll(
-                Enumerable.Range(0, 100).Select(async _ => await Wire.AskAsync(host.Paths, "default", "ping")));
+                Enumerable.Range(0, 100).Select(async _ => await Wire.AskAsync(host.Paths, "default", 10_000, "ping")));
             Assert.All(replies, reply => Assert.True(reply.Code is 0 or 4, reply.Line));
             busy.AddRange(replies.Where(reply => reply.Code is 4));
         }
@@ -45,7 +45,7 @@ public sealed partial class HostLifecycleTests
         await using RunningHost host = await RunningHost.StartAsync(state);
 
         HostReply[] replies = await Task.WhenAll(
-            Enumerable.Range(0, 50).Select(async _ => await Wire.AskAsync(host.Paths, "default", "ping")));
+            Enumerable.Range(0, 50).Select(async _ => await Wire.AskAsync(host.Paths, "default", 10_000, "ping")));
 
         Assert.Equal(50, replies.Length);
         Assert.All(replies, reply => Assert.Equal(0, reply.Code));
@@ -60,7 +60,7 @@ public sealed partial class HostLifecycleTests
         int answered = 0;
         for (int index = 0; index < 200; index++)
         {
-            HostReply reply = await Wire.AskAsync(host.Paths, "default", "ping");
+            HostReply reply = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
             if (reply.Code is 0)
             {
                 answered++;
@@ -78,7 +78,7 @@ public sealed partial class HostLifecycleTests
         using HostServer second = new(state.Paths, new HostOptions(), Environment.ProcessId + 1);
 
         HostOutcome outcome = await second.RunAsync(TestContext.Current.CancellationToken);
-        HostReply stillServing = await Wire.AskAsync(first.Paths, "default", "ping");
+        HostReply stillServing = await Wire.AskAsync(first.Paths, "default", 10_000, "ping");
 
         Assert.Equal(3, outcome.Code);
         Assert.Equal(
@@ -96,7 +96,7 @@ public sealed partial class HostLifecycleTests
         await first.DisposeAsync();
 
         await using RunningHost second = await RunningHost.StartAsync(state);
-        HostReply reply = await Wire.AskAsync(second.Paths, "default", "ping");
+        HostReply reply = await Wire.AskAsync(second.Paths, "default", 10_000, "ping");
 
         Assert.True(left);
         Assert.False(second.Outcome.IsCompleted);
@@ -111,7 +111,7 @@ public sealed partial class HostLifecycleTests
         await File.WriteAllTextAsync(state.Paths.SocketPath, "stale", TestContext.Current.CancellationToken);
 
         await using RunningHost host = await RunningHost.StartAsync(state);
-        HostReply reply = await Wire.AskAsync(host.Paths, "default", "ping");
+        HostReply reply = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
 
         Assert.False(host.Outcome.IsCompleted);
         Assert.Equal(0, reply.Code);
@@ -141,7 +141,8 @@ public sealed partial class HostLifecycleTests
     public async Task Idle_ARequestLongerThanTheIdleTimeout_KeepsTheHostUp_ThenItLeavesAfterTheAnswerAsync()
     {
         using TempState state = new();
-        GateCommand wait = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        GateCommand wait = new(started);
         await using RunningHost host = await RunningHost.StartAsync(
             state,
             new HostOptions
@@ -150,8 +151,8 @@ public sealed partial class HostLifecycleTests
                 BrowserFactory = _ => (new FakeBrowser(), [wait]),
             });
 
-        Task<HostReply> running = Wire.AskAsync(host.Paths, "default", "wait");
-        await wait.Started.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System, TestContext.Current.CancellationToken);
+        Task<HostReply> running = Wire.AskAsync(host.Paths, "default", 10_000, "wait");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System, TestContext.Current.CancellationToken);
         await Task.Delay(TimeSpan.FromSeconds(3), TimeProvider.System, TestContext.Current.CancellationToken);
         bool upWhileRunning = !host.Outcome.IsCompleted;
         wait.Release();
@@ -185,7 +186,7 @@ public sealed partial class HostLifecycleTests
         Stopwatch held = Stopwatch.StartNew();
 
         // The silent connection is open while the other client is served; the drop comes seconds later.
-        HostReply served = await Wire.AskAsync(host.Paths, "default", "ping");
+        HostReply served = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
         TimeSpan servedAfter = held.Elapsed;
         int received = await ReadUntilDroppedAsync(silent).WaitAsync(
             TimeSpan.FromSeconds(20),
@@ -219,7 +220,7 @@ public sealed partial class HostLifecycleTests
             TimeProvider.System,
             TestContext.Current.CancellationToken);
         held.Stop();
-        HostReply after = await Wire.AskAsync(host.Paths, "default", "ping");
+        HostReply after = await Wire.AskAsync(host.Paths, "default", 10_000, "ping");
 
         Assert.Equal(0, received);
         Assert.InRange(held.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(12));
@@ -269,8 +270,8 @@ public sealed partial class HostLifecycleTests
         using TempState state = new();
         await using RunningHost host = await RunningHost.StartAsync(state);
 
-        _ = await Wire.AskAsync(host.Paths, "s1", "ping", "SECRET-VALUE-1");
-        _ = await Wire.AskAsync(host.Paths, "s2", "frobnicate", "SECRET-VALUE-2");
+        _ = await Wire.AskAsync(host.Paths, "s1", 10_000, "ping", "SECRET-VALUE-1");
+        _ = await Wire.AskAsync(host.Paths, "s2", 10_000, "frobnicate", "SECRET-VALUE-2");
         string[] lines = ReadLines(host.Paths.LogPath);
 
         // The start-up ping of the test kit is the first line.
@@ -343,7 +344,7 @@ public sealed partial class HostLifecycleTests
         }
 
         await using RunningHost next = await RunningHost.StartAsync(state);
-        HostReply reply = await Wire.AskAsync(next.Paths, "default", "ping");
+        HostReply reply = await Wire.AskAsync(next.Paths, "default", 10_000, "ping");
 
         Assert.Equal((3, "the host could not write its process number"), (outcome.Code, outcome.Message));
         Assert.False(socketMade);
@@ -365,9 +366,7 @@ public sealed partial class HostLifecycleTests
     public async Task Stop_ClosesTheBrowserBeforeHostPidAndTheSocketGo_AndAThrowingCloseKeepsExit0Async(bool closeThrows)
     {
         using TempState state = new();
-#pragma warning disable CA2000 // the host owns the browser: it closes it, and the test counts that close
-        ClosingBrowser browser = new(state.Paths, closeThrows);
-#pragma warning restore CA2000
+        using ClosingBrowser browser = new(state.Paths, closeThrows);
         bool upBeforeStop;
         HostReply reply;
         HostOutcome outcome;
@@ -378,7 +377,7 @@ public sealed partial class HostLifecycleTests
             new HostOptions { BrowserFactory = _ => (browser, []) }))
         {
             upBeforeStop = !host.Outcome.IsCompleted && browser.Closes is 0;
-            reply = await Wire.AskAsync(host.Paths, "default", "stop");
+            reply = await Wire.AskAsync(host.Paths, "default", 10_000, "stop");
             outcome = await host.Outcome.WaitAsync(
                 TimeSpan.FromSeconds(15),
                 TimeProvider.System,
@@ -474,14 +473,17 @@ public sealed partial class HostLifecycleTests
         public Task<IBrowserContext> NewContextAsync(BrowserNewContextOptions options) =>
             throw new InvalidOperationException("no browser in this test");
 
+        // The first close is the host's: it is written down and, for a throwing close, throws. A later one (the
+        // test's own dispose at its end) only counts.
         public void Dispose()
         {
-            if (Interlocked.Increment(ref _closes) is 1)
+            if (Interlocked.Increment(ref _closes) is not 1)
             {
-                Volatile.Write(ref _pidAtClose, File.Exists(paths.PidPath) ? 1 : 0);
-                Volatile.Write(ref _lockHeldAtClose, LockIsFree(paths) ? 0 : 1);
+                return;
             }
 
+            Volatile.Write(ref _pidAtClose, File.Exists(paths.PidPath) ? 1 : 0);
+            Volatile.Write(ref _lockHeldAtClose, LockIsFree(paths) ? 0 : 1);
             if (!closeThrows)
             {
                 return;
@@ -510,25 +512,21 @@ public sealed partial class HostLifecycleTests
         }
     }
 
-    // A command named "wait" that runs until the test releases it, then answers "waited".
-    private sealed class GateCommand : IHostCommand
+    // A command named "wait" that runs until the test releases it, then answers "waited"; the test's started completes
+    // when it runs.
+    private sealed class GateCommand(TaskCompletionSource started) : IHostCommand
     {
-        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public string Name => "wait";
-
-#pragma warning disable VSTHRD003 // the gates are tasks that the test itself completes
-        public Task Started => _started.Task;
 
         public void Release() => _ = _release.TrySetResult();
 
         public async Task<Answer> RunAsync(HostSession session, string[] args, CancellationToken cancellationToken)
         {
-            _ = _started.TrySetResult();
+            _ = started.TrySetResult();
             await _release.Task.WaitAsync(cancellationToken);
             return new Answer("waited", ExitCode.Ok);
         }
-#pragma warning restore VSTHRD003
     }
 }

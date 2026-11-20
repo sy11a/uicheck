@@ -108,7 +108,7 @@ internal static class NuGetConfigAllowList
         }
 
         // The key of each source, and whether it is a local folder.
-        Dictionary<string, bool> keys = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, bool> keys = [with(StringComparer.OrdinalIgnoreCase)];
         return SourcesRefusal(sources, parkDir, keys, folders) ?? MappingRefusal(mapping, keys);
     }
 
@@ -180,7 +180,7 @@ internal static class NuGetConfigAllowList
         }
 
         List<(string Pattern, bool IsFolder)> patterns = [];
-        HashSet<string> mapped = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> mapped = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (XmlElement source in ProjectXml.Elements(mapping).Skip(1))
         {
             if (!string.Equals(source.Name, SourceName, StringComparison.Ordinal))
@@ -328,8 +328,8 @@ internal static class NuGetConfigAllowList
     }
 
     // The whole path of a local folder relative to the directory of the park, or null when
-    // the value is a URL, a share, a variable, a rooted path (isRooted then tells) or holds a
-    // character no folder of the park holds.
+    // the value is a URL, a share, a variable, a path that is not plain relative (isRooted
+    // then tells) or holds a character no folder of the park holds.
     private static string? FolderPath(string value, string parkDir, out bool isRooted)
     {
         isRooted = false;
@@ -354,12 +354,15 @@ internal static class NuGetConfigAllowList
             return null;
         }
 
-        // A rooted path, or one relative to a drive or to the root of the current drive, would
-        // name the folder of the park from the copy too.
-        isRooted = Path.IsPathRooted(path);
-        return isRooted
-            ? null
-            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(parkDir, path)));
+        // A plain relative path names the same folder whether the park anchors it or it is
+        // only put below the park. A fully qualified path does not, and neither does one
+        // relative to a drive (C:x) or to the root of the current drive (\x) on Windows: they
+        // are read from a drive or a root of their own, and would name the folder of the park
+        // from the copy too, even where they land inside the park.
+        string anchored = Path.GetFullPath(path, parkDir);
+        isRooted = Path.IsPathFullyQualified(path)
+            || !string.Equals(anchored, Path.GetFullPath(Path.Join(parkDir, path)), StringComparison.Ordinal);
+        return isRooted ? null : Path.TrimEndingDirectorySeparator(anchored);
     }
 
     // The comparer of two folders, the way IsBelow compares the names.

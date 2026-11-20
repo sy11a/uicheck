@@ -14,7 +14,7 @@ public sealed class ToolbarScreenTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _server = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        _server = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         // Straight to the loopback server: a system proxy (Windows) must not stand in between.
         _handler = new SocketsHttpHandler { UseProxy = false };
         _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = _server.BaseAddress };

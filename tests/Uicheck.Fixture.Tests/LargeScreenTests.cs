@@ -18,7 +18,7 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _server = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        _server = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         // Straight to the loopback server: a system proxy (Windows) must not stand in between.
         _handler = new SocketsHttpHandler { UseProxy = false };
         _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = _server.BaseAddress };
@@ -56,8 +56,6 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
 
     private static Uri Rel(string path) => new(path, UriKind.Relative);
 
-    private async Task<string> GetStringAsync(string path) => await _http.GetStringAsync(Rel(path), Ct);
-
     private async Task<HttpResponseMessage> PostResponseAsync(string path, string body)
     {
         using StringContent content = new(body);
@@ -84,7 +82,7 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task Page_HasTheChromeToolbarAndSummaryAsync()
     {
-        string html = await GetStringAsync(Page);
+        string html = await _http.GetStringAsync(Rel(Page), Ct);
         string toolbar = Section(html, "<div class=\"qp-toolbar\" id=\"toolbar\"", "<div class=\"qp-toolbar-more\">");
         string summary = Section(html, "<qp-template id=\"formDocument\"", "</qp-template>");
 
@@ -114,7 +112,7 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task Page_HasSixteenEagerTabsWithOnlyDetailsShownAsync()
     {
-        string html = await GetStringAsync(Page);
+        string html = await _http.GetStringAsync(Rel(Page), Ct);
 
         Assert.Equal(16, Count(html, "<qp-tab "));
         Assert.Equal(15, Count(html, "role=\"tabpanel\" hidden>"));
@@ -130,7 +128,7 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task Page_DetailsGridHas98ColumnsFifteenShownAndTwentyRowsAsync()
     {
-        string details = Grid(await GetStringAsync(Page), "Transactions");
+        string details = Grid(await _http.GetStringAsync(Rel(Page), Ct), "Transactions");
         string[] items = [.. ItemCell.Matches(details).Select(m => m.Groups["v"].Value)];
 
         Assert.Equal(98, Count(details, "<th data-field="));
@@ -156,7 +154,7 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [InlineData("Relations", 17)]
     public async Task Page_TabGridsHaveTheirColumnsAndFewRowsAsync(string view, int columns)
     {
-        string grid = Grid(await GetStringAsync(Page), view);
+        string grid = Grid(await _http.GetStringAsync(Rel(Page), Ct), view);
 
         Assert.Equal(columns, Count(grid, "<th data-field="));
         Assert.InRange(Count(grid, "<tr data-row="), 0, 5);
@@ -165,7 +163,7 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task Page_HasTwentyFourClosedDialogsThreeWithGridsAsync()
     {
-        string html = await GetStringAsync(Page);
+        string html = await _http.GetStringAsync(Rel(Page), Ct);
         string dialogs = html[html.IndexOf("<qp-panel ", StringComparison.Ordinal)..];
 
         Assert.Equal(24, Count(html, "<qp-panel "));
@@ -179,7 +177,7 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task Page_IdsAreUniqueAsync()
     {
-        string[] ids = [.. IdAttribute.Matches(await GetStringAsync(Page)).Select(m => m.Groups["id"].Value)];
+        string[] ids = [.. IdAttribute.Matches(await _http.GetStringAsync(Rel(Page), Ct)).Select(m => m.Groups["id"].Value)];
 
         Assert.True(ids.Length > 500, ids.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(ids.Length, ids.Distinct(StringComparer.Ordinal).Count());
@@ -188,8 +186,8 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task Wrapper_NamesEverySummaryFieldAndEveryIdIsOnThePageAsync()
     {
-        string html = await GetStringAsync(Page);
-        using JsonDocument json = JsonDocument.Parse(await GetStringAsync("/ui/wrappers/SO301500"));
+        string html = await _http.GetStringAsync(Rel(Page), Ct);
+        using JsonDocument json = JsonDocument.Parse(await _http.GetStringAsync(Rel("/ui/wrappers/SO301500"), Ct));
         JsonElement root = json.RootElement;
         IEnumerable<string> summary = root.GetProperty("containers").EnumerateArray()
             .Where(c => c.GetProperty("graphView").GetString() is "Document")
@@ -340,8 +338,8 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task Bundle_CollectsTheEditedFieldsForTheSaveAsync()
     {
-        string hash = BundleSrc.Match(await GetStringAsync(Page)).Groups["hash"].Value;
-        string js = await GetStringAsync($"/Scripts/Screens/SO301500.{hash}.bundle.js");
+        string hash = BundleSrc.Match(await _http.GetStringAsync(Rel(Page), Ct)).Groups["hash"].Value;
+        string js = await _http.GetStringAsync(Rel($"/Scripts/Screens/SO301500.{hash}.bundle.js"), Ct);
 
         Assert.Contains("defaultValue", js, StringComparison.Ordinal);
         Assert.Contains("defaultChecked", js, StringComparison.Ordinal);
@@ -351,7 +349,7 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task Bundle_IsServedForTheHashOfThePageAsync()
     {
-        string hash = BundleSrc.Match(await GetStringAsync(Page)).Groups["hash"].Value;
+        string hash = BundleSrc.Match(await _http.GetStringAsync(Rel(Page), Ct)).Groups["hash"].Value;
         using HttpResponseMessage bundle = await _http.GetAsync(Rel($"/Scripts/Screens/SO301500.{hash}.bundle.js"), Ct);
         string js = await bundle.Content.ReadAsStringAsync(Ct);
 
@@ -363,8 +361,8 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
     [Fact]
     public async Task MatrixOneScreen_IsUnchangedAsync()
     {
-        string page = await GetStringAsync("/screen/SO301000");
-        string wrapper = await GetStringAsync("/ui/wrappers/SO301000");
+        string page = await _http.GetStringAsync(Rel("/screen/SO301000"), Ct);
+        string wrapper = await _http.GetStringAsync(Rel("/ui/wrappers/SO301000"), Ct);
 
         // The page at build b1: its length in bytes and SHA-256; the SHA-256 of the wrapper.
         Assert.Equal(MatrixOne, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Encoding.UTF8.GetByteCount(page)} {Sha256(page)} {Sha256(wrapper)}"));

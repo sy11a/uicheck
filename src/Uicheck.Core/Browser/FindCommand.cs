@@ -40,7 +40,7 @@ public sealed class FindCommand : BrowserCommand
             return new Answer("find needs a text", ExitCode.Usage);
         }
 
-        IPage? page = session.Browser?.Page;
+        IPage? page = session.Page;
         if (page is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);

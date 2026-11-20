@@ -20,8 +20,9 @@ public static class BrowserDesktop
     // configuration only through them (NixOS, Flatpak, some CI images), a launch without them
     // finds no font and renders every text as boxes, in the host and in the test alike. They
     // name where the fonts are, not how the desktop renders them.
-    private static readonly HashSet<string> _desktopNames = new(StringComparer.Ordinal)
-    {
+    private static readonly HashSet<string> _desktopNames =
+    [
+        with(StringComparer.Ordinal),
         "XDG_CURRENT_DESKTOP",
         "XDG_SESSION_DESKTOP",
         "XDG_SESSION_TYPE",
@@ -42,7 +43,7 @@ public static class BrowserDesktop
         "QT_AUTO_SCREEN_SCALE_FACTOR",
         "QT_FONT_DPI",
         "FONTCONFIG_SYSROOT",
-    };
+    ];
 
     /// <summary>
     /// The names of the variables of the desktop that a launch of Chromium never sees.

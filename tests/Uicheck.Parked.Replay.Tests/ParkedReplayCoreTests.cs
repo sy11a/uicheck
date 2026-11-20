@@ -25,8 +25,8 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         await using ParkedRun run = await ParkedRun.StartAsync(world);
         world.Lab.Fixture.InvalidateLoginSessions();
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.OpenStepAsync("/"));
-        string next = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync("p\"x\"", "css:#desc"));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.OpenAsync("/"));
+        string next = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetAsync("p\"x\"", "css:#desc"));
         IReadOnlyList<string> requested = world.Lab.Fixture.RequestedPaths;
         HostReply host = await world.Lab.AskAsync("expired", "open", "/");
 
@@ -51,8 +51,8 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
 
         // The login state reached the context: the page of the test is signed in without a login step.
-        await run.Test.OpenStepAsync("/__login/home");
-        await run.Test.ExpectGetStepAsync("p\"signed in\"", "css:#signed-in");
+        await run.Test.OpenAsync("/__login/home");
+        await run.Test.ExpectGetAsync("p\"signed in\"", "css:#signed-in");
     }
 
     [Fact]
@@ -61,10 +61,10 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         HostReply host = await _lab.AskAsync("core-open", "open", "/");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
 
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
         Assert.Equal(0, host.Code);
-        await run.Test.ExpectGetStepAsync("p\"Open\"", "css:#status");
+        await run.Test.ExpectGetAsync("p\"Open\"", "css:#status");
     }
 
     [Theory]
@@ -76,11 +76,11 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         HostReply host = await _lab.AskAsync("core-refused", "open", target);
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.OpenStepAsync(target));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.OpenAsync(target));
 
         Assert.NotEqual(0, host.Code);
         Assert.Equal(host.Line, message);
-        Assert.Equal(NoPage, await ParkedAssert.FailureAsync(async () => await run.Test.SetStepAsync("css:#desc", "x")));
+        Assert.Equal(NoPage, await ParkedAssert.FailureAsync(async () => await run.Test.SetAsync("css:#desc", "x")));
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         HostReply host = await _lab.AskAsync("core-notarget", "open");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.OpenStepAsync());
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.OpenAsync());
 
         Assert.Equal("open needs a URL", host.Line);
         Assert.Equal(host.Line, message);
@@ -104,13 +104,13 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
 
         Func<Task>[] steps =
         [
-            async () => await test.SetStepAsync("css:#desc", "x"),
-            async () => await test.ActStepAsync("css:#btn-save"),
-            async () => await test.ExpectGetStepAsync("p\"x\"", "css:#desc"),
-            async () => await test.ExpectNetStepAsync("*save*", "status", 1),
-            async () => await test.ExpectFreshStepAsync(),
-            async () => await test.ExpectTreeStepAsync("css:#hdr", "step1", source),
-            async () => await test.ExpectShotStepAsync("css:#hdr", "step1", source),
+            async () => await test.SetAsync("css:#desc", "x"),
+            async () => await test.ActAsync("css:#btn-save"),
+            async () => await test.ExpectGetAsync("p\"x\"", "css:#desc"),
+            async () => await test.ExpectNetAsync("*save*", "status", 1),
+            async () => await test.ExpectFreshAsync(),
+            async () => await test.ExpectTreeAsync("css:#hdr", "step1", source),
+            async () => await test.ExpectShotAsync("css:#hdr", "step1", source),
         ];
 
         foreach (Func<Task> step in steps)
@@ -127,13 +127,13 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         HostReply set = await _lab.AskAsync(session, "set", "css:#desc", "parity text");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
 
-        await run.Test.OpenStepAsync("/");
-        await run.Test.SetStepAsync("css:#desc", "parity text");
+        await run.Test.OpenAsync("/");
+        await run.Test.SetAsync("css:#desc", "parity text");
 
         HostReply host = await _lab.AskAsync(session, "get", "css:#desc");
         Assert.Equal(0, set.Code);
         Assert.Equal("p\"parity text\"", host.Line);
-        await run.Test.ExpectGetStepAsync(host.Line, "css:#desc");
+        await run.Test.ExpectGetAsync(host.Line, "css:#desc");
     }
 
     [Fact]
@@ -143,13 +143,13 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         _ = await _lab.AskAsync(session, "open", "/");
         HostReply host = await _lab.AskAsync(session, "get", "css:#hdr input");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
-        await run.Test.ExpectGetStepAsync(host.Line, "css:#hdr input");
+        await run.Test.ExpectGetAsync(host.Line, "css:#hdr input");
 
         Assert.Matches(FirstOfMany, host.Line);
         string wrong = host.Line.Replace("(1 of ", "(1 of 9", StringComparison.Ordinal);
-        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync(wrong, "css:#hdr input"));
+        _ = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetAsync(wrong, "css:#hdr input"));
     }
 
     [Theory]
@@ -163,7 +163,7 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         string session = "core-form-" + Guid.NewGuid().ToString("N");
         _ = await _lab.AskAsync(session, "open", "/");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
         await ParkedAssert.ParityOfGetAsync(_lab, session, run.Test, address);
     }
@@ -172,9 +172,9 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
     public async Task Get_ABareWordWithManyMatches_FailsAmbiguousWithoutARefAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync("p\"x\"", "ITM-"));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetAsync("p\"x\"", "ITM-"));
 
         Assert.Matches(BareAmbiguous, message);
     }
@@ -185,7 +185,7 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         const string session = "core-none";
         _ = await _lab.AskAsync(session, "open", "/");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
         await ParkedAssert.ParityOfGetAsync(_lab, session, run.Test, "Nothingness");
         HostReply host = await _lab.AskAsync(session, "get", "Nothingness");
@@ -199,27 +199,27 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         const string session = "core-missing";
         _ = await _lab.AskAsync(session, "open", "/");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
         await ParkedAssert.ParityOfGetAsync(_lab, session, run.Test, "css:#nope");
         HostReply set = await _lab.AskAsync(session, "set", "css:#nope", "x");
         HostReply act = await _lab.AskAsync(session, "act", "css:#nope");
 
         Assert.Equal(1, set.Code);
-        Assert.Equal(set.Line, await ParkedAssert.FailureAsync(async () => await run.Test.SetStepAsync("css:#nope", "x")));
+        Assert.Equal(set.Line, await ParkedAssert.FailureAsync(async () => await run.Test.SetAsync("css:#nope", "x")));
         Assert.Equal(1, act.Code);
-        Assert.Equal(act.Line, await ParkedAssert.FailureAsync(async () => await run.Test.ActStepAsync("css:#nope")));
+        Assert.Equal(act.Line, await ParkedAssert.FailureAsync(async () => await run.Test.ActAsync("css:#nope")));
     }
 
     [Fact]
     public async Task ARefAddress_FailsWithRefNeedsASessionInEveryElementHelperAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
-        Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync("p\"x\"", "ref:e12")));
-        Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.SetStepAsync("ref:e12", "x")));
-        Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.ActStepAsync("ref:e12")));
+        Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetAsync("p\"x\"", "ref:e12")));
+        Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.SetAsync("ref:e12", "x")));
+        Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.ActAsync("ref:e12")));
     }
 
     // #105: park replays a ref step with the css address of the locator the journal recorded for it. That address,
@@ -246,20 +246,20 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         Assert.False(string.IsNullOrWhiteSpace(locator), "the journal holds the locator of the ref");
 
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
-        await run.Test.SetStepAsync("css:#desc", "via ref");
+        await run.Test.OpenAsync("/");
+        await run.Test.SetAsync("css:#desc", "via ref");
 
-        await run.Test.ExpectGetStepAsync(get.Line, "css:" + locator);
-        Assert.Equal("ref needs a session: e1", await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync(get.Line, "ref:e1")));
+        await run.Test.ExpectGetAsync(get.Line, "css:" + locator);
+        Assert.Equal("ref needs a session: e1", await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetAsync(get.Line, "ref:e1")));
     }
 
     [Fact]
     public async Task ExpectGet_AWrongExpectation_FailsAndNamesBothValuesAsync()
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
-        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetStepAsync("p\"Closed\"", "css:#status"));
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectGetAsync("p\"Closed\"", "css:#status"));
 
         Assert.Contains("Closed", message, StringComparison.Ordinal);
         Assert.Contains("Open", message, StringComparison.Ordinal);
@@ -272,13 +272,13 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         _ = await _lab.AskAsync(session, "open", "/");
         HostReply host = await _lab.AskAsync(session, "act", "role:button[name=\"Save\"]");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
-        await run.Test.OpenStepAsync("/");
+        await run.Test.OpenAsync("/");
 
-        await run.Test.ActStepAsync("role:button[name=\"Save\"]");
+        await run.Test.ActAsync("role:button[name=\"Save\"]");
 
         Assert.Equal(0, host.Code);
         Assert.StartsWith("clicked ", host.Line, StringComparison.Ordinal);
-        await run.Test.ExpectNetStepAsync("*save*", "status", 1, new Uicheck.Testing.NetExpect("POST", 200, "p\"Saved\""));
-        await run.Test.ExpectGetStepAsync("p\"Saved\"", "css:#status");
+        await run.Test.ExpectNetAsync("*save*", "status", 1, new Uicheck.Testing.NetExpect("POST", 200, "p\"Saved\""));
+        await run.Test.ExpectGetAsync("p\"Saved\"", "css:#status");
     }
 }

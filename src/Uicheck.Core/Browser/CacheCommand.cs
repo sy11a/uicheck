@@ -83,11 +83,19 @@ public sealed class CacheCommand : BrowserCommand
             // and every argument but the clear.
             SiteProfile profile = session.Context.Options.Profile!;
             bool blank = args is [_, CacheClear.BlankArgument];
-            return await CacheClear.RunAsync(session, _host, profile, blank, cancellationToken).ConfigureAwait(false);
+            return await CacheClear.RunAsync(
+                session,
+                _host,
+                profile,
+                blank,
+                CacheClear.Deadline,
+                step: null,
+                cancellationToken)
+                .ConfigureAwait(false);
         }
 
         return await RunOnPageAsync(
-            session.Browser?.Page,
+            session.Page,
             session.Context.Site,
             session.Context.Options.Profile,
             session.Context.Options.SiteLayer,
@@ -215,7 +223,7 @@ public sealed class CacheCommand : BrowserCommand
         }
 
         bool path = screen || !IsSite(expected, profile);
-        IPage? page = session.Browser?.Page;
+        IPage? page = session.Page;
         if (page is not null && !IsOn(page, expected, path))
         {
             return Left();

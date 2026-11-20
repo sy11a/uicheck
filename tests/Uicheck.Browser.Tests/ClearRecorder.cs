@@ -8,9 +8,7 @@ namespace Uicheck.Browser.Tests;
 // A context whose protocol sessions write down the origin of every Storage.clearDataForOrigin they send: every member
 // goes to the real context, and a protocol session it makes is wrapped the same way, so the argument the clear gives the
 // browser can be read. A proxy made at run time derives from this class, so it is not sealed.
-#pragma warning disable MA0053, CA1852 // DispatchProxy derives from it at run time
 internal class ClearRecorder : DispatchProxy
-#pragma warning restore MA0053, CA1852
 {
     private const string ClearForOrigin = "Storage.clearDataForOrigin";
 
@@ -40,30 +38,35 @@ internal class ClearRecorder : DispatchProxy
             origins.Enqueue(origin as string ?? "(not a string)");
         }
 
+        if (targetMethod.Name is "NewCDPSessionAsync")
+        {
+            return WrapAsync(targetMethod, args, origins);
+        }
+
+        return Call(targetMethod, args);
+    }
+
+    // The protocol session the real context makes, wrapped the same way.
+    private async Task<ICDPSession> WrapAsync(MethodInfo targetMethod, object?[]? args, ConcurrentQueue<string> origins)
+    {
+        ICDPSession real = await (Task<ICDPSession>)Call(targetMethod, args)!;
+        ICDPSession proxy = Create<ICDPSession, ClearRecorder>();
+        ((ClearRecorder)(object)proxy).Hold(real, origins);
+        return proxy;
+    }
+
+    // The member of the real object, which throws what the real member throws.
+    private object? Call(MethodInfo targetMethod, object?[]? args)
+    {
         try
         {
-            object? result = targetMethod.Invoke(_real, args);
-#pragma warning disable CA2000 // the task goes to the caller of the proxy, as the task of the real context would
-            return targetMethod.Name is "NewCDPSessionAsync" && result is Task<ICDPSession> made
-                ? WrapAsync(made, origins)
-                : result;
-#pragma warning restore CA2000
+            return targetMethod.Invoke(_real, args);
         }
         catch (TargetInvocationException exception) when (exception.InnerException is not null)
         {
             ExceptionDispatchInfo.Throw(exception.InnerException);
             throw;
         }
-    }
-
-    private static async Task<ICDPSession> WrapAsync(Task<ICDPSession> made, ConcurrentQueue<string> origins)
-    {
-#pragma warning disable VSTHRD003 // the task of the real context, which the caller of the proxy would await itself
-        ICDPSession real = await made;
-#pragma warning restore VSTHRD003
-        ICDPSession proxy = Create<ICDPSession, ClearRecorder>();
-        ((ClearRecorder)(object)proxy).Hold(real, origins);
-        return proxy;
     }
 
     private void Hold(object real, ConcurrentQueue<string> origins)

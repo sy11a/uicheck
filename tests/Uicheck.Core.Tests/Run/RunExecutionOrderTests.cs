@@ -44,7 +44,7 @@ public sealed class RunExecutionOrderTests : IDisposable
     {
         FakeTestRunner runner = new((request, _) => Task.FromResult(Answer(request)));
 
-        _ = await _world.RunAsync(runner);
+        _ = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         string run = _world.OnlyRun();
         string copy = Path.Combine(run, "build");
@@ -94,7 +94,7 @@ public sealed class RunExecutionOrderTests : IDisposable
     {
         FakeTestRunner runner = new((request, _) => Task.FromResult(Answer(request)));
 
-        _ = await _world.RunAsync(runner, _world.Request(timeoutSeconds: 120));
+        _ = await _world.Execution(runner).RunAsync(_world.Request(timeoutSeconds: 120), TestContext.Current.CancellationToken);
 
         Assert.Equal(2, runner.Requests.Count);
         Assert.All(runner.Requests, request =>
@@ -109,7 +109,7 @@ public sealed class RunExecutionOrderTests : IDisposable
     {
         FakeTestRunner runner = new((request, _) => Task.FromResult(Answer(request)));
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         string run = _world.OnlyRun();
         Assert.Null(outcome.Refusal);
@@ -156,7 +156,7 @@ public sealed class RunExecutionOrderTests : IDisposable
             return Answer(request);
         });
 
-        RunOutcome outcome = await _world.RunAsync(runner);
+        RunOutcome outcome = await _world.Execution(runner).RunAsync(_world.Request(), TestContext.Current.CancellationToken);
 
         string run = _world.OnlyRun();
         Assert.Null(outcome.Refusal);
@@ -177,7 +177,7 @@ public sealed class RunExecutionOrderTests : IDisposable
     {
         FakeTestRunner runner = FakeTestRunner.Passing();
 
-        _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await _world.RunAsync(runner, _world.Request(seconds)));
+        _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await _world.Execution(runner).RunAsync(_world.Request(seconds), TestContext.Current.CancellationToken));
 
         Assert.Empty(runner.Requests);
         Assert.False(File.Exists(Path.Combine(_world.State, RunLock.FileName)));
@@ -188,7 +188,7 @@ public sealed class RunExecutionOrderTests : IDisposable
     [InlineData(7200)]
     public async Task Run_ABudgetAtTheEndsOfItsRange_RunsAsync(int seconds)
     {
-        RunOutcome outcome = await _world.RunAsync(FakeTestRunner.Passing(), _world.Request(seconds));
+        RunOutcome outcome = await _world.Execution(FakeTestRunner.Passing()).RunAsync(_world.Request(seconds), TestContext.Current.CancellationToken);
 
         Assert.Null(outcome.Refusal);
     }

@@ -11,7 +11,7 @@ public sealed class AcuuiOriginTests
     public async Task ViewField_OnAScreenPathOfAnotherOrigin_IsNotResolvedByTheLayerAsync()
     {
         await using LabHost lab = await LabHost.StartAsync(login: true, withBuild: false, acuui: true);
-        await using FixtureServer other = await FixtureServer.StartAsync(TestContext.Current.CancellationToken);
+        await using FixtureServer other = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         Assert.NotEqual(lab.Fixture.BaseAddress.Authority, other.BaseAddress.Authority, StringComparer.Ordinal);
 
         HostReply own = await lab.AskAsync("o", "open", "SO301000");

@@ -48,28 +48,8 @@ internal static class CacheClear
     private const string Closed = "browser closed: run the command again";
 
     // The deadline of the whole clear: the open of the fresh context, the close of the old
-    // one and the reopen of the page all count against it.
-    private static readonly TimeSpan _deadline = TimeSpan.FromSeconds(45);
-
-    /// <summary>
-    /// Clears the cache of the browser for the session and gives it a fresh context.
-    /// </summary>
-    /// <param name="session">The session whose context is replaced.</param>
-    /// <param name="host">The browser of the host.</param>
-    /// <param name="profile">The profile of the site.</param>
-    /// <param name="blank">
-    /// True when the page goes to <c>about:blank</c> before the clear and the fresh page stays
-    /// there (see <see cref="BlankArgument"/>).
-    /// </param>
-    /// <param name="cancellationToken">The token that stops the command.</param>
-    /// <returns>The answer of the command.</returns>
-    internal static async Task<Answer> RunAsync(
-        HostSession session,
-        IHostBrowser host,
-        SiteProfile profile,
-        bool blank,
-        CancellationToken cancellationToken) =>
-        await RunAsync(session, host, profile, blank, _deadline, step: null, cancellationToken).ConfigureAwait(false);
+    // one and the reopen of the page all count against it. The cache command passes it.
+    internal static TimeSpan Deadline { get; } = TimeSpan.FromSeconds(45);
 
     /// <summary>
     /// Clears the cache of the browser for the session with the deadline given: the one path
@@ -189,7 +169,11 @@ internal static class CacheClear
         CancellationToken cancellationToken,
         CancellationToken token)
     {
-        await HandOverAsync(session, old, fresh, token).ConfigureAwait(false);
+        TakeFresh(session, fresh);
+
+        // The old context closes: it is waited for the same short time as the close of a
+        // restart, and goes on alone after it.
+        await old.CloseAsync(token).ConfigureAwait(false);
         if (url is null)
         {
             // A blank clear: the fresh page stays blank, and the next open sends it on.
@@ -197,6 +181,19 @@ internal static class CacheClear
             return Cleared(SiteOrigin.Of(profile.BaseUrl));
         }
 
+        return await ReopenAsync(session, fresh, url, profile, cancellationToken, token).ConfigureAwait(false);
+    }
+
+    // The fresh page goes where the old one was. Only a fresh page that is gone sends the
+    // session down the path of a dead page; any other failure of the page is the command's.
+    private static async Task<Answer> ReopenAsync(
+        HostSession session,
+        SessionBrowser fresh,
+        Uri url,
+        SiteProfile profile,
+        CancellationToken cancellationToken,
+        CancellationToken token)
+    {
         Task<IResponse?>? navigation = null;
         try
         {
@@ -249,9 +246,8 @@ internal static class CacheClear
         }
     }
 
-    // The session holds the fresh browser, and the old context is closed.
-    private static async Task HandOverAsync(
-        HostSession session, ISessionBrowser old, SessionBrowser fresh, CancellationToken token)
+    // The session takes the fresh browser.
+    private static void TakeFresh(HostSession session, SessionBrowser fresh)
     {
         session.Browser = fresh;
 
@@ -260,23 +256,6 @@ internal static class CacheClear
         session.ResetRefs();
         fresh.Reset();
         _ = session.NextMark();
-        await CloseAsync(old, token).ConfigureAwait(false);
-    }
-
-    // Closes the old context of the session. The close holds the queue of the host: it is
-    // waited for the same short time as the close of a restart, and goes on alone after it.
-    private static async Task CloseAsync(ISessionBrowser old, CancellationToken token)
-    {
-        if (old is SessionBrowser browser)
-        {
-            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(BrowserCommand.CloseTimeout);
-            await browser.CloseAsync(deadline.Token).ConfigureAwait(false);
-        }
-        else
-        {
-            old.Dispose();
-        }
     }
 
     // The fresh page did not come back where the old one was. The session keeps the fresh
