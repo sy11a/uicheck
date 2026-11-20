@@ -1,22 +1,19 @@
-# Handoff: sy11a_uicheck (2026-11-19 late evening; operator's triage done, nothing approved open)
+# Handoff (2026-11-20 ~23:30; model comparison done, skill fix merged)
 
 ## Position
-- master `441e67b`. Operator 2026-11-19: "close what not important, fix that important; focus: lower token spend on
-  uicheck and better Acumatica operation through the browser".
-  - Closed not planned: #163 #164 #165 #170.
-  - Merged: #182 (#178 `expect` numbers are JSON numbers; #179 acuui skill: a given step runs with its address as
-    written), #183 (#177 test sweep of stale `/tmp/uct-*`), #184 (#162 `open` retries one failed navigation after
-    2 s; Browser suite 331/331).
-- Open `decision:do`: only #121 (its work is done; the operator may close it).
-- VM promto-twin: other sessions use it; not this session's to stop.
+- Model comparison on the real site done: 180 runs (R1-R4 x uicheck, uicheck-inline, agent-plan, pw-mcp, pw-cli
+  x 3 reps x Haiku/Sonnet/Opus), merged as sy11a/sy11a_investigations#99 (note G "Matrix 5", results/summary.md
+  "Per model"). Headline: uicheck on Haiku 12/12 at $0.004 a run; totals Haiku $0.27, Sonnet $2.54, Opus $6.47.
+  Summary posted on #139.
+- Follow-up merged: #191, SKILL.acuui.md says a lookup's value is its code (the R2 `UPSGROUND - UPS Ground` miss).
+- Lab user on the VM: `uiclab` (roles UICLAB = SO301000 Edit only, and branch access role BRANCH HQ, needed to see
+  PRODWHOLE orders); ~/.config/sy11a-acu/lab.user, uiclab.pass (0600). VM shut down, acu-tunnel stopped.
 
 ## Next step
-1. Nothing approved is open: check `gh issue list --label decision:do --state open` and take any new one.
-2. Measuring the three fixes on the real site (agent-plan R1-R4 rerun) is the operator's call; recipe in
-   `git show 3bded23:docs/handoff/next-session.md`.
+- Optional: rerun R2 (all arms, haiku) after #191 to confirm the lookup bullet fixes the miss
+  (`~/.cache/uic-models/boot.sh` unit, then run.py --tasks R2 --model haiku --rerun as in ~/.cache/uic-models/matrix.sh).
+- Run triage of open `needs-decision` issues at session start (CLAUDE.md decision gate).
 
-## Open questions
-- #139: Q3, Q4, Q7, Q8; spec 9 "keep only what paid off" (plan-run pays off, agent-plan only on tokens).
-- Lab runs put a NuGet `packages/` copy into `<stateDir>/packages` on the tmpfs (`RunEnvironment.cs:106,206`);
-  moving it needs a production change (not filed; operator's call).
-- VM boot rule 9 GiB vs the 6 GB VM (operator's call).
+## Open (operator's)
+- Lab-run `packages/` copy on tmpfs (RunEnvironment.cs:106,206).
+- prices.json in the harness still holds assumed prices (Sonnet's recomputed cost is flagged); the client cost is used.
