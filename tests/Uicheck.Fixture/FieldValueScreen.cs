@@ -31,13 +31,26 @@ namespace Uicheck.Fixture;
 //
 // The page is at /screen/FV301000, its wrapper at /ui/wrappers/FV301000. A click anywhere writes the tag name of its
 // target in #fv-last-click (shown), so a test reads what a click hit.
+//
+// The fault switches (ScreenFaults), each off on a fresh site:
+// - SelectorShowsDescription: Ship Via shows UPS Ground only, and the page fetches /api/screen/FV301000/load, whose
+//   answer carries the code UPSGROUND.
+// - AlternateOdd: External Ref holds EXT-1 on an odd load of the page and EXT-2 on an even one.
+// - TurnRightAfter: Customer Order shows PO-00 at load and PO-77 that long after.
 internal static class FieldValueScreen
 {
     public const string Id = "FV301000";
     public const string PagePath = "/screen/" + Id;
     public const string WrapperPath = "/ui/wrappers/" + Id;
+    public const string LoadPath = "/api/screen/" + Id + "/load";
 
     public const string ShipVia = "UPSGROUND - UPS Ground";
+    public const string ShipViaCode = "UPSGROUND";
+    public const string ShipViaDescription = "UPS Ground";
+    public const string ExternalRef = "EXT-1";
+    public const string ExternalRefEven = "EXT-2";
+    public const string CustomerOrder = "PO-77";
+    public const string CustomerOrderEarly = "PO-00";
     public const string RequestedOn = "9/8/2014";
     public const string PickShown = "the shown one";
     public const string LateValue = "arrived late";
@@ -45,16 +58,20 @@ internal static class FieldValueScreen
     public const int WrapperWidth = 420;
     public const int WrapperHeight = 72;
 
-    private static readonly Lazy<string> _wrapper = new(() => BuildWrapper());
-    private static readonly Lazy<string> _page = new(() => BuildPage());
+    // The load answer of the page: the code of the selector, not its shown text.
+    private const string LoadJson = "{\"view\":\"CurrentDocument\",\"fields\":{\"ShipVia\":\"" + ShipViaCode + "\"}}";
 
-    // The page or the wrapper of a GET of a path: the body and its content type, or null.
-    public static (string Body, string ContentType)? Serve(string path)
+    private static readonly Lazy<string> _wrapper = new(() => BuildWrapper());
+    private static readonly Lazy<string> _page = new(() => BuildPage(ScreenFaults.None));
+
+    // The page, the wrapper or the load answer of a GET of a path: the body and its content type, or null.
+    public static (string Body, string ContentType)? Serve(string path, ScreenFaults faults)
     {
         return path switch
         {
-            PagePath => (_page.Value, "text/html; charset=utf-8"),
+            PagePath => (faults.TouchesFieldScreen ? BuildPage(faults) : _page.Value, "text/html; charset=utf-8"),
             WrapperPath => (_wrapper.Value, "application/json"),
+            LoadPath => (LoadJson, "application/json"),
             _ => null,
         };
     }
@@ -125,12 +142,12 @@ internal static class FieldValueScreen
 
     public static string FieldId(string view, string name) => "ed" + view + "-" + name;
 
-    private static string BuildPage()
+    private static string BuildPage(ScreenFaults faults)
     {
         StringBuilder sb = new();
         AppendHead(sb);
-        AppendFields(sb);
-        AppendRest(sb);
+        AppendFields(sb, faults);
+        AppendRest(sb, faults);
         return sb.ToString();
     }
 
@@ -147,15 +164,18 @@ internal static class FieldValueScreen
             .Append("</style></head><body data-screen=\"").Append(Id).Append("\">\n");
     }
 
-    private static void AppendFields(StringBuilder sb)
+    private static void AppendFields(StringBuilder sb, ScreenFaults faults)
     {
         sb.Append("<div id=\"fv-tools\"><button id=\"fv-add-late\" type=\"button\">Add late value</button>")
             .Append("<span id=\"fv-last-click\">none</span></div>\n");
 
+        string shipVia = faults.SelectorShowsDescription ? ShipViaDescription : ShipVia;
+        string externalRef = faults.AlternateOdd is false ? ExternalRefEven : ExternalRef;
+        string customerOrder = faults.TurnRightAfter is null ? CustomerOrder : CustomerOrderEarly;
         sb.Append("<fieldset id=\"fsCurrentDocument\" wg-container=\"CurrentDocument_fsCurrentDocument\">");
         sb.Append(Wrapped("CurrentDocument", "ShipVia", "Ship Via",
-            "<qp-selector><input type=\"text\" value=\"" + LabData.Html(ShipVia) + "\"></qp-selector>"
-            + "<input type=\"hidden\" value=\"UPSGROUND\">"));
+            "<qp-selector><input type=\"text\" value=\"" + LabData.Html(shipVia) + "\"></qp-selector>"
+            + "<input type=\"hidden\" value=\"" + ShipViaCode + "\">"));
         sb.Append(Wrapped("CurrentDocument", "Residential", "Residential Delivery",
             "<qp-check-box><input type=\"checkbox\"></qp-check-box>"));
         sb.Append(Wrapped("CurrentDocument", "RequestedOn", "Requested On",
@@ -170,18 +190,18 @@ internal static class FieldValueScreen
         sb.Append(Wrapped("CurrentDocument", "EmptyField", "Empty Field", "<span class=\"read-only\">no control here</span>"));
         sb.Append(Wrapped("CurrentDocument", "LateValue", "Late Value", string.Empty));
         sb.Append(Wrapped("CurrentDocument", "ExternalRef", "External Ref",
-            "<input type=\"text\" aria-label=\"External Ref\" value=\"EXT-1\">"));
+            "<input type=\"text\" aria-label=\"External Ref\" value=\"" + externalRef + "\">"));
 
         // Ship To: the element of the id is the input itself, and its label is tied to it.
         string shipTo = FieldId("CurrentDocument", "ShipTo");
         sb.Append("<div><label for=\"").Append(shipTo).Append("\">Ship To</label><input id=\"").Append(shipTo)
             .Append("\" type=\"text\" value=\"Main Office\"></div>");
-        sb.Append(Wrapped("CurrentDocument", "CustomerOrder", "Customer Order Nbr.", "<input type=\"text\" value=\"PO-77\">"));
+        sb.Append(Wrapped("CurrentDocument", "CustomerOrder", "Customer Order Nbr.", "<input type=\"text\" value=\"" + customerOrder + "\">"));
         sb.Append(Wrapped("CurrentDocument", "Phone", "Contact Phone", "<input type=\"text\" value=\"555-0100\">"));
         sb.Append("</fieldset>\n");
     }
 
-    private static void AppendRest(StringBuilder sb)
+    private static void AppendRest(StringBuilder sb, ScreenFaults faults)
     {
         sb.Append("<fieldset id=\"fsBillingContact\" wg-container=\"BillingContact_fsBillingContact\">")
             .Append(Wrapped("BillingContact", "Phone", "Contact Phone", "<input type=\"text\" value=\"555-0199\">"))
@@ -201,7 +221,7 @@ internal static class FieldValueScreen
             .Append(Wrapped("Delivery", "CarrierCode", "Carrier Code", "<input type=\"text\" value=\"DHL-EXPRESS\">"))
             .Append("</fieldset></qp-tab>\n</qp-tabbar>\n");
 
-        sb.Append("<script>").Append(Script()).Append("</script></body></html>");
+        sb.Append("<script>").Append(Script(faults)).Append("</script></body></html>");
     }
 
     // A field as a Modern UI screen gives it: the id on a wrapper div, the label tied to that div (no name for the
@@ -214,11 +234,20 @@ internal static class FieldValueScreen
     }
 
     // The click on a tab header shows its tab and hides the others; the button of the late field adds its input after
-    // a pause; every click writes the tag name of its target.
-    private static string Script()
+    // a pause; every click writes the tag name of its target. With the faults: the page fetches its load answer, and
+    // Customer Order turns right after its delay.
+    private static string Script(ScreenFaults faults)
     {
         string late = FieldId("CurrentDocument", "LateValue");
-        return "(function(){"
+        string load = faults.SelectorShowsDescription
+            ? "fetch('" + LoadPath + "').then(function(r){return r.text();}).catch(function(){});"
+            : string.Empty;
+        string turn = faults.TurnRightAfter is TimeSpan after
+            ? "setTimeout(function(){var c=document.querySelector('#" + FieldId("CurrentDocument", "CustomerOrder") + " input');"
+                + "c.setAttribute('value','" + CustomerOrder + "');c.value='" + CustomerOrder + "';},"
+                + ((long)after.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + ");"
+            : string.Empty;
+        return "(function(){" + load + turn
             + "document.addEventListener('click',function(e){"
             + "document.getElementById('fv-last-click').textContent=e.target.tagName;"
             + "var h=e.target.closest('[tabid]');if(!h){return;}"

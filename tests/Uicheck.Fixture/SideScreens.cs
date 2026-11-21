@@ -6,21 +6,22 @@ namespace Uicheck.Fixture;
 // GET only) and the screen with the markup of a real grid (GridScreen, GET only).
 internal static class SideScreens
 {
-    // The status, the body and the content type of a request, or null when no such screen has the path.
-    public static (int Status, string Body, string ContentType)? Serve(string method, string path, TimeSpan buildDelay)
+    // The status, the body and the content type of a request, or null when no such screen has the path. The faults are
+    // the switches of the site at the time of the request (ScreenFaults.None: none is on).
+    public static (int Status, string Body, string ContentType)? Serve(string method, string path, TimeSpan buildDelay, ScreenFaults faults)
     {
-        if (ToolbarScreen.Serve(method, path) is { } toolbar)
+        if (ToolbarScreen.Serve(method, path, faults) is { } toolbar)
         {
             return toolbar;
         }
 
-        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && TabScreen.Serve(path) is (string page, string type))
+        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && TabScreen.Serve(path, faults) is (string page, string type))
         {
             return (200, page, type);
         }
 
         if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
-            && FieldValueScreen.Serve(path) is (string fieldPage, string fieldType))
+            && FieldValueScreen.Serve(path, faults) is (string fieldPage, string fieldType))
         {
             return (200, fieldPage, fieldType);
         }

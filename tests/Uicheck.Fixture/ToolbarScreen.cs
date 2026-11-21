@@ -14,12 +14,17 @@ namespace Uicheck.Fixture;
 // A click on a button posts to /api/screen/TB301000/<route> (Save -> save, SaveCloseToList -> saveclose,
 // CopyPaste@SaveTemplate -> savetemplate, putOnHold -> hold, Cancel -> cancel): the server answers {"status":"Saved"}
 // and its RequestedPaths shows which one came.
+//
+// The fault switches (ScreenFaults), each off on a fresh site: ActionSwapped makes the button of Save post to the
+// route of Hold; SaveSendsFields makes the toolbar post the edited fields of the form with its command ({"command":
+// "Save","fields":{"edOrder-Description":"..."}}), and the page shows the values of Landed (a save the server applied).
 internal static class ToolbarScreen
 {
     public const string Id = "TB301000";
     public const string PagePath = "/screen/" + Id;
     public const string WrapperPath = "/ui/wrappers/" + Id;
     public const string RoutePrefix = "/api/screen/" + Id + "/";
+    public const string SaveRoute = RoutePrefix + "save";
 
     // The toolbar actions: id, actionName, displayName, the route of a click, shown on the toolbar.
     private static readonly (string Id, string ActionName, string DisplayName, string Route, bool Shown)[] _toolbar =
@@ -32,7 +37,7 @@ internal static class ToolbarScreen
     ];
 
     private static readonly Lazy<string> _wrapper = new(() => BuildWrapper());
-    private static readonly Lazy<string> _page = new(() => BuildPage());
+    private static readonly Lazy<string> _page = new(() => BuildPage(ScreenFaults.None));
 
     /// <summary>
     /// The routes a click posts to, by action name.
@@ -42,14 +47,21 @@ internal static class ToolbarScreen
 
     private static ScreenDef Content => LabData.FindScreen("SO301000")!;
 
+    // True when the id is the one of a field of the form of the page.
+    public static bool IsFormField(string id)
+    {
+        ScreenDef content = Content;
+        return content.Fields.Any(f => string.Equals(content.FieldId(f), id, StringComparison.Ordinal));
+    }
+
     // The page, the wrapper or the answer of a click of a path: the status, the body and its content type, or null.
-    public static (int Status, string Body, string ContentType)? Serve(string method, string path)
+    public static (int Status, string Body, string ContentType)? Serve(string method, string path, ScreenFaults faults)
     {
         if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
         {
             return path switch
             {
-                PagePath => (200, _page.Value, "text/html; charset=utf-8"),
+                PagePath => (200, faults.TouchesToolbar ? BuildPage(faults) : _page.Value, "text/html; charset=utf-8"),
                 WrapperPath => (200, _wrapper.Value, "application/json"),
                 _ => null,
             };
@@ -117,9 +129,13 @@ internal static class ToolbarScreen
         return root.ToJsonString();
     }
 
-    private static string BuildPage()
+    private static string BuildPage(ScreenFaults faults)
     {
         ScreenDef content = Content;
+        content = content with
+        {
+            Fields = [.. content.Fields.Select(f => faults.Landed.TryGetValue(content.FieldId(f), out string? value) ? f with { Value = value } : f)],
+        };
         static string Button(string name) =>
             "<div class=\"qp-tool-button\" data-cmd=\"" + LabData.Html(name) + "\"><i class=\"qp-icon qp-icon-" + LabData.Html(name) + "\"></i></div>";
 
@@ -130,13 +146,24 @@ internal static class ToolbarScreen
             + "<div class=\"qp-tool-button\" data-cmd=\"CopyPaste\"><i class=\"qp-icon qp-icon-CopyPaste\"></i></div>"
             + "<div class=\"qp-menu\" id=\"menuCopyPaste\" hidden>" + Button("CopyPaste@SaveTemplate") + "</div>"
             + "</div>";
-        string routes = JsonSerializer.Serialize(_toolbar.ToDictionary(a => a.ActionName, a => a.Route, StringComparer.Ordinal));
-        string script = "(function(){var routes=" + routes + ";"
+        Dictionary<string, string> routeMap = _toolbar.ToDictionary(a => a.ActionName, a => a.Route, StringComparer.Ordinal);
+        if (faults.ActionSwapped)
+        {
+            routeMap["Save"] = "hold";
+        }
+
+        string routes = JsonSerializer.Serialize(routeMap);
+        string edited = faults.SaveSendsFields
+            ? "function edited(){var f={};document.querySelectorAll('fieldset input[id]').forEach(function(i){"
+                + "if(i.value!==i.defaultValue){f[i.id]=i.value;}});return f;}"
+            : string.Empty;
+        string body = faults.SaveSendsFields ? "{command:cmd,fields:edited()}" : "{command:cmd}";
+        string script = "(function(){var routes=" + routes + ";" + edited
             + "document.addEventListener('click',function(e){var b=e.target.closest('[data-cmd]');if(!b){return;}"
             + "var cmd=b.getAttribute('data-cmd');"
             + "if(cmd==='CopyPaste'){var m=document.getElementById('menuCopyPaste');if(m.hasAttribute('hidden')){m.removeAttribute('hidden');}else{m.setAttribute('hidden','');}return;}"
             + "var route=routes[cmd];if(!route){return;}window.__LAST_CMD__=cmd;"
-            + "fetch('" + RoutePrefix + "'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({command:cmd})})"
+            + "fetch('" + RoutePrefix + "'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(" + body + ")})"
             + ".then(function(r){return r.text();}).catch(function(){});});})();";
         return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>" + Id
             + " - fake Modern UI screen with real-shaped actions</title><style>[hidden]{display:none !important}"

@@ -102,10 +102,12 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private bool _saveBroken;
     private int _flakyCount;
     private long _screenBuildDelayTicks = TimeSpan.FromMilliseconds(1500).Ticks;
+    private readonly FaultSwitches _faults;
 
     private FixtureServer(WebApplication app)
     {
         _app = app;
+        _faults = new FaultSwitches(this);
         BaseAddress = new Uri("http://127.0.0.1:0");
     }
 
@@ -226,7 +228,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
             // /screen/<id> serves, its query kept. RequestedPaths holds the path as it came.
             ScreenPagePath(context);
 
-            if (await server.HandleLoadingScreenAsync(context).ConfigureAwait(false)
+            if (await server._faults.HandleAsync(context).ConfigureAwait(false)
+                || await server.HandleLoadingScreenAsync(context).ConfigureAwait(false)
                 || await server.HandleNetLabAsync(context).ConfigureAwait(false))
             {
                 return;
@@ -265,6 +268,9 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 token = "lab-session-" + _sessionCounter.ToString(CultureInfo.InvariantCulture);
                 _ = _sessions.Add(token);
             }
+
+            // A new login ends a lost login (LoseLoginAsync).
+            _faults.NewLogin();
 
             context.Response.Cookies.Append(LoginCookie, token, new CookieOptions { HttpOnly = true, Path = "/", SameSite = SameSiteMode.Lax });
             context.Response.Redirect(LoginPrefix + "home");
@@ -334,7 +340,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// Unpins the shells and repairs the save; the build stays where it is.
+    /// Unpins the shells, repairs the save and turns every fault switch off (FixtureServer.Faults); the build and the
+    /// login sessions stay where they are.
     /// </summary>
     public Task ResetSwitchesAsync()
     {
@@ -343,6 +350,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
             _pinnedBuild = null;
             _saveBroken = false;
         }
+
+        _faults.Reset();
 
         return Task.CompletedTask;
     }
@@ -485,7 +494,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     }
 
     // The request body as text, or null when it is longer than maxBytes.
-    private static async Task<string?> ReadBoundedBodyAsync(HttpContext context, int maxBytes)
+    internal static async Task<string?> ReadBoundedBodyAsync(HttpContext context, int maxBytes)
     {
         if (context.Request.ContentLength > maxBytes)
         {
@@ -589,7 +598,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     // and the screen with real-shaped actions with the routes its toolbar posts to.
     private async Task<bool> HandleLoadingScreenAsync(HttpContext context)
     {
-        if (SideScreens.Serve(context.Request.Method, context.Request.Path.Value ?? "/", ScreenBuildDelay)
+        if (_faults.ServeSideScreen(context.Request.Method, context.Request.Path.Value ?? "/", ScreenBuildDelay)
             is not (int status, string body, string contentType))
         {
             return false;
@@ -769,9 +778,15 @@ public sealed partial class FixtureServer : IAsyncDisposable
         context.Abort();
     }
 
-    // The switches: /__stale, /__break-save, /__reset, and the 500 of a broken save on both save routes.
+    // The switches: /__stale, /__break-save, /__reset, the fault switches (FixtureServer.Faults), and the 500 of a broken
+    // save on both save routes.
     private async Task<bool> HandleSwitchAsync(HttpContext context, string path, bool saveBroken)
     {
+        if (await _faults.HandleSwitchAsync(context, path).ConfigureAwait(false))
+        {
+            return true;
+        }
+
         if (path is "/__stale")
         {
             (string newBuild, string pinned) = await PinShellAsync().ConfigureAwait(false);

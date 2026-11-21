@@ -24,7 +24,8 @@ namespace Uicheck.Fixture;
 //
 // The form fields: Order Nbr. and Ship To on the summary (shown); Ship Via, Ship Date and Freight Terms on Shipping;
 // Freight Total on Totals; Approver on Approvals. The page is at /screen/TS301000, its wrapper at
-// /ui/wrappers/TS301000.
+// /ui/wrappers/TS301000. With the switch "field moved" (ScreenFaults.FieldMoved) Ship Via is on the tab Totals, while
+// the wrapper still lists it in the form of Shipping.
 internal static class TabScreen
 {
     public const string Id = "TS301000";
@@ -53,15 +54,18 @@ internal static class TabScreen
         ("Lines", string.Empty, ["LineNbr", "Notes"]),
     ];
 
+    // The field the switch "field moved" puts on the tab Totals instead of Shipping; the wrapper keeps it in Shipping.
+    public const string MovedFieldId = "edShipping-ShipVia";
+
     private static readonly Lazy<string> _wrapper = new(() => BuildWrapper());
-    private static readonly Lazy<string> _page = new(() => BuildPage());
+    private static readonly Lazy<string> _page = new(() => BuildPage(moved: false));
 
     // The page or the wrapper of a GET of a path: the body and its content type, or null.
-    public static (string Body, string ContentType)? Serve(string path)
+    public static (string Body, string ContentType)? Serve(string path, ScreenFaults faults)
     {
         return path switch
         {
-            PagePath => (_page.Value, "text/html; charset=utf-8"),
+            PagePath => (faults.FieldMoved ? BuildPage(moved: true) : _page.Value, "text/html; charset=utf-8"),
             WrapperPath => (_wrapper.Value, "application/json"),
             _ => null,
         };
@@ -123,8 +127,10 @@ internal static class TabScreen
         };
     }
 
-    private static string BuildPage()
+    // The page; moved: Ship Via sits on the tab Totals, not in the form of the tab Shipping.
+    private static string BuildPage(bool moved)
     {
+        string shipVia = Field("Shipping", "ShipVia", "Ship Via", ShipVia);
         StringBuilder sb = new();
         sb.Append("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>").Append(Id)
             .Append(" - fake Modern UI screen with real-shaped tabs and grids</title><style>[hidden]{display:none !important}")
@@ -157,12 +163,13 @@ internal static class TabScreen
         sb.Append("<qp-tab id=\"tab-Details\">");
         AppendModernGrid(sb, "Transactions", TransactionsRows, withStates: false);
         sb.Append("</qp-tab>\n<qp-tab id=\"tab-Shipping\" hidden><fieldset id=\"fsShipping\" wg-container=\"Shipping_fsShipping\">")
-            .Append(Field("Shipping", "ShipVia", "Ship Via", ShipVia))
+            .Append(moved ? string.Empty : shipVia)
             .Append(Field("Shipping", "ShipDate", "Ship Date", "2026-11-20"))
             .Append(Field("Shipping", "FreightTerms", "Freight Terms", "Prepaid"))
             .Append("</fieldset>");
         AppendModernGrid(sb, "Packages", PackagesRows, withStates: false);
         sb.Append("</qp-tab>\n<qp-tab id=\"tab-Totals\" hidden>")
+            .Append(moved ? shipVia : string.Empty)
             .Append(Field("Totals", "FreightTotal", "Freight Total", "12.00"));
         AppendModernGrid(sb, "Taxes", 1, withStates: false);
         AppendModernGrid(sb, "Discounts", 1, withStates: false);
