@@ -23,8 +23,8 @@ public static class LoginProbe
     /// <param name="timeout">The time the probe waits for its element.</param>
     /// <param name="cancellationToken">The token that stops the probe.</param>
     /// <returns>
-    /// Null when the login is alive; the answer of a lost login or of a site that is not
-    /// there otherwise.
+    /// Null when the login is alive; the answer of a lost login, of a site that did not
+    /// answer in time or of a site that is not there otherwise.
     /// </returns>
     [CLSCompliant(false)]
     public static async Task<Answer?> CheckAsync(
@@ -41,10 +41,12 @@ public static class LoginProbe
         IPage page = await context.NewPageAsync().ConfigureAwait(false);
         try
         {
-            if (!await GoAsync(page, profile.LoginProbe.Url, wait).ConfigureAwait(false))
+            Answer? notThere = await GoAsync(page, profile.LoginProbe.Url, wait, cancellationToken)
+                .ConfigureAwait(false);
+            if (notThere is not null)
             {
-                // The site is not there: the probe cannot tell anything about the login.
-                return SiteAddress.Unavailable(profile.LoginProbe.Url);
+                // The site did not answer: the probe cannot tell anything about the login.
+                return notThere;
             }
 
             if (!await WaitForProbeAsync(page, profile, wait).ConfigureAwait(false))
@@ -96,25 +98,40 @@ public static class LoginProbe
         }
     }
 
-    // Goes to the URL of the probe: false when the site is not there.
-    internal static async Task<bool> GoAsync(IPage page, Uri url, TimeSpan timeout)
+    // Goes to the URL of the probe: null when the page came. A failed connection goes once
+    // more after a pause, as open does (ErrorPageCommit.RetriedAsync); a page that did not
+    // come in time is a site timeout (exit 4), any other failure a site that is not there
+    // (exit 3). The name of the page and the reason of the failure never reach an answer.
+    internal static async Task<Answer?> GoAsync(
+        IPage page,
+        Uri url,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(url);
 
         try
         {
-            _ = await page.GotoAsync(
-                url.AbsoluteUri,
-                new PageGotoOptions { Timeout = (float)timeout.TotalMilliseconds })
+            _ = await ErrorPageCommit.RetriedAsync(
+                page,
+                async () => await page.GotoAsync(
+                    url.AbsoluteUri,
+                    new PageGotoOptions { Timeout = (float)timeout.TotalMilliseconds })
+                    .ConfigureAwait(false),
+                cancellationToken)
                 .ConfigureAwait(false);
-            return true;
+            return null;
         }
-        catch (Exception exception) when (IsFailure(exception))
+        catch (TimeoutException)
         {
-            // The site is not there: the name of the host, the name of the page and the
-            // reason of the failure never reach an answer.
-            return false;
+            // The site did not answer in time: it may be slow, not gone.
+            return SiteAddress.TimedOut(url);
+        }
+        catch (PlaywrightException)
+        {
+            // The site is not there.
+            return SiteAddress.Unavailable(url);
         }
     }
 

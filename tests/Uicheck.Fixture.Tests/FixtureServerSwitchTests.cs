@@ -202,6 +202,21 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
         Assert.Contains("/static/app.b2.js", freshIndex, StringComparison.Ordinal);
     }
 
+    // FlakyHolds (#194): the first request of /__flaky is cut, the next one is held and never answers in a second.
+    [Fact]
+    public async Task FlakyHolds_TheCutRequestThenAHeldOneAsync()
+    {
+        _server.FlakyDrops = 1;
+        _server.FlakyHolds = true;
+
+        _ = await Assert.ThrowsAsync<HttpRequestException>(async () => await _http.GetAsync(Rel("/__flaky"), Ct));
+        using CancellationTokenSource second = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        second.CancelAfter(TimeSpan.FromSeconds(1));
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await _http.GetAsync(Rel("/__flaky"), second.Token));
+
+        Assert.Equal(2, _server.RequestedPaths.Count(path => path is "/__flaky"));
+    }
+
     [Fact]
     public async Task SwitchRoutes_AnswerOnlyToPostAsync()
     {

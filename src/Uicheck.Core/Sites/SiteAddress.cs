@@ -43,4 +43,13 @@ internal static class SiteAddress
     /// <returns>The answer of the caller.</returns>
     internal static Answer Unavailable(Uri uri) =>
         new("site unavailable: " + Origin(uri), ExitCode.Unavailable);
+
+    /// <summary>
+    /// The answer of a site whose page did not come in time: the name of the host, and
+    /// nothing else. A slow site may answer the next try (#194).
+    /// </summary>
+    /// <param name="uri">The URL of the site.</param>
+    /// <returns>The answer of the caller.</returns>
+    internal static Answer TimedOut(Uri uri) =>
+        new("site timeout: " + Origin(uri), ExitCode.Timeout);
 }

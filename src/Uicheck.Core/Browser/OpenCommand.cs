@@ -15,9 +15,6 @@ public sealed class OpenCommand : BrowserCommand
     // The time the page may take to come.
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
 
-    // The pause before the one retry of a failed open: a site that just started refuses its first connections.
-    private static readonly TimeSpan _retryPause = TimeSpan.FromSeconds(2);
-
     // The time the page may take to load again after an aborted open: a third of the open's.
     private static readonly TimeSpan _stayTimeout = _timeout / 3;
 
@@ -106,7 +103,16 @@ public sealed class OpenCommand : BrowserCommand
         IResponse? response;
         try
         {
-            response = await GoAsync(page, url, cancellationToken).ConfigureAwait(false);
+            // A site that has just started refuses its first connections for some seconds: a
+            // navigation that failed so goes once more after a pause, and the failure of that
+            // second one is the failure of the open (the rule the login probe shares). Each
+            // failed try goes on once the error page of the browser committed: the error page
+            // never interrupts the next navigation of the page.
+            response = await ErrorPageCommit.RetriedAsync(
+                page,
+                async () => await page.GotoAsync(url.AbsoluteUri, GoOptions()).ConfigureAwait(false),
+                cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -152,41 +158,6 @@ public sealed class OpenCommand : BrowserCommand
         return notReady is null
             ? new Answer(line, ExitCode.Ok)
             : new Answer(line + "; " + notReady.Line, notReady.Code);
-    }
-
-    // Goes to the URL of the page. A site that has just started refuses its first connections
-    // for some seconds: a navigation that failed so goes once more after a pause, and the
-    // failure of that second one is the failure of the open. An aborted navigation keeps its
-    // own way, a timeout is no refused connection, and a page that closed has nothing to open.
-    private static async Task<IResponse?> GoAsync(IPage page, Uri url, CancellationToken cancellationToken)
-    {
-        try
-        {
-            // A failed navigation goes on once the error page of the browser committed: the
-            // error page never interrupts the next navigation of the page.
-            return await ErrorPageCommit.SettledAsync(
-                page,
-                async () => await page.GotoAsync(url.AbsoluteUri, GoOptions()).ConfigureAwait(false),
-                cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            throw;
-        }
-        catch (PlaywrightException exception) when (IsNavigationFailure(exception)
-            && !ErrorPageCommit.IsAborted(exception)
-            && !page.IsClosed)
-        {
-            // The site did not answer the first try: the second one below tells.
-        }
-
-        await Task.Delay(_retryPause, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        return await ErrorPageCommit.SettledAsync(
-            page,
-            async () => await page.GotoAsync(url.AbsoluteUri, GoOptions()).ConfigureAwait(false),
-            cancellationToken)
-            .ConfigureAwait(false);
     }
 
     // The options of a navigation of the open: the time the page may take, and the load.

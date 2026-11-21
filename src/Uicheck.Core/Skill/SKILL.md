@@ -53,8 +53,8 @@ in a quote: N characters cut.
 ## When to stop
 - Exit 3 (`login expired ...`, `browser not installed`, `no profile for site ...`, `command failed: ...`):
   stop and tell the operator. Never run `login` or `install-browsers` yourself.
-- Exit 4 (`timeout: <command>`): retry once (after `act` or `set`, check with `get` first: it may have
-  landed), then stop.
+- Exit 4 (`timeout: <command>`, `site timeout: ...`): retry once (after `act` or `set`, check with `get` first:
+  it may have landed), then stop.
 - After an instance restart, warm up with one `open` first.
 - `browser restarted: reopened ..., marks lost; ...`: run `mark` again.
 - Never edit anything under `parked/`.

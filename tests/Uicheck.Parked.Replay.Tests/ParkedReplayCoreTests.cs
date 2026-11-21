@@ -39,6 +39,28 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         Assert.Equal(NoPage, next);
     }
 
+    // #194: the probe page of a lab of its own never comes within the probe time (10 s): the first open fails with the
+    // site timeout of the probe and the origin only, and the page of the test never went to the target.
+    [Fact]
+    public async Task Open_AProbePageThatNeverComes_FailsWithTheSiteTimeoutOfTheProbeAsync()
+    {
+        await using ParkedWorld world = await ParkedWorld.StartAsync(acuui: false);
+        string origin = world.Lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority);
+        await File.WriteAllTextAsync(
+            Path.Combine(world.ConfigDirectory, "sites.json"),
+            ParkedWorld.SitesJson(world.Lab.Fixture.BaseAddress, layer: null)
+                .Replace("\"url\": \"/__login/home\"", "\"url\": \"/__hold?token=secret\"", StringComparison.Ordinal),
+            TestContext.Current.CancellationToken);
+        await using ParkedRun run = await ParkedRun.StartAsync(world);
+
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.OpenAsync("/"));
+        IReadOnlyList<string> requested = world.Lab.Fixture.RequestedPaths;
+
+        Assert.Equal("site timeout: " + origin, message);
+        Assert.Contains("/__hold", requested, StringComparer.Ordinal);
+        Assert.DoesNotContain("/", requested, StringComparer.Ordinal);
+    }
+
     [GeneratedRegex(@"^p""12,480\.00"" \(1 of (?<n>\d+)\)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex FirstOfMany { get; }
 

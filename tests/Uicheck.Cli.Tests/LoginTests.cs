@@ -124,6 +124,47 @@ public sealed class LoginTests : IAsyncLifetime
         Assert.False(File.Exists(Path.Combine(sandbox.StateOf("lab"), "storage-state.json")));
     }
 
+    // #194: the probe page of a signed-in site does not come within the probe time (10 s): a site timeout, exit 4, with
+    // the origin only.
+    [Fact]
+    public void Login_CheckWhileTheProbePageNeverComes_IsASiteTimeoutWithTheOriginOnly()
+    {
+        using CliSandbox sandbox = new() { AllowHeadless = true };
+        sandbox.WriteSites(Sites(_server.BaseAddress));
+        (int savedCode, string _, string _) = sandbox.Run("login", "lab", "--headless");
+        Assert.Equal(0, savedCode);
+        sandbox.WriteSites(Sites(_server.BaseAddress, "/__hold?token=secret", "#signed-in"));
+
+        (int exitCode, string output, string error) = sandbox.Run("login", "lab", "--check");
+
+        Assert.Equal(4, exitCode);
+        Assert.Equal("site timeout: " + Origin(_server.BaseAddress), output.Trim());
+        Assert.DoesNotContain("__hold", output + error, StringComparison.Ordinal);
+        Assert.DoesNotContain("token", output + error, StringComparison.Ordinal);
+        AssertNoStackTrace(output + error);
+    }
+
+    // #194: every connection to the probe page is cut: one more try after 2 s, then site unavailable, exit 3.
+    [Fact]
+    public void Login_CheckWhileEveryProbeConnectionIsCut_TriesTwiceThenSiteUnavailable()
+    {
+        using CliSandbox sandbox = new() { AllowHeadless = true };
+        sandbox.WriteSites(Sites(_server.BaseAddress));
+        (int savedCode, string _, string _) = sandbox.Run("login", "lab", "--headless");
+        Assert.Equal(0, savedCode);
+        sandbox.WriteSites(Sites(_server.BaseAddress, "/__flaky?token=secret", "#up"));
+        _server.FlakyDrops = int.MaxValue;
+
+        (int exitCode, string output, string error) = sandbox.Run("login", "lab", "--check");
+
+        Assert.Equal(3, exitCode);
+        Assert.Equal("site unavailable: " + Origin(_server.BaseAddress), output.Trim());
+        Assert.DoesNotContain("token", output + error, StringComparison.Ordinal);
+        AssertNoStackTrace(output + error);
+        // Two tries, no third (the fresh browser of the check does not repeat a cut request by itself).
+        Assert.Equal(2, _server.RequestedPaths.Count(path => path is "/__flaky"));
+    }
+
     [Fact]
     public void Login_HeadlessWithoutTheTestVariable_IsRefusedAsTestsOnly()
     {
@@ -150,11 +191,17 @@ public sealed class LoginTests : IAsyncLifetime
     }
 
     // The sites.json of the lab: the login URL signs in by itself, the probe is #signed-in.
-    private static string Sites(Uri baseAddress)
+    private static string Sites(Uri baseAddress) => Sites(baseAddress, "/__login/home", "#signed-in");
+
+    // The sites.json of the lab with another probe page and element.
+    private static string Sites(Uri baseAddress, string probe, string selector)
     {
         return "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + baseAddress.AbsoluteUri +
-            "\", \"loginUrl\": \"/__login/auto\", \"loginProbe\": { \"url\": \"/__login/home\", \"selector\": \"#signed-in\" } } } }";
+            "\", \"loginUrl\": \"/__login/auto\", \"loginProbe\": { \"url\": \"" + probe + "\", \"selector\": \"" + selector + "\" } } } }";
     }
+
+    // The origin of an address: scheme, host and port.
+    private static string Origin(Uri address) => address.GetLeftPart(UriPartial.Authority);
 
     // The values of the cookies in a storage state file.
     private static string[] CookieValues(string file)

@@ -518,15 +518,6 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     /// </summary>
     /// <param name="exception">The failure of the navigation call.</param>
     /// <returns>True when the navigation failed.</returns>
-    internal static bool IsNavigationFailure(Exception exception)
-    {
-        if (exception is not PlaywrightException)
-        {
-            return false;
-        }
-
-        string message = exception.Message;
-        return message.Contains("net::ERR_", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("NS_ERROR_", StringComparison.OrdinalIgnoreCase);
-    }
+    internal static bool IsNavigationFailure(Exception exception) =>
+        ErrorPageCommit.IsNavigationFailure(exception);
 }

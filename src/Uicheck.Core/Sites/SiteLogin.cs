@@ -129,10 +129,13 @@ public static class SiteLogin
         IBrowserContext context = await browser.NewContextAsync().ConfigureAwait(false);
         IPage page = await context.NewPageAsync().ConfigureAwait(false);
         Uri start = profile.LoginUrl ?? profile.BaseUrl;
-        if (!await LoginProbe.GoAsync(page, start, TimeSpan.FromSeconds(30)).ConfigureAwait(false))
+        Answer? notThere = await LoginProbe
+            .GoAsync(page, start, TimeSpan.FromSeconds(30), cancellationToken)
+            .ConfigureAwait(false);
+        if (notThere is not null)
         {
-            // The site is not there.
-            return SiteAddress.Unavailable(start);
+            // The site did not answer in time, or it is not there.
+            return notThere;
         }
 
         DateTimeOffset deadline = _time.GetUtcNow() + timeout;

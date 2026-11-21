@@ -161,6 +161,13 @@ public sealed partial class FixtureServer : IAsyncDisposable
     /// </summary>
     public int FlakyDrops { get; set; } = 1;
 
+    /// <summary>
+    /// When true, the requests of /__flaky after the cut ones are held as /__hold holds them (no answer for a minute,
+    /// until the client goes away) instead of answered: a site whose first connection drops and whose next page does
+    /// not come in time (#194). False unless a test sets it.
+    /// </summary>
+    public bool FlakyHolds { get; set; }
+
     public string Build
     {
         get
@@ -632,16 +639,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
             case "/__hold":
                 {
-                    try
-                    {
-                        await Task.Delay(TimeSpan.FromMinutes(1), TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
-                        await Respond(context, 200, "application/json", "no-store").WriteAsync("{}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        // The page aborted the request: nobody reads an answer.
-                    }
-
+                    await HoldAsync(context).ConfigureAwait(false);
                     return true;
                 }
 
@@ -658,8 +656,22 @@ public sealed partial class FixtureServer : IAsyncDisposable
         }
     }
 
+    // /__hold: the answer comes after a minute, unless the client goes away first.
+    private static async Task HoldAsync(HttpContext context)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+            await Respond(context, 200, "application/json", "no-store").WriteAsync("{}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page aborted the request: nobody reads an answer.
+        }
+    }
+
     // /__flaky: a site that has just started. The first FlakyDrops requests are cut (the connection dropped, and true),
-    // the later ones are answered.
+    // the later ones are answered (held, when FlakyHolds is set).
     private bool FlakyDropped(HttpContext context)
     {
         if (Interlocked.Increment(ref _flakyCount) > FlakyDrops)
@@ -701,7 +713,16 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
             case "/__flaky":
                 {
-                    if (!FlakyDropped(context))
+                    if (FlakyDropped(context))
+                    {
+                        return true;
+                    }
+
+                    if (FlakyHolds)
+                    {
+                        await HoldAsync(context).ConfigureAwait(false);
+                    }
+                    else
                     {
                         await Respond(context, 200, "text/html; charset=utf-8", "no-store")
                             .WriteAsync("<!doctype html><html><head><title>flaky</title></head><body><h1 id=\"up\">up</h1></body></html>", Encoding.UTF8, context.RequestAborted)
