@@ -72,7 +72,7 @@ the exact answer prefix that produces it and is a test row. Words that exist tod
   it is env-transient unless the step's `expect` names the status.
 - `login` covers a lost login, a session limit and a drifted probe selector alike: the tool cannot tell them
   apart today (`LoginProbe.cs:72`). The report says so. A separate word waits for the tool's exact message
-  (open question 10.3).
+  (D11).
 - Not covered in v1: an application error dialog and a validation message as the expected result (no command
   reads them; open question 10.4).
 - Exit code change (#194): `site-timeout` moves from exit 3 to exit 4. `site-refused` stays 3. Callers to change
@@ -246,7 +246,7 @@ code in the PR. Core stays free of Acumatica words (`CoreBoundaryTests`). Opus r
 **S1. Reason table and the slow/refused split (#194).** `Uicheck.Core/Output/Reason.cs` (word, class, producer
 prefix); `LoginProbe.GoAsync` and `OpenCommand` tell a timeout from a refused connection; the login probe gets
 `open`'s one retry after 2 s; `site-timeout` answers exit 4; `StepJudge`/`PlanRunner` use the table for `why`;
-cleanup skipped when no step passed; spec 0002 section 5, `SKILL.md`, `RunAnswer` updated.
+cleanup skipped when no step passed and no write was sent (D4); spec 0002 section 5, `SKILL.md`, `RunAnswer` updated.
 Tests: one row per table entry (prefix -> word, class); fixture `/__stall` (answers after N s, N settable) ->
 `login --check` and `open` answer `site-timeout` exit 4; closed port -> `site-refused` exit 3 after two tries;
 `/__flaky` with 1 drop -> success, with 3 drops -> `site-refused`; plan run on a stalled site: `why=site-timeout`,
@@ -258,7 +258,7 @@ a field that moves to another tab, an action whose effect differs from its name,
 load, a value that turns right after N ms, a save that lands while its answer is cut. Each switch is set
 through the fixture's control route and has one test proving it does what it says.
 
-**S3. Check document and one attempt.** `Uicheck.Core/Check/`: `CheckContract`, `CheckJson` (strict parser),
+**S3. Check document and one attempt.** `Uicheck.Core/Plan/` (namespace `Uicheck.Core.Plan`, until #202): `CheckContract`, `CheckJson` (strict parser),
 `CheckValidator` (schema, caps, premise references, verify steps are reads, the before-read rule),
 `CheckController` (one attempt: plan run; `verified-pass` is not reachable yet, a pass gives `unverified
 reason=single-route`), `VerdictFile`, `CheckStdout`; CLI `uicheck check run`. The attempt's session is stopped.
@@ -389,7 +389,9 @@ lock and gives the flag on the report he does read.
 - D2 a pass without a second route is `unverified reason=single-route`, exit 1, for every check. Strict on
   purpose; a profile switch that accepts single-route passes is the fallback if it proves unusable.
 - D3 no refusal of a revised check; flags only.
-- D4 `site-timeout` is exit 4; cleanup is skipped when no step passed.
+- D4 `site-timeout` is exit 4; cleanup is skipped only when no step of `pre`/`steps` passed and no write step
+  (`set`, or an `act` not marked `"effect": "read"`) was sent. Corrected on 2026-11-21: a write that was sent
+  and then failed, timed out or had its answer cut may have landed, so its cleanup runs.
 - D5 `open` with a 5xx status is env-transient inside a check; plain `open` keeps exit 0.
 - D6 attempts 3, backoff 5 s doubling with jitter.
 - D7 (was question 4) validation messages and error dialogs as expected results get no new read command in v1.
@@ -404,6 +406,18 @@ lock and gives the flag on the report he does read.
 
 ## 10. Open questions
 
-1. Which second routes exist on the work stand per fact type (the trial instance's `net` responses were not
-   mapped; work-side facts are the operator's).
-2. The exact page or message of a session limit on Acumatica (public documentation), for its own reason word.
+None. The two that stood here were left to the session by the operator (2026-11-21, "not important, decide what
+is best") and are settled as D10 and D11.
+
+- D10 (was question 1) v1 holds no table of second routes per fact type. The three route kinds (`net`, `field`,
+  `reopen`) are generic, and the check's author names the route per check; a check with no route stays
+  `unverified reason=single-route` (D2), which is the honest answer where no route is known. The trial
+  instance's `net` responses are mapped in S10, as part of the measurement, and the result goes into the `acuui`
+  skill text as examples. The work stand's routes are the operator's to add from his own runs; nothing in the
+  tool depends on them.
+- D11 (was question 2) a session limit gets no reason word of its own in v1: it stays under `login` (`blocked
+  reason=login next=human`, exit 3, one attempt), which already stops the batch and never reruns into the limit.
+  The exact page or message is observed in S10 on the trial instance (its licence allows two users, so the limit
+  can be reached on purpose) and checked against the public documentation. A word of its own is added in the
+  `acuui` layer only if that observation shows a text stable enough to match and the orchestrator would act
+  differently on it (wait for a free seat instead of asking the human).
