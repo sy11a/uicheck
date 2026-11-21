@@ -1,29 +1,29 @@
-# Handoff (2026-11-21 ~00:00; paused by the operator for a PC reboot, R2 Haiku rerun not started)
+# Handoff (2026-11-21 ~12:40; R2 rerun done, feedback-loop design merged, no code started)
 
 ## Position
-- Model comparison done and merged: sy11a/sy11a_investigations#99 (note G "Matrix 5", results/summary.md
-  "Per model"); summary on #139. uicheck on Haiku 12/12 at $0.004 a run; totals Haiku $0.27, Sonnet $2.54,
-  Opus $6.47 (client cost).
-- Skill fix merged: #191 (a lookup's value is its code; the R2 `UPSGROUND - UPS Ground` miss).
-- Harness uicheck reinstalled from master 53d5676 (`~/.cache/aut-agent-runs/tools/uicheck/bin/uicheck --version`
-  0.2.1+53d5676...; its installed skill holds the UPSGROUND bullet, checked with `skill install --claude` into a
-  temp HOME).
-- Paused on the operator's word: units uic-r2, uic-models-boot, acu-tunnel stopped; no R2 rerun record written;
-  VM shut down from inside (ssh `shutdown /s /t 0`; `virsh shutdown` is ignored by this VM).
-- Lab user `uiclab` (UICLAB = SO301000 Edit + branch role BRANCH HQ), files ~/.config/sy11a-acu/lab.user,
-  uiclab.pass (0600).
+- R2 Haiku rerun done: sy11a/sy11a_investigations#100 (note G, last section; 44 records in
+  `results/r2-haiku-rerun-2026-11-21.jsonl`). No uicheck arm reported the display form (0 of 20 graded runs);
+  pw-cli without skill text also 0 of 9, so the bullet's effect is not separated from the spread. Rounds 1-2 lost
+  seven runs to host load (36-41); round 3 at load 1-2 passed 15/15.
+- VM shut off 12:33 (`virsh domstate` shut off), units acu-tunnel, uic-r2* inactive. The VM is shared with the
+  investigations session over msg-relay (`~/Repository_v2/sy11a_tools/msg-relay/bin/msg-relay`): ask before
+  booting, hand over with "VM free", report "VM off".
+- Feedback loop (#195, `decision:do`): research #196 (`docs/research/r2-feedback-loop-retry-escalation.md`),
+  design #197 (`docs/cases/0003-feedback-loop/spec.md`: challenged by GLM-5.3, rulings in section 8, slices S1-S10
+  with test rows, thresholds in section 7). The operator asked for it on Fable; he has not read the spec yet.
+- #194 (slow login probe answers exit 3) is `triage:now` + `decision:do`: it is slice S1.
 
-## Next step (after the reboot)
-1. Check `free -g` and `virsh -c qemu:///session domstate promto-twin` (should be shut off).
-2. `rm -f ~/.cache/uic-models/{ready,failed}`; `systemd-run --user --unit=uic-models-boot ~/.cache/uic-models/boot.sh`
-   (boots at >= 7 GiB MemAvailable, starts the acu-tunnel unit, writes `ready`).
-3. `systemd-run --user --unit=uic-r2 --setenv=PATH=/home/admin/.local/bin:/home/admin/.nvm/versions/node/v24.22.1/bin:/usr/local/bin:/usr/bin:/bin
-   -p StandardOutput=file:$HOME/.cache/uic-models/r2.log -p StandardError=file:$HOME/.cache/uic-models/r2.log
-   ~/.cache/uic-models/r2.sh` (waits for `ready`, then R2 x 5 arms x 3 reps --model haiku --rerun).
-4. Compare with matrix 5's R2 on Haiku: uicheck 3/3, uicheck-inline 1/3, agent-plan 3/3, pw-mcp 1/3, pw-cli 1/3.
-   uicheck/uicheck-inline/agent-plan carry the new skill text; pw-mcp/pw-cli are the control.
-5. report.py, add the result to note G (investigations PR), shut the VM down via ssh, report to the operator.
+## Next step
+1. S1 of the spec (section 4): reason table, `site-timeout` (exit 4) vs `site-refused` (exit 3), the login probe's
+   one retry, cleanup skipped when no step passed; callers named in spec 2.1. Code by the writer, tests by a
+   separate Claude worker from the spec's rows, vacuity on the base commit. `Closes #194`.
+2. S2 (fixture fault switches, test-only) can run beside it.
+3. S3 onward waits for the operator's word on defaults D1-D6 (spec section 9), first D2 (a pass without a second
+   route is `unverified`).
 
 ## Open (operator's)
+- Spec 0003 defaults D1-D6 and open questions (section 10).
+- `.lean-worker/lw.sh`, `lwt.sh`, `lwx.sh` point at `~/Repository_v2/.worktrees/lean-worker/pinned`, which no
+  longer exists; today's GLM run used the launcher of `~/Repository_v2/lean-worker` (master) directly.
 - Lab-run `packages/` copy on tmpfs (RunEnvironment.cs:106,206).
 - Harness prices.json holds assumed prices (Sonnet's recomputed cost flagged); reports use the client cost.
