@@ -213,6 +213,8 @@ journal (a missing journal line reports `journal-missing`, not a finding: journa
 - L3 the model executor path: `RESULT ... seq=`, `RESULT STOP ... last="<line>"`, `uicheck check observed`.
 - L4 negative control (a check shown to fail where it must), human gate on irreversible steps.
 - L5 capture of created keys (spec 0002 Q-C), which `reopen` routes on created records need.
+- L6 a typed read of validation messages and error dialogs (D7).
+- L7 the layer marks an `act` as a read where it knows it (a tab switch), instead of the author (D8).
 
 ## 4. Slices, step by step
 
@@ -360,22 +362,27 @@ everything that enforces; not for the fact index. A notebook the elephant writes
 case 1, and the operator does not read transcripts at volume; one append-only file that uicheck writes costs a
 lock and gives the flag on the report he does read.
 
-## 9. Defaults taken by the session (the operator may revise)
+## 9. Defaults (accepted by the operator as written, 2026-11-21)
 
 - D1 `check run` lives in the binary (core), not in a script and not as prompt text.
-- D2 a pass without a second route is `unverified reason=single-route`, exit 1. Strict on purpose; a profile
-  switch that accepts single-route passes is the fallback if it proves unusable.
+- D2 a pass without a second route is `unverified reason=single-route`, exit 1, for every check. Strict on
+  purpose; a profile switch that accepts single-route passes is the fallback if it proves unusable.
 - D3 no refusal of a revised check; flags only.
 - D4 `site-timeout` is exit 4; cleanup is skipped when no step passed.
 - D5 `open` with a 5xx status is env-transient inside a check; plain `open` keeps exit 0.
 - D6 attempts 3, backoff 5 s doubling with jitter.
+- D7 (was question 4) validation messages and error dialogs as expected results get no new read command in v1.
+  Where the message has an address, the existing reads assert it; where it has none, the check cannot assert it
+  and says so in its claim. A typed message read is L6 of section 3.
+- D8 (was question 5) `"effect": "read"` is written by the check's author, never inferred. An unmarked `act` is a
+  write: the wrong side of this default costs a refused rerun (`write-ran`), never a repeated write. Inference
+  by the layer is L7 of section 3.
+- D9 (was question 6) the fact key stays the plan's address text: one field addressed two ways is two facts, so
+  `follows=` and `expect-changed` can be missed across address forms. The report states that the index is keyed
+  by address text. No normalisation in v1 (it would need the layer to resolve addresses without a page).
 
 ## 10. Open questions
 
-1. D2: is single-route strictness wanted for every check, or only for those the operator marks deciding?
-2. Which second routes exist on the work stand per fact type (the trial instance's `net` responses were not
+1. Which second routes exist on the work stand per fact type (the trial instance's `net` responses were not
    mapped; work-side facts are the operator's).
-3. The exact page or message of a session limit on Acumatica (public documentation), for its own reason word.
-4. Validation messages and error dialogs as expected results: a new read command, or out of scope?
-5. Whether `"effect": "read"` should be inferred by the layer (a tab is known to acuui) instead of written.
-6. The fact key uses the plan's address text: two addresses for one field (label vs `View.Field`) are two facts.
+2. The exact page or message of a session limit on Acumatica (public documentation), for its own reason word.
