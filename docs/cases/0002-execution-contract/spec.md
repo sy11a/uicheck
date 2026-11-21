@@ -192,7 +192,9 @@ is `error`, never `fail`.
   a write that timed out may have landed (the skill's "check with get first"), so the orchestrator adds a `get`
   after it if it matters. Inside `open` itself, a navigation that failed (a site that just started refuses its
   first connections, #162) goes once more after 2 s; a timeout, an aborted navigation or a second failure is the
-  step's answer. A browser restart (`browser restarted: ... marks lost`) mid-run is an `error` and the
+  step's answer. The login probe follows the same rule since #199: a failed connection goes once more after 2 s,
+  and a probe page that does not come in time answers `site timeout: <origin>` (exit 4), not `site unavailable`
+  (exit 3). A browser restart (`browser restarted: ... marks lost`) mid-run is an `error` and the
   run stops (marks are part of the evidence).
 - **Idempotency.** The plan is not idempotent by itself (it may create a document); `cleanup` is the plan's undo
   through uicheck commands (e.g. `act Delete`). Cleanup through the API is a harness hook outside uicheck (Q7).
