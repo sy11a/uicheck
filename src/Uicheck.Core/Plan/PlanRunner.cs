@@ -242,7 +242,7 @@ public sealed class PlanRunner
         ArgumentNullException.ThrowIfNull(steps);
         List<StepRecord> records = [];
         long start = _time.GetTimestamp();
-        TimeSpan limit = TimeSpan.FromSeconds(CheckContract.RouteSeconds);
+        TimeSpan limit = TimeSpan.FromSeconds(PlanContract.CleanupSeconds);
         bool stop = false;
         foreach (PlanStep step in steps)
         {

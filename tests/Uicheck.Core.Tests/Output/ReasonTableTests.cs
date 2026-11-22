@@ -1,5 +1,6 @@
 using Uicheck.Core.Output;
 using Uicheck.Core.Plan;
+using Uicheck.Core.Tests.Check;
 using Uicheck.Core.Tests.Plan;
 using Xunit;
 

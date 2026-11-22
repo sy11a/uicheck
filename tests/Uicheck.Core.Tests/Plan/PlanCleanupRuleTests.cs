@@ -1,4 +1,5 @@
 using Uicheck.Core.Plan;
+using Uicheck.Core.Tests.Check;
 using Xunit;
 using static Uicheck.Core.Tests.Plan.PlanKit;
 

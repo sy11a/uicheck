@@ -2,7 +2,7 @@
 version: 1
 layers:
   Uicheck-Core:
-    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser", "Uicheck.Core.Skill", "Uicheck.Core.Park", "Uicheck.Core.Shots", "Uicheck.Core.Run", "Uicheck.Core.Plan"]
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser", "Uicheck.Core.Skill", "Uicheck.Core.Park", "Uicheck.Core.Shots", "Uicheck.Core.Run", "Uicheck.Core.Plan", "Uicheck.Core.Check"]
   Uicheck-Acuui:
     namespaces: ["Uicheck.Acuui"]
   Uicheck-Cli:
@@ -178,6 +178,11 @@ rules:
   - from: "Uicheck-Core"
     to: ["N:Uicheck.Core.Park"]
     principle: "the-run-runs-the-parked-tests"
+  # A check runs a compiled plan: the feedback loop stands on the plan runner, never the other
+  # way round (sy11a/sy11a_uicheck#202).
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Plan"]
+    principle: "the-check-runs-the-plan"
   # A parked test is an NUnit test of Playwright: its base is the page test of
   # Microsoft.Playwright.NUnit.
   - from: "Uicheck-Testing"
