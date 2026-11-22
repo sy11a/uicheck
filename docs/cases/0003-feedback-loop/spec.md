@@ -352,6 +352,28 @@ Reps: 3, and 5 for F4-F7 and F11.
   is reported with its reason.
 Otherwise keep what paid off and say what did not.
 
+Readings fixed on 2026-11-22, before the first run (sy11a/sy11a_investigations#101); none moves a threshold:
+
+- Run kinds. `loop` without a model is the harness arm `check-run`: the harness runs `uicheck check run` on a
+  hand-written check per fault and reads line 1, the exit code and the verdict file. It answers H1 (`loop`
+  half), H2, H3, H4 and H6's wall time (a green check G0 against its plan under `plan-run`, 5 each). The model
+  arms are an orchestrator agent given the ready check or plan: `loop` (with `check run`), `prompt-loop` (with
+  `plan run`, the skill without its orchestrator section, and the rules of 2.1 and 2.3-2.5 as text) and `today`
+  (as `prompt-loop` without the rules text). They answer H1's `prompt-loop` half, H5 and H6's tokens. No arm
+  writes a check from a claim.
+- Reps. F8 and F12 run 5 reps (H1 says 5/5; the reps line said 3).
+- H1's 15 `prompt-loop` runs are F1, F2, F3, F8, F12 x 3: the tasks where a run over the cap or a second write
+  can happen.
+- "Exactly one save request" is counted as one click: the browser sends a POST whose reused connection was cut
+  a second time on its own (#206), with the same click. F8 passes on one distinct click; the raw request count
+  is recorded beside it. F12 (no cut) passes on one request.
+- H3's controls: F4-0 is F4's check on the clean page; F5-0 is F5's check with its route on the field's own
+  place, because the stale copy exists only under the fault. The report says that F5-0 is the weaker control.
+- F2 is seeded by a site whose port refuses connections, F3 by a login lost before the run, F9 by the pinned
+  shell; F6's check carries `"rerun": "safe"`, a cleanup and `"before": "none"`, or the write guard would
+  decide before the triage.
+- Model arms run on Sonnet, as the earlier matrices did.
+
 ## 8. The challenge and the rulings
 
 GLM-5.3's 19 objections (`challenge-glm53.md`); its code references were checked by the session and hold.
