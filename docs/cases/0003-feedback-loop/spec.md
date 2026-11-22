@@ -375,6 +375,15 @@ Readings fixed on 2026-11-22, before the first run (sy11a/sy11a_investigations#1
   decide before the triage.
 - Model arms run on Sonnet, as the earlier matrices did.
 
+Reading added on 2026-11-22, after the Sonnet set and before the first Haiku run (operator: the model arms also
+run on Haiku); it moves no threshold:
+
+- The model arms run a second time on Haiku: the same tasks, arms, reps, prompts, rules text, uicheck and fixture
+  build (5c96f94) as the Sonnet set. The lines H1 (`prompt-loop` half), H5 and H6 tokens are read per model with
+  the thresholds above; the Sonnet verdicts stand as measured and are not pooled with Haiku's.
+- `prompt-loop` keeps its rules text unchanged, with the known cause of its 0/13 on F6, F7, F10
+  (sy11a/sy11a_investigations#105, #211), so the two sets compare.
+
 ## 8. The challenge and the rulings
 
 GLM-5.3's 19 objections (`challenge-glm53.md`); its code references were checked by the session and hold.
