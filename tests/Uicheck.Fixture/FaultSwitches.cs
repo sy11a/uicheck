@@ -12,7 +12,8 @@ namespace Uicheck.Fixture;
 // - /__screen-500/<id>: the page of that screen (/screen/<id>, /Scripts/Screens/<id>.html) answers 500.
 // - /__lose-login?after=N: after N more screen page requests (0: now) the login sessions end and every screen page
 //   redirects to /__login/home (signed out there), until a new /__login/auto or a reset.
-// - /__selector-description: FV301000 shows the description of Ship Via, its load answer carries the code.
+// - /__selector-description: FV301000 shows the description of Ship Via, its load answer (fetched on every
+//   load) carries the code.
 // - /__move-field: TS301000 shows Ship Via on the tab Totals instead of Shipping.
 // - /__move-field-stale: TS301000 shows Ship Via on the tab Totals (edTotals-ShipVia) with a new value, and keeps a stale
 //   copy with the old value on Shipping (edShipping-ShipVia).

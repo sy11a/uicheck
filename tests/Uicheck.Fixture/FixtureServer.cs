@@ -145,6 +145,12 @@ public sealed partial class FixtureServer : IAsyncDisposable
     public IReadOnlyList<FixtureRequest> RequestLog => _requested.Requests;
 
     /// <summary>
+    /// Empties RequestedPaths and RequestLog: from now on they hold the requests that come after. The place of a request
+    /// on its connection still counts the ones before.
+    /// </summary>
+    public void ClearRequestLog() => _requested.Clear();
+
+    /// <summary>
     /// The time a loading screen (LD301000, VD301000) takes to build itself after its page loaded: the splash shows
     /// until then, the empty containers come at half of it. 1.5 s unless a test sets it; a page holds the delay it was
     /// served with.

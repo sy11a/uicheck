@@ -36,13 +36,15 @@ Every answer is one line of JSON.
 | `POST /deploy` | `DeployAsync`: the build moves on (`b1` -> `b2`) | `{"build":"b2"}` |
 | `POST /pin-shell` | `PinShellAsync`: a stale front cache pins the shells, the build moves on | `{"build":"b2","pinned":"b1"}` |
 | `POST /break-save` | `BreakSaveAsync`: both save routes answer 500 `{"status":"Error"}` | `{"saveBroken":true}` |
-| `POST /reset` | `ResetSwitchesAsync`: unpins and repairs the save; the build stays | `{"build":"b2","pinned":null,"saveBroken":false}` |
+| `POST /reset` | `ResetSwitchesAsync`: unpins and repairs the save; then empties the request log (`/state`, `/requests` count from 0); the build stays | `{"build":"b2","pinned":null,"saveBroken":false}` |
 | `POST /invalidate-logins` | `InvalidateLoginSessions`: every login cookie is refused from now on | `{"loginsInvalidated":true}` |
 | `POST /stop` | answers, then the host stops (exit 0) | `{"stopping":true}` |
 | `GET /state` | the current build and the number of requests the site has had | `{"build":"b1","requests":0}` |
 | `GET /truth` | the fixed facts a grader needs, read from the fixture's data | see below |
+| `GET /requests?path=<path>` | the site requests of exactly that path (no query) since the start or the last `/reset`, in arrival order, each with its `x-click` header (sent by the TB301000 toolbar only while the cut-save switch is on, else null) | `{"path":"/api/screen/TB301000/save","count":2,"clicks":["k3f.1","k3f.1"]}` |
 
-An unknown path answers 404, a known path with the wrong method 405.
+An unknown path answers 404, a known path with the wrong method 405, `/requests` without a `path` (or an empty one)
+400 `{"error":"..."}`.
 
 `/truth` holds: `lab` (the grid `#grid` and its row count, the nav link count, the save route and its status
 `Saved`, the line count of the save payload), `brokenSave` (500, `Error`), `login` (the routes, `#signed-in`,

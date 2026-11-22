@@ -230,8 +230,8 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, afterReset);
     }
 
-    // 4. A selector whose shown text differs from its code: the page shows the description and fetches its load answer,
-    // which carries the code; off, the page is the one of today and fetches nothing.
+    // 4. A selector whose shown text differs from its code: the page shows the description, its load answer carries the
+    // code; off, the page is the one of today. The page fetches its load answer on and off.
     [Fact]
     public async Task SelectorDescription_ThePageShowsTheTextAndTheLoadAnswerCarriesTheCodeAsync()
     {
@@ -246,7 +246,7 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         string after = await PageAsync(FieldPage);
 
         Assert.Contains("<qp-selector><input type=\"text\" value=\"UPSGROUND - UPS Ground\"></qp-selector>", off, StringComparison.Ordinal);
-        Assert.DoesNotContain("/api/screen/FV301000/load", off, StringComparison.Ordinal);
+        Assert.Contains("fetch('/api/screen/FV301000/load')", off, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, set);
         Assert.Contains("<qp-selector><input type=\"text\" value=\"UPS Ground\"></qp-selector>", on, StringComparison.Ordinal);
         Assert.DoesNotContain("UPSGROUND - UPS Ground", on, StringComparison.Ordinal);
@@ -256,7 +256,21 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(off, after);
     }
 
-    // 5. A field that moves to another tab: Ship Via is on Totals while on, on Shipping off; the wrapper does not move.
+    // 4b. The clean page (no switch) fetches its load answer on load (the clean-page net route, H3), and that answer
+    // carries the code of Ship Via while the page shows its text and code.
+    [Fact]
+    public async Task CleanPage_FetchesItsLoadAnswerWhichCarriesTheCodeAsync()
+    {
+        string page = await PageAsync(FieldPage);
+        string load = await PageAsync("/api/screen/FV301000/load");
+        using JsonDocument loadJson = JsonDocument.Parse(load);
+
+        Assert.Contains("<qp-selector><input type=\"text\" value=\"UPSGROUND - UPS Ground\"></qp-selector>", page, StringComparison.Ordinal);
+        Assert.Contains("(function(){fetch('/api/screen/FV301000/load')", page, StringComparison.Ordinal);
+        Assert.Equal("UPSGROUND", loadJson.RootElement.GetProperty("fields").GetProperty("ShipVia").GetString());
+    }
+
+    // 5. A field that moves to another tab:Ship Via is on Totals while on, on Shipping off; the wrapper does not move.
     [Fact]
     public async Task MoveField_ShipViaIsOnAnotherTabWhileOnAsync()
     {

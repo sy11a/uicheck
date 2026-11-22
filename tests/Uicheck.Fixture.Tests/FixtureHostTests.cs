@@ -12,6 +12,8 @@ namespace Uicheck.Fixture.Tests;
 // The fixture host, its entry point run in-process: the start line, the site, the control port and the stop.
 public sealed partial class FixtureHostTests : IAsyncLifetime
 {
+    private const string ToolbarSave = "/api/screen/TB301000/save";
+
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(30);
 
     private readonly CancellationTokenSource _stop = new();
@@ -98,6 +100,7 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
     [Theory]
     [InlineData("GET", "/state")]
     [InlineData("GET", "/truth")]
+    [InlineData("GET", "/requests?path=/")]
     [InlineData("POST", "/deploy")]
     [InlineData("POST", "/pin-shell")]
     [InlineData("POST", "/break-save")]
@@ -135,6 +138,103 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
         int after = (await ControlJsonAsync(HttpMethod.Get, "/state")).GetProperty("requests").GetInt32();
 
         Assert.Equal(before + 2, after);
+    }
+
+    // The requests of one path in the log: its echo, the count and the click header of each.
+    private async Task<(string Path, int Count, string?[] Clicks)> RequestsAsync(string path)
+    {
+        JsonElement answer = await ControlJsonAsync(HttpMethod.Get, "/requests?path=" + Uri.EscapeDataString(path));
+        string?[] clicks = [.. answer.GetProperty("clicks").EnumerateArray().Select(click => click.GetString())];
+        return (answer.GetProperty("path").GetString()!, answer.GetProperty("count").GetInt32(), clicks);
+    }
+
+    // A post of the save of TB301000 on the site with the click header given (none: null); a cut answer is swallowed.
+    private async Task PostToolbarSaveAsync(string? click)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(_site, ToolbarSave));
+        request.Content = new StringContent("{\"command\":\"Save\",\"fields\":{}}");
+        if (click is not null)
+        {
+            _ = request.Headers.TryAddWithoutValidation("x-click", click);
+        }
+
+        try
+        {
+            using HttpResponseMessage response = await _http.SendAsync(request, Ct);
+            _ = await response.Content.ReadAsStringAsync(Ct);
+        }
+        catch (HttpRequestException)
+        {
+            // The cut save drops the connection before any answer.
+        }
+    }
+
+    [Fact]
+    public async Task Requests_NoRequestOfThePath_IsCountZeroAsync()
+    {
+        (string path, int count, string?[] clicks) = await RequestsAsync(ToolbarSave);
+
+        Assert.Equal(ToolbarSave, path);
+        Assert.Equal(0, count);
+        Assert.Empty(clicks);
+    }
+
+    [Fact]
+    public async Task Requests_OneSavePosted_IsCountOneWithoutAClickAsync()
+    {
+        await PostToolbarSaveAsync(click: null);
+
+        (_, int count, string?[] clicks) = await RequestsAsync(ToolbarSave);
+
+        Assert.Equal(1, count);
+        Assert.Null(Assert.Single(clicks));
+    }
+
+    // Under the cut save the page sends x-click "<page>.<click>"; the posts of one click (here sent twice, as a resend of
+    // it would be) all carry the same value.
+    [Fact]
+    public async Task Requests_CutSaveOn_EveryPostOfOneClickCarriesTheSameClickAsync()
+    {
+        using HttpResponseMessage cut = await SendAsync(HttpMethod.Post, _site, "/__cut-save");
+        await PostToolbarSaveAsync("p7.1");
+        await PostToolbarSaveAsync("p7.1");
+
+        (_, int count, string?[] clicks) = await RequestsAsync(ToolbarSave);
+
+        Assert.Equal(HttpStatusCode.OK, cut.StatusCode);
+        Assert.Equal(2, count);
+        Assert.All(clicks, click => Assert.Equal("p7.1", click));
+    }
+
+    [Theory]
+    [InlineData("/requests")]
+    [InlineData("/requests?path=")]
+    [InlineData("/requests?other=/")]
+    public async Task Requests_WithoutAPath_Is400WithAnErrorAsync(string route)
+    {
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Get, _control, route);
+        string body = await response.Content.ReadAsStringAsync(Ct);
+        using JsonDocument json = JsonDocument.Parse(body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(1, body.Count(ch => ch == '\n'));
+        Assert.False(string.IsNullOrEmpty(json.RootElement.GetProperty("error").GetString()));
+    }
+
+    [Fact]
+    public async Task Requests_AfterReset_IsCountZeroAsync()
+    {
+        await PostToolbarSaveAsync(click: null);
+        (_, int before, _) = await RequestsAsync(ToolbarSave);
+        _ = await ControlJsonAsync(HttpMethod.Post, "/reset");
+
+        (_, int after, string?[] clicks) = await RequestsAsync(ToolbarSave);
+        int state = (await ControlJsonAsync(HttpMethod.Get, "/state")).GetProperty("requests").GetInt32();
+
+        Assert.Equal(1, before);
+        Assert.Equal(0, after);
+        Assert.Empty(clicks);
+        Assert.Equal(0, state);
     }
 
     [Fact]

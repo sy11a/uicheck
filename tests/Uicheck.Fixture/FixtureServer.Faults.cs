@@ -35,8 +35,9 @@ public sealed partial class FixtureServer
     }
 
     /// <summary>
-    /// From now on FV301000 shows the description of Ship Via (UPS Ground) and fetches its load answer
-    /// (/api/screen/FV301000/load), which carries the code (UPSGROUND). The route is POST /__selector-description.
+    /// From now on FV301000 shows the description of Ship Via (UPS Ground); its load answer
+    /// (/api/screen/FV301000/load, fetched on every load) still carries the code (UPSGROUND). The route is POST
+    /// /__selector-description.
     /// </summary>
     public Task ShowSelectorDescriptionAsync()
     {

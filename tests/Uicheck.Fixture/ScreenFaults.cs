@@ -2,8 +2,8 @@ namespace Uicheck.Fixture;
 
 // The fault switches of the side screens at the time of one request (spec 0003, S2). None is the state of a fresh
 // site: every screen serves the page it served before the switches existed.
-// - SelectorShowsDescription (FV301000): the selector Ship Via shows the description only, the page fetches its load
-//   answer, which carries the code.
+// - SelectorShowsDescription (FV301000): the selector Ship Via shows the description only; the load answer the page
+//   fetches on every load carries the code.
 // - FieldMoved (TS301000): the field Ship Via is on the tab Totals instead of Shipping.
 // - ActionSwapped (TB301000): the button of Save posts to the route of Hold.
 // - AlternateOdd (FV301000): null when off; else the field External Ref holds its first value on an odd load (true)

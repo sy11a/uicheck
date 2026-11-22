@@ -30,11 +30,11 @@ namespace Uicheck.Fixture;
 // whose div has the id of the column, the cell of row 2 shows its text only.
 //
 // The page is at /screen/FV301000, its wrapper at /ui/wrappers/FV301000. A click anywhere writes the tag name of its
-// target in #fv-last-click (shown), so a test reads what a click hit.
+// target in #fv-last-click (shown), so a test reads what a click hit. On every load the page fetches its load answer
+// /api/screen/FV301000/load, which carries the code UPSGROUND of Ship Via (the clean-page net route).
 //
 // The fault switches (ScreenFaults), each off on a fresh site:
-// - SelectorShowsDescription: Ship Via shows UPS Ground only, and the page fetches /api/screen/FV301000/load, whose
-//   answer carries the code UPSGROUND.
+// - SelectorShowsDescription: Ship Via shows UPS Ground only (the load answer still carries the code).
 // - AlternateOdd: External Ref holds EXT-1 on an odd load of the page and EXT-2 on an even one.
 // - TurnRightAfter: Customer Order shows PO-00 at load and PO-77 that long after.
 internal static class FieldValueScreen
@@ -233,15 +233,13 @@ internal static class FieldValueScreen
             + control + "</div>";
     }
 
-    // The click on a tab header shows its tab and hides the others; the button of the late field adds its input after
-    // a pause; every click writes the tag name of its target. With the faults: the page fetches its load answer, and
-    // Customer Order turns right after its delay.
+    // The page fetches its load answer on every load; the click on a tab header shows its tab and hides the others; the
+    // button of the late field adds its input after a pause; every click writes the tag name of its target. With the
+    // fault: Customer Order turns right after its delay.
     private static string Script(ScreenFaults faults)
     {
         string late = FieldId("CurrentDocument", "LateValue");
-        string load = faults.SelectorShowsDescription
-            ? "fetch('" + LoadPath + "').then(function(r){return r.text();}).catch(function(){});"
-            : string.Empty;
+        const string load = "fetch('" + LoadPath + "').then(function(r){return r.text();}).catch(function(){});";
         string turn = faults.TurnRightAfter is TimeSpan after
             ? "setTimeout(function(){var c=document.querySelector('#" + FieldId("CurrentDocument", "CustomerOrder") + " input');"
                 + "c.setAttribute('value','" + CustomerOrder + "');c.value='" + CustomerOrder + "';},"

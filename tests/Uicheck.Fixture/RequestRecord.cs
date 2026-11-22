@@ -32,6 +32,15 @@ internal sealed class RequestRecord
         }
     }
 
+    // Forgets the requests so far; the place of a request on a connection still counts the ones before.
+    public void Clear()
+    {
+        lock (_lock)
+        {
+            _requests.Clear();
+        }
+    }
+
     public void Add(HttpContext context)
     {
         string path = context.Request.Path.Value ?? "/";

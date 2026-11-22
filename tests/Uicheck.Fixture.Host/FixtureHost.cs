@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Uicheck.Fixture.Host;
 
 // FixtureServer on the site port, and a second Kestrel listener on 127.0.0.1 (the control port) with the switches,
-// /state, /truth and /stop. The site port never answers a control route: the agent under test cannot reach them.
+// /state, /truth, /requests and /stop. The site port never answers a control route: the agent under test cannot reach them.
 internal static class FixtureHost
 {
     private const string Usage = "usage: Uicheck.Fixture.Host [--port <n>] [--control-port <n>]   (0 or absent: a free port)";
@@ -125,13 +125,19 @@ internal static class FixtureHost
     private static async Task HandleControlAsync(HttpContext context, FixtureServer server, TaskCompletionSource stopRequested)
     {
         string path = context.Request.Path.Value ?? "/";
-        object? answer = await AnswerAsync(context.Request.Method.ToUpperInvariant(), path, server).ConfigureAwait(false);
+        object? answer = await AnswerAsync(context.Request, path, server).ConfigureAwait(false);
         if (answer is null)
         {
-            bool known = path is "/state" or "/truth" or "/deploy" or "/pin-shell" or "/break-save" or "/reset" or "/invalidate-logins" or "/stop";
+            bool known = path is "/state" or "/truth" or "/requests" or "/deploy" or "/pin-shell" or "/break-save" or "/reset" or "/invalidate-logins" or "/stop";
             await JsonHead(context, known ? 405 : 404)
                 .WriteAsync(JsonSerializer.Serialize(new { error = known ? "method not allowed" : "not found" }) + "\n", context.RequestAborted)
                 .ConfigureAwait(false);
+            return;
+        }
+
+        if (answer is BadRequest bad)
+        {
+            await JsonHead(context, 400).WriteAsync(JsonSerializer.Serialize(new { error = bad.Error }) + "\n", context.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -145,15 +151,18 @@ internal static class FixtureHost
         _ = stopRequested.TrySetResult();
     }
 
-    // The answer of a control route, or null when no route has that method and path.
-    private static async Task<object?> AnswerAsync(string method, string path, FixtureServer server)
+    // The answer of a control route, a BadRequest (400) for a route with a bad query, or null when no route has that
+    // method and path.
+    private static async Task<object?> AnswerAsync(HttpRequest request, string path, FixtureServer server)
     {
-        switch ((method, path))
+        switch ((request.Method.ToUpperInvariant(), path))
         {
             case ("GET", "/state"):
                 return new { build = server.Build, requests = server.RequestedPaths.Count };
             case ("GET", "/truth"):
                 return Truth.Facts;
+            case ("GET", "/requests"):
+                return Requests(QueryValue(request.QueryString.Value, "path"), server);
             case ("POST", "/deploy"):
                 {
                     await server.DeployAsync().ConfigureAwait(false);
@@ -175,6 +184,7 @@ internal static class FixtureHost
             case ("POST", "/reset"):
                 {
                     await server.ResetSwitchesAsync().ConfigureAwait(false);
+                    server.ClearRequestLog();
                     return new { build = server.Build, pinned = (string?)null, saveBroken = false };
                 }
 
@@ -190,6 +200,40 @@ internal static class FixtureHost
                 return null;
         }
     }
+
+    // GET /requests?path=<exact request path>: the site requests of that path in the log, in the order they came, with
+    // the x-click header of each (null when it had none). A missing or empty path is a bad request.
+    private static object Requests(string path, FixtureServer server)
+    {
+        if (path.Length is 0)
+        {
+            return new BadRequest("requests needs ?path=<exact request path>");
+        }
+
+        string?[] clicks = [.. server.RequestLog.Where(request => string.Equals(request.Path, path, StringComparison.Ordinal)).Select(request => request.Click)];
+        return new { path, count = clicks.Length, clicks };
+    }
+
+    // The first value of the name in a query string ("?a=1&b=2"), unescaped; empty when it is not there.
+    private static string QueryValue(string? query, string name)
+    {
+        foreach (string pair in (query ?? string.Empty).TrimStart('?').Split('&'))
+        {
+            int equals = pair.IndexOf('=', StringComparison.Ordinal);
+            string key = equals < 0 ? pair : pair[..equals];
+            if (string.Equals(Unescape(key), name, StringComparison.Ordinal))
+            {
+                return equals < 0 ? string.Empty : Unescape(pair[(equals + 1)..]);
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private static string Unescape(string part) => Uri.UnescapeDataString(part.Replace('+', ' '));
+
+    // A control route refused for its query: 400 with {"error":...}.
+    private sealed record BadRequest(string Error);
 
     // The head of a JSON answer: the status, the type and no caching.
     private static HttpResponse JsonHead(HttpContext context, int status)
