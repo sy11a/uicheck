@@ -123,6 +123,18 @@ public sealed class RunStaleCheckTests
         Assert.Equal(RunFreshness.Unknown, check.Fresh);
     }
 
+    // A page that shows no build (issue #211): unknown, never stale.
+    [Fact]
+    public async Task PageWithoutABuild_RunsWithFreshUnknownAsync()
+    {
+        HostReply noPageBuild = new("build=p\"b1\" page=unknown stale=unknown from_cache=unknown transfer=unknown delivery=unknown", 0);
+
+        (StaleCheck check, _) = await CheckAsync(Screens(("SO301000", noPageBuild)), ["SO301000"]);
+
+        Assert.Null(check.End);
+        Assert.Equal(RunFreshness.Unknown, check.Fresh);
+    }
+
     [Fact]
     public async Task NoBuildSettings_RunsWithFreshUnknownAsync()
     {

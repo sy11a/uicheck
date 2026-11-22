@@ -220,6 +220,8 @@ public sealed class StepJudgeTests
     [InlineData("build=p\"7\" page=p\"7\" stale=no from_cache=no transfer=10 delivery=network", "yes", "fail")]
     [InlineData("build=p\"x stale=yes\" page=p\"7\" stale=no from_cache=no", "yes", "fail")]
     [InlineData("build=unknown page=p\"7\" stale=unknown", "no", "fail")]
+    [InlineData("build=p\"b1\" page=unknown stale=unknown from_cache=unknown transfer=unknown delivery=unknown", "no", "fail")]
+    [InlineData("build=p\"b1\" page=unknown stale=unknown from_cache=unknown transfer=unknown delivery=unknown", "yes", "fail")]
     [InlineData("stale=no", "no", "fail")]
     public void Judge_CacheStale_ReadsTheVerdictOfTheLine(string line, string stale, string status)
     {

@@ -152,7 +152,9 @@ public sealed class CacheCommand : BrowserCommand
             return NoBuild(site);
         }
 
-        string? pageBuild = await BuildMarker.ReadAsync(page, build.Page).ConfigureAwait(false);
+        // A page that shows no build (a blank page before any open, or a marker that gives
+        // nothing) has no build to judge: the verdict is unknown, never stale (issue #211).
+        string? pageBuild = Shown(await BuildMarker.ReadAsync(page, build.Page).ConfigureAwait(false));
         string? serverBuild = await ServerAsync(page.Context, build).ConfigureAwait(false);
         Timing? timing = await TimingAsync(page, build.Bundle).ConfigureAwait(false);
 
@@ -377,6 +379,11 @@ public sealed class CacheCommand : BrowserCommand
             _ => "unknown",
         };
     }
+
+    // The build the page shows: empty or blank text is no build at all. A JS marker that
+    // gives undefined or null on a page (about:blank, say) reads as empty text.
+    private static string? Shown(string? pageBuild) =>
+        string.IsNullOrWhiteSpace(pageBuild) ? null : pageBuild;
 
     // The build as the answer shows it: the text of the page is data, and a build that
     // is not there says so.

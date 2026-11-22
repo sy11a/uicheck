@@ -471,6 +471,7 @@ public sealed partial class ParkedTestWriterTests
     [InlineData("build=p\"1\" page=p\"1\" stale=no", true)]
     [InlineData("build=p\"1\" page=p\"2\" stale=yes from_cache=no transfer=0 delivery=0", false)]
     [InlineData("build=unknown page=p\"2\" stale=unknown", false)]
+    [InlineData("build=p\"b1\" page=unknown stale=unknown from_cache=unknown transfer=unknown delivery=unknown", false)]
     [InlineData("stale=no", false)]
     [InlineData("build=p\"1\" page=p\"1\" stale=nope", false)]
     [InlineData("no build settings for site lab", false)]

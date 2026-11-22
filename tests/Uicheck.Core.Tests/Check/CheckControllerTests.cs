@@ -311,6 +311,20 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
     }
 
+    // A cache of a page that shows no build (issue #211) is no stale environment: the triage goes on to the mismatch.
+    [Fact]
+    public async Task Triage_ACacheThatSaysUnknown_IsNotStaleAsync()
+    {
+        CheckHosts hosts = Green()
+            .On("cache", "build=p\"b1\" page=unknown stale=unknown from_cache=unknown transfer=unknown delivery=unknown")
+            .On(Status, Other);
+        string steps = Open + ",{\"id\":\"s2\",\"cmd\":\"cache\"}," + Get("s3", "Order.Status", "Open");
+
+        using Ran ran = await RunAsync(Doc(Limits(3, 5), PlanOf(steps)), hosts, jitter: 0);
+
+        Assert.Equal(("verified-mismatch", null, "human"), Words(ran));
+    }
+
     [Theory]
     [InlineData(false, "errors")]
     [InlineData(true, "verified-mismatch")]
