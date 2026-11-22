@@ -6,33 +6,34 @@ namespace Uicheck.Core.Plan;
 
 // The comparison of the answer of a step with its expectation (section 2, section 5): exit 3 and
 // 4 that the step did not expect are errors; any other difference is a fail, named by its why.
+// Every why is a word of the reason table (docs/cases/0003-feedback-loop, section 2.1); inside a
+// check the rows that hold there alone apply too (an open with a server error, a busy host, a
+// lost login, an ambiguous address), and plan run keeps the words it printed before.
 internal static class StepJudge
 {
     // The verdict of one answer of a step.
-    internal static StepVerdict Judge(PlanStep step, int code, string line)
+    internal static StepVerdict Judge(PlanStep step, int code, string line, bool inCheck = false)
     {
         PlanExpect expect = step.Expect;
+        if (IsSiteError(step, code, line, inCheck))
+        {
+            return StepVerdict.Error(Reason.SiteError);
+        }
+
         if (code == expect.Exit)
         {
             return expect.ComparesAnswer ? Compare(step, line) : StepVerdict.Pass;
         }
 
-        switch (code)
+        if (Unexpected(code, line, inCheck) is { } unexpected)
         {
-            case (int)ExitCode.Unavailable:
-                return StepVerdict.Error("site");
-            case (int)ExitCode.Timeout:
-                return StepVerdict.Error("timeout");
-            case (int)ExitCode.Usage:
-                // The host refused the words at run time (a bad selector, an unknown ref): the
-                // plan is wrong, a fail of the step.
-                return StepVerdict.Fail("usage");
+            return unexpected;
         }
 
         if (expect.Exit is { } exit)
         {
             return StepVerdict.Fail(
-                AnswerReading.Miss(line) ?? "exit", "exit " + exit.ToString(CultureInfo.InvariantCulture));
+                AnswerReading.Miss(line) ?? Reason.Exit, "exit " + exit.ToString(CultureInfo.InvariantCulture));
         }
 
         if (expect.ComparesAnswer)
@@ -40,7 +41,75 @@ internal static class StepJudge
             return Compare(step, line);
         }
 
-        return code is (int)ExitCode.Ok ? StepVerdict.Pass : StepVerdict.Fail(AnswerReading.Miss(line) ?? "exit", "exit 0");
+        return code is (int)ExitCode.Ok
+            ? StepVerdict.Pass
+            : StepVerdict.Fail(AnswerReading.Miss(line) ?? Reason.Exit, "exit 0");
+    }
+
+    // D5: inside a check, an open answered with a status 500-599 is the site's error, unless the
+    // step expects a status. Plain open and plan run keep exit 0.
+    private static bool IsSiteError(PlanStep step, int code, string line, bool inCheck)
+    {
+        return inCheck && code is (int)ExitCode.Ok && step.Command is "open" && step.Expect.Status is null
+            && Reason.IsServerError(line);
+    }
+
+    // An exit 2, 3 or 4 the step did not expect, named by the reason table; null for any other
+    // exit. 3 and 4 are errors; 2 is a fail: the host refused the words at run time (a bad
+    // selector, an unknown ref), so the plan is wrong.
+    private static StepVerdict? Unexpected(int code, string line, bool inCheck)
+    {
+        return code switch
+        {
+            (int)ExitCode.Unavailable or (int)ExitCode.Timeout => StepVerdict.Error(Reason.Of(code, line, inCheck) ?? Reason.Site),
+            (int)ExitCode.Usage => StepVerdict.Fail(Reason.Of(code, line, inCheck) ?? Reason.Usage),
+            _ => null,
+        };
+    }
+
+    // What a step wants, for the verdict file of a check (section 2.7): the want of its
+    // expectation also when it passed; null for a step that expects nothing of its answer.
+    internal static string? Want(PlanStep step)
+    {
+        PlanExpect expect = step.Expect;
+        string? compared = step.Command switch
+        {
+            "get" when expect.Rows is { } exact => exact.ToString(CultureInfo.InvariantCulture) + " rows",
+            "get" when expect.MinRows is { } min => "at least " + min.ToString(CultureInfo.InvariantCulture) + " rows",
+            "get" when expect.Value is { } value => value,
+            "get" when expect.Num is { } num => NumWant(num, expect.Tol),
+            "get" when expect.Not is { } not => "not " + not,
+            "net" when expect.Value is { } value => step.Path + "=" + value,
+            "net" when expect.Count is { } count => count.ToString(CultureInfo.InvariantCulture) + " matches",
+            "net" or "open" when expect.Status is { } status => "status " + status.ToString(CultureInfo.InvariantCulture),
+            "errors" when expect.ComparesAnswer => ErrorsWant(expect),
+            "cache" when expect.Stale is { } stale => "stale=" + stale,
+            "find" when expect.ComparesAnswer => FindWant(expect),
+            _ => null,
+        };
+        return compared ?? (expect.Exit is { } exit ? "exit " + exit.ToString(CultureInfo.InvariantCulture) : null);
+    }
+
+    // The want of a number with its tolerance.
+    private static string NumWant(decimal num, decimal tol)
+    {
+        return num.ToString(CultureInfo.InvariantCulture)
+            + (tol is 0 ? string.Empty : " ±" + tol.ToString(CultureInfo.InvariantCulture));
+    }
+
+    // The want of an errors.
+    private static string ErrorsWant(PlanExpect expect)
+    {
+        return "at most " + (expect.Console ?? 0).ToString(CultureInfo.InvariantCulture) + " console, "
+            + (expect.Page ?? 0).ToString(CultureInfo.InvariantCulture) + " page";
+    }
+
+    // The want of a find.
+    private static string FindWant(PlanExpect expect)
+    {
+        return expect.Count is { } exact
+            ? exact.ToString(CultureInfo.InvariantCulture) + " matches"
+            : "at least " + (expect.Min ?? 0).ToString(CultureInfo.InvariantCulture) + " matches";
     }
 
     // The answer compared with the content of the expectation.
@@ -48,6 +117,7 @@ internal static class StepJudge
     {
         return step.Command switch
         {
+            "open" => Open(step.Expect, line),
             "get" => Get(step.Expect, line),
             "net" => Net(step, line),
             "errors" => Errors(step.Expect, line),
@@ -55,6 +125,14 @@ internal static class StepJudge
             "find" => Find(step.Expect, line),
             _ => StepVerdict.Pass,
         };
+    }
+
+    // An open that expects a status (D5): the status its answer names is that one.
+    private static StepVerdict Open(PlanExpect expect, string line)
+    {
+        return expect.Status is not { } status || Reason.OpenStatus(line) == status
+            ? StepVerdict.Pass
+            : StepVerdict.Fail(Reason.Value, "status " + status.ToString(CultureInfo.InvariantCulture));
     }
 
     // A get: the rows of a grid, or the quote of a value: not a value, a value or a number.

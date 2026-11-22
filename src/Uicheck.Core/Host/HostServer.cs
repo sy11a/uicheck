@@ -83,6 +83,7 @@ public sealed class HostServer : IDisposable
             }
 
             using HostLog log = new(_paths.LogPath, _time);
+            _context.Log = log;
             using HostChannel channel = new(_paths, Dispatcher(log, commands!), log);
 
             // The socket file of a dead host goes away; the lock keeps that safe.
@@ -224,11 +225,13 @@ public sealed class HostServer : IDisposable
         PingCommand ping = new();
         StopCommand stop = new();
         MarkCommand mark = new();
+        EndCommand end = new();
         Dictionary<string, IHostCommand> commands = new(StringComparer.Ordinal)
         {
             [ping.Name] = ping,
             [stop.Name] = stop,
             [mark.Name] = mark,
+            [end.Name] = end,
         };
 
         foreach (IHostCommand command in _browser.Commands)

@@ -252,6 +252,17 @@ public sealed class StepJudgeTests
     public void Judge_ComparingExpectationOnAnErrorExit_IsTheError(int code, string status, string why) =>
         Assert.Equal((status, why, null), Verdict(Get(new PlanExpect { Value = "Open" }), code, "p\"Open\""));
 
+    // D5: an open that names a status passes on the answer of that status only; another status or none fails as value,
+    // want "status N".
+    [Theory]
+    [InlineData(500, "opened http://h/SO301000 status=500", "pass", null, null)]
+    [InlineData(404, "opened http://h/SO301000 status=404", "pass", null, null)]
+    [InlineData(500, "opened http://h/SO301000 status=503", "fail", "value", "status 500")]
+    [InlineData(500, "opened http://h/SO301000 status=404", "fail", "value", "status 500")]
+    [InlineData(500, "opened http://h/SO301000 title=p\"Sales Orders\" build=p\"b1\"", "fail", "value", "status 500")]
+    public void Judge_OpenWithAStatus_PassesOnThatStatusOnly(int expected, string line, string status, string? why, string? want) =>
+        Assert.Equal((status, why, want), Verdict(Step("open", new PlanExpect { Status = expected }), 0, line));
+
     private static PlanStep Get(PlanExpect expect) => Step("get", expect);
 
     private static PlanStep Net(PlanExpect expect) => Step("net", expect);

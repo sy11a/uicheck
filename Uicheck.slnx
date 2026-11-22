@@ -10,6 +10,7 @@
     <Project Path="tests/Uicheck.Acuui.Tests/Uicheck.Acuui.Tests.csproj" />
     <Project Path="tests/Uicheck.Testing.Tests/Uicheck.Testing.Tests.csproj" />
     <Project Path="tests/Uicheck.Cli.Tests/Uicheck.Cli.Tests.csproj" />
+    <Project Path="tests/Uicheck.Cli.Fault.Tests/Uicheck.Cli.Fault.Tests.csproj" />
     <Project Path="tests/Uicheck.Host.Tests/Uicheck.Host.Tests.csproj" />
     <Project Path="tests/Uicheck.Browser.Tests/Uicheck.Browser.Tests.csproj" />
     <Project Path="tests/Uicheck.Parked.Tests/Uicheck.Parked.Tests.csproj" />

@@ -162,7 +162,16 @@ internal sealed class HostDispatcher
         _context.Touch();
 
         long start = _time.GetTimestamp();
-        HostSession? session = _context.SessionFor(request.Session);
+        bool end = string.Equals(command, EndCommand.CommandName, StringComparison.Ordinal) && _commands.ContainsKey(command);
+        HostSession? session = end ? _context.Known(request.Session) : _context.SessionFor(request.Session);
+        if (session is null && end && HostSession.IsValidName(request.Session))
+        {
+            // The end of a session the host does not know: nothing to end, and none is made.
+            string name = HostPaths.SafeName(request.Session);
+            _log.Write(name, command, (int)ExitCode.Ok, (long)_time.GetElapsedTime(start).TotalMilliseconds);
+            return EndCommand.Ended(name);
+        }
+
         if (session is null)
         {
             return RefuseSession(request.Session, command, start);
@@ -176,31 +185,8 @@ internal sealed class HostDispatcher
         }
         else
         {
-            bool written = false;
-            answer = await _queue
-                .RunAsync(
-                    command,
-                    async () =>
-                    {
-                        // The address of the command is the one of this request: it is
-                        // taken away before the command runs.
-                        session.Address = null;
-                        session.Locator = null;
-
-                        Answer result = await RunAsync(implementation, session, args, cancellationToken).ConfigureAwait(false);
-                        Answer line = Write(session, result, command);
-                        Journal(implementation, session, command, args, line);
-                        written = true;
-                        return line;
-                    },
-                    cancellationToken)
+            (answer, session) = await QueueAsync(request, session, implementation, command, args, cancellationToken)
                 .ConfigureAwait(false);
-
-            if (!written)
-            {
-                // The host was busy: the answer of the queue goes out now.
-                answer = Write(session, answer, command);
-            }
         }
 
         // The host is not idle while it works.
@@ -214,6 +200,67 @@ internal sealed class HostDispatcher
             milliseconds,
             known ? null : LogName(command));
         return answer;
+    }
+
+    // Runs a known command in the queue of the host; the answer, and the session it ran in.
+    private async Task<(Answer Answer, HostSession Session)> QueueAsync(
+        HostRequest request,
+        HostSession session,
+        IHostCommand implementation,
+        string command,
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        bool written = false;
+        Answer answer = await _queue
+            .RunAsync(
+                command,
+                async () =>
+                {
+                    // A session the end command took out while this request waited for the
+                    // queue is never used again: the request takes the session of its name
+                    // anew, or is refused as one session too many.
+                    if (session.Ended && implementation is EndCommand)
+                    {
+                        // A stale end: the session it held is gone, and a newer one of the same
+                        // name is never taken by it.
+                        written = true;
+                        return Write(session, EndCommand.Ended(session.Name), command);
+                    }
+
+                    if (session.Ended)
+                    {
+                        HostSession? fresh = _context.SessionFor(request.Session);
+                        if (fresh is null)
+                        {
+                            written = true;
+                            return new Answer(_tooManySessions, ExitCode.Usage);
+                        }
+
+                        session = fresh;
+                    }
+
+                    // The address of the command is the one of this request: it is
+                    // taken away before the command runs.
+                    session.Address = null;
+                    session.Locator = null;
+
+                    Answer result = await RunAsync(implementation, session, args, cancellationToken).ConfigureAwait(false);
+                    Answer line = Write(session, result, command);
+                    Journal(implementation, session, command, args, line);
+                    written = true;
+                    return line;
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!written)
+        {
+            // The host was busy: the answer of the queue goes out now.
+            answer = Write(session, answer, command);
+        }
+
+        return (answer, session);
     }
 
     // The answer of a request whose session is refused: a session name that breaks the

@@ -279,6 +279,39 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(off, after);
     }
 
+    // 5b. A field that moved and left a stale copy (spec 0003 S7, a stale first-route read): while on, Ship Via is on
+    // Totals as edTotals-ShipVia with UPS-2DAY, and edShipping-ShipVia stays on Shipping with FEDEX-GROUND; set through
+    // its route; the wrapper does not move; off, the page of a fresh site.
+    [Fact]
+    public async Task MoveFieldStale_TheNewValueIsOnTotalsAndTheStaleCopyOnShippingAsync()
+    {
+        string off = await PageAsync(TabPage);
+        string wrapperOff = await PageAsync("/ui/wrappers/TS301000");
+
+        HttpStatusCode set = await PostStatusAsync("/__move-field-stale");
+        string on = await PageAsync(TabPage);
+        string wrapperOn = await PageAsync("/ui/wrappers/TS301000");
+
+        HttpStatusCode reset = await PostStatusAsync("/__reset");
+        string after = await PageAsync(TabPage);
+
+        await _server.MoveFieldStaleAsync();
+        string member = await PageAsync(TabPage);
+        await _server.ResetSwitchesAsync();
+
+        Assert.Equal(HttpStatusCode.OK, set);
+        Assert.DoesNotContain("edTotals-ShipVia", off, StringComparison.Ordinal);
+        Assert.Equal("tab-Totals", TabOf(on, "edTotals-ShipVia"));
+        Assert.Equal("tab-Shipping", TabOf(on, "edShipping-ShipVia"));
+        Assert.Contains("id=\"edTotals-ShipVia\" type=\"text\" value=\"UPS-2DAY\"", on, StringComparison.Ordinal);
+        Assert.Contains("id=\"edShipping-ShipVia\" type=\"text\" value=\"FEDEX-GROUND\"", on, StringComparison.Ordinal);
+        _ = Assert.Single(ShipViaId.Matches(on));
+        Assert.Equal(wrapperOff, wrapperOn);
+        Assert.Equal(HttpStatusCode.OK, reset);
+        Assert.Equal(off, after);
+        Assert.Equal(on, member);
+    }
+
     // 6. An action whose effect differs from its name: the button of Save posts to the route of Hold while on. The
     // click itself is not run here (no browser in this project): the page's own route map is what the click follows.
     [Fact]
@@ -395,6 +428,8 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(string.Empty, FieldValue(off, "edOrder-Description"));
         Assert.DoesNotContain("fields:edited()", off, StringComparison.Ordinal);
         Assert.Contains("body:JSON.stringify({command:cmd,fields:edited()})", onBefore, StringComparison.Ordinal);
+        Assert.Contains("'x-click':page+'.'+clicks", onBefore, StringComparison.Ordinal);
+        Assert.DoesNotContain("x-click", off, StringComparison.Ordinal);
         Assert.Equal("landed note", FieldValue(landed, "edOrder-Description"));
         Assert.Equal("Acme", FieldValue(landed, "edOrder-CustomerName"));
         Assert.DoesNotContain("not-a-field", landed, StringComparison.Ordinal);

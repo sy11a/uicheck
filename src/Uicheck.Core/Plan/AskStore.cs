@@ -276,8 +276,9 @@ public sealed class AskStore : IAskStore
         return int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
     }
 
-    // Tells a lock another process holds from any other failure of the open.
-    private static bool IsHeld(IOException exception)
+    // Tells a lock another process holds from any other failure of the open (the check lock
+    // reads it the same way).
+    internal static bool IsHeld(IOException exception)
     {
         if (exception is FileNotFoundException or DirectoryNotFoundException or PathTooLongException)
         {
@@ -294,7 +295,7 @@ public sealed class AskStore : IAskStore
     }
 
     // The open of the lock: made when missing, for the user alone on Unix, shared with no one.
-    private static FileStreamOptions LockOptions()
+    internal static FileStreamOptions LockOptions()
     {
         FileStreamOptions options = new()
         {

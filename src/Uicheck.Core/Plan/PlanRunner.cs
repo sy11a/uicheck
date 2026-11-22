@@ -20,6 +20,10 @@ public sealed class PlanRunner
     private bool _markTaken;
     private bool _siteGone;
     private string? _build;
+    private Func<PlanRunner, StepRecord?, CancellationToken, Task>? _afterStep;
+    private long _pausedTicks;
+    private bool _inShot;
+    private bool _restartPending;
 
     private PlanRunner(CompiledPlan plan, IPlanHost host, TimeProvider time, IAskStore? asks)
     {
@@ -42,17 +46,56 @@ public sealed class PlanRunner
     public static async Task<PlanRunResult> RunAsync(
         CompiledPlan plan, IPlanHost host, TimeProvider time, IAskStore? asks, CancellationToken cancellationToken)
     {
+        PlanRunResult result = await RunAsync(plan, host, time, asks, afterMain: null, afterStep: null, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    // Runs the plan; afterMain, when given, runs in the session of the plan right after the main
+    // phases, before the evidence and the cleanup (the second routes of a check, section 2.2 of
+    // docs/cases/0003-feedback-loop: the marks and the requests of the main phases are there).
+    // afterStep, when given, runs in the session right after each record of pre and steps is
+    // judged, whatever its status, and once more with no record when the main phases are over,
+    // before afterMain (the evidence shots of a check, section 2.9). Neither adds a record.
+    internal static async Task<PlanRunResult> RunAsync(
+        CompiledPlan plan,
+        IPlanHost host,
+        TimeProvider time,
+        IAskStore? asks,
+        Func<PlanRunner, IReadOnlyList<StepRecord>, CancellationToken, Task>? afterMain,
+        Func<PlanRunner, StepRecord?, CancellationToken, Task>? afterStep,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(time);
 
-        PlanRunner runner = new(plan, host, time, asks);
+        PlanRunner runner = new(plan, host, time, asks) { _afterStep = afterStep };
         long start = time.GetTimestamp();
         await runner.MainAsync(start, cancellationToken).ConfigureAwait(false);
-        await runner.SideAsync(plan.Evidence, start, plan.RunTime, cancellationToken).ConfigureAwait(false);
-        await runner.SideAsync(
-            plan.Cleanup, time.GetTimestamp(), TimeSpan.FromSeconds(PlanContract.CleanupSeconds), cancellationToken)
-            .ConfigureAwait(false);
+        await runner.AfterStepAsync(record: null, cancellationToken).ConfigureAwait(false);
+
+        if (afterMain is not null && !runner._siteGone && !cancellationToken.IsCancellationRequested)
+        {
+            await afterMain(runner, [.. runner._records], cancellationToken).ConfigureAwait(false);
+        }
+
+        await runner.SideAsync(plan.Evidence, start + runner._pausedTicks, plan.RunTime, cancellationToken).ConfigureAwait(false);
+
+        // D4: when no step of pre and steps passed and no write of theirs was sent, nothing ran
+        // that the cleanup would undo. A write that was sent and then failed, timed out or had
+        // its answer cut may have landed: the cleanup runs. A site that went away skips it as
+        // before ("stopped").
+        if (runner._siteGone || runner._records.Exists(record => record.IsMain && (record.Status is StepStatus.Pass || record.WriteRan)))
+        {
+            await runner.SideAsync(
+                plan.Cleanup, time.GetTimestamp(), TimeSpan.FromSeconds(PlanContract.CleanupSeconds), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            runner._records.AddRange(plan.Cleanup.Select(step => StepRecord.Skipped(step, Reason.NoPass)));
+        }
+
         return new PlanRunResult(
             plan, runner._records, runner._warnings, runner._build, (long)time.GetElapsedTime(start).TotalMilliseconds);
     }
@@ -68,28 +111,31 @@ public sealed class PlanRunner
             : _plan.Steps;
         foreach (PlanStep step in pre.Concat(steps))
         {
-            if (stop is null && _time.GetElapsedTime(start) >= _plan.RunTime)
+            if (stop is null && _time.GetElapsedTime(start + _pausedTicks) >= _plan.RunTime)
             {
-                stop = "run-time";
+                stop = Reason.RunTime;
             }
 
             if (stop is not null)
             {
                 // The steps the run time left out weigh as a timeout of the run (section 4).
-                _records.Add(new StepRecord
+                StepRecord skipped = new()
                 {
                     Step = step,
                     Status = StepStatus.Skipped,
                     Why = stop,
                     Severity = stop is "run-time" ? (int)ExitCode.Timeout : 0,
-                });
+                };
+                _records.Add(skipped);
+                await AfterStepAsync(skipped, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
-            long deadline = start + Ticks(_plan.RunTime);
+            long deadline = start + _pausedTicks + Ticks(_plan.RunTime);
             StepRecord record = await StepAsync(step, deadline, cancellationToken).ConfigureAwait(false);
             await AskAsync(record, deadline, cancellationToken).ConfigureAwait(false);
             _records.Add(record);
+            await AfterStepAsync(record, cancellationToken).ConfigureAwait(false);
             if (record.Status is StepStatus.Pass)
             {
                 continue;
@@ -99,6 +145,29 @@ public sealed class PlanRunner
             bool goOn = _plan.Continue && step.Phase is PlanPhase.Steps && !_siteGone
                 && record.Why is not ("restart" or "judge") && errors < PlanContract.BreakerErrors;
             stop = goOn ? null : "stopped";
+        }
+    }
+
+    // What runs right after a record of the main phases is judged (the evidence shots of a check).
+    // Its time is not the run's: a slow or failing shot never makes the run time skip a step. No
+    // record: the main phases are over.
+    private async Task AfterStepAsync(StepRecord? record, CancellationToken cancellationToken)
+    {
+        if (_afterStep is null)
+        {
+            return;
+        }
+
+        long begin = _time.GetTimestamp();
+        _inShot = true;
+        try
+        {
+            await _afterStep(this, record, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _inShot = false;
+            _pausedTicks += _time.GetTimestamp() - begin;
         }
     }
 
@@ -142,6 +211,7 @@ public sealed class PlanRunner
         }
 
         record.Ask = outcome.Id;
+        record.AskKind = outcome.Kind;
         record.AskSuffix = outcome.Kind switch
         {
             AskOutcomeKind.Asked or AskOutcomeKind.AlreadyAsked => "; asked " + outcome.Id,
@@ -153,12 +223,54 @@ public sealed class PlanRunner
         };
     }
 
+    // A runner of the plan in another session of the host, with no record and no ask: the reopen
+    // route of a check runs the plan's first open and its reads there.
+    internal static PlanRunner For(CompiledPlan plan, IPlanHost host, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(time);
+        return new PlanRunner(plan, host, time, asks: null);
+    }
+
+    // The steps of one second route of a check, in the session of the runner, judged by the step
+    // judge, within the time of a route; never kept in the records of the run, never asked. The
+    // first non-pass decides the route: the steps after it are skipped ("stopped"), as are all
+    // when the site went away.
+    internal async Task<IReadOnlyList<StepRecord>> RouteAsync(IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        List<StepRecord> records = [];
+        long start = _time.GetTimestamp();
+        TimeSpan limit = TimeSpan.FromSeconds(CheckContract.RouteSeconds);
+        bool stop = false;
+        foreach (PlanStep step in steps)
+        {
+            if (stop || _siteGone || cancellationToken.IsCancellationRequested || _time.GetElapsedTime(start) >= limit)
+            {
+                records.Add(StepRecord.Skipped(step, stop || _siteGone || cancellationToken.IsCancellationRequested ? Reason.Stopped : Reason.RunTime));
+                continue;
+            }
+
+            StepRecord record = await StepAsync(step, start + Ticks(limit), cancellationToken).ConfigureAwait(false);
+            records.Add(record);
+            stop = record.Status is not StepStatus.Pass;
+        }
+
+        return records;
+    }
+
     // The screen of a step: the address of the plan's last open before it, in the order of pre
     // and steps, up to its '?'; empty when there is none. Plan text, never page text.
-    private string Screen(PlanStep step)
+    private string Screen(PlanStep step) => ScreenOf(_plan, step);
+
+    // The screen of a step of a plan (the ask key and the fact key, section 5.1 and section 2.6 of
+    // docs/cases/0003-feedback-loop).
+    internal static string ScreenOf(CompiledPlan plan, PlanStep step)
     {
+        ArgumentNullException.ThrowIfNull(plan);
         string screen = string.Empty;
-        foreach (PlanStep earlier in _plan.Pre.Concat(_plan.Steps))
+        foreach (PlanStep earlier in plan.Pre.Concat(plan.Steps))
         {
             if (ReferenceEquals(earlier, step))
             {
@@ -204,16 +316,18 @@ public sealed class PlanRunner
         long start = _time.GetTimestamp();
         TimeSpan within = TimeSpan.FromSeconds(step.Expect.WithinSeconds ?? 0);
         TimeSpan retry = TimeSpan.FromMilliseconds(PlanContract.RetryMilliseconds);
+        int polls = 0;
         while (true)
         {
             HostReply reply;
             try
             {
+                polls++;
                 reply = await _host.SendAsync(step.Command, step.Args, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                return Interrupted(step, start);
+                return Interrupted(step, start, polls);
             }
 
             StepVerdict verdict;
@@ -227,16 +341,17 @@ public sealed class PlanRunner
                 // A judgement that failed in a way nobody foresaw (page text the readers did not
                 // expect): the step is an error, the main phases stop, and evidence, cleanup and
                 // the result file still happen. The text of the failure never reaches the output.
-                return Record(step, StepVerdict.Error("judge"), reply, reply.Line, start);
+                return Record(step, StepVerdict.Error(Reason.Judge), reply, reply.Line, start, polls, ranOut: false);
             }
 
-            bool again = verdict.Status is not StepStatus.Pass && step.Expect.WithinSeconds is not null
-                && reply.Code is not (int)ExitCode.Unavailable && verdict.Why is not "restart"
-                && _time.GetElapsedTime(start) + retry <= within
-                && _time.GetTimestamp() + Ticks(retry) < deadline;
+            bool retries = verdict.Status is not StepStatus.Pass && step.Expect.WithinSeconds is not null
+                && reply.Code is not (int)ExitCode.Unavailable && verdict.Why is not Reason.Restart;
+            bool inTime = _time.GetElapsedTime(start) + retry <= within;
+            bool again = retries && inTime && _time.GetTimestamp() + Ticks(retry) < deadline;
             if (!again)
             {
-                return Record(step, verdict, reply, line, start);
+                // The wait of within_s ran out: the read kept missing until its own time was up.
+                return Record(step, verdict, reply, line, start, polls, ranOut: retries && !inTime);
             }
 
             try
@@ -245,14 +360,14 @@ public sealed class PlanRunner
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                return Interrupted(step, start);
+                return Interrupted(step, start, polls);
             }
         }
     }
 
     // The record of a step the run was stopped in from outside: nothing more runs, the result is
-    // still written.
-    private StepRecord Interrupted(PlanStep step, long start)
+    // still written. The step was sent: a write may have landed (the write guard counts it).
+    private StepRecord Interrupted(PlanStep step, long start, int polls)
     {
         _siteGone = true;
         _warnings.Add("interrupted");
@@ -260,9 +375,11 @@ public sealed class PlanRunner
         {
             Step = step,
             Status = StepStatus.Error,
-            Why = "stopped",
+            Why = Reason.Stopped,
             Severity = (int)ExitCode.Timeout,
             Ms = Ms(start),
+            Polls = polls,
+            Interrupted = true,
         };
     }
 
@@ -271,9 +388,20 @@ public sealed class PlanRunner
     private StepVerdict Verdict(PlanStep step, HostReply reply, out string line)
     {
         line = AnswerReading.WithoutRestart(reply.Line, out bool restarted);
+
+        // A restart a shot of a check met is the next step's to meet, as if no shot had run: the
+        // shot never changes what the run judges.
+        if (_inShot)
+        {
+            _restartPending |= restarted;
+            return StepJudge.Judge(step, reply.Code, line, _plan.InCheck);
+        }
+
+        restarted |= _restartPending;
+        _restartPending = false;
         if (restarted && _markTaken)
         {
-            return StepVerdict.Error("restart");
+            return StepVerdict.Error(Reason.Restart);
         }
 
         if (restarted)
@@ -281,16 +409,18 @@ public sealed class PlanRunner
             _warnings.Add("restarted at " + step.Id);
         }
 
-        return StepJudge.Judge(step, reply.Code, line);
+        return StepJudge.Judge(step, reply.Code, line, _plan.InCheck);
     }
 
     // The record of a step that ran, and what it tells the rest of the run.
-    private StepRecord Record(PlanStep step, StepVerdict verdict, HostReply reply, string line, long start)
+    private StepRecord Record(
+        PlanStep step, StepVerdict verdict, HostReply reply, string line, long start, int polls, bool ranOut)
     {
         // A judge error is the reader's, never the site's: it never ends the run as a lost site.
-        bool siteError = verdict.Status is StepStatus.Error && verdict.Why is not "judge"
+        bool siteError = verdict.Status is StepStatus.Error && verdict.Why is not Reason.Judge
             && reply.Code is (int)ExitCode.Unavailable;
-        if (siteError)
+        // A shot of a check that met a lost site leaves it to the next step to meet.
+        if (siteError && !_inShot)
         {
             _siteGone = true;
         }
@@ -321,6 +451,8 @@ public sealed class PlanRunner
             Answer = Redacted(step, reply.Line),
             Ms = Ms(start),
             Severity = severity,
+            Polls = polls,
+            RanOut = ranOut,
         };
     }
 

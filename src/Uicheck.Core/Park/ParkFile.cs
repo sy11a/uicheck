@@ -81,6 +81,26 @@ public static class ParkFile
         return attributes != (FileAttributes)(-1) && attributes.HasFlag(FileAttributes.ReparsePoint);
     }
 
+    // The bytes of the regular file at the path, looked at and never opened; null when nothing
+    // stands there. A directory, a link, or an entry that shows no size (a FIFO, a socket or a
+    // device: .NET never tells their kind, and their open could wait) throws: it is never read.
+    // With allowEmpty such an entry gives 0 instead, for a caller that never opens it.
+    internal static long? RegularLength(string path, bool allowEmpty = false)
+    {
+        FileInfo info = new(path);
+        if (info.LinkTarget is not null || Directory.Exists(path))
+        {
+            throw new IOException("no regular file stands at the path");
+        }
+
+        if (!info.Exists)
+        {
+            return null;
+        }
+
+        return info.Length > 0 || allowEmpty ? info.Length : throw new IOException("no regular file stands at the path");
+    }
+
     // Throws when a link (dangling or not), a reparse point or a directory stands at the path a
     // file is renamed to; anything else passes here. This is no full "regular file" test: on Unix
     // .NET never sets FileAttributes.Device, so a FIFO, socket or device node passes. The real

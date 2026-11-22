@@ -8,5 +8,5 @@ internal sealed record StepVerdict(StepStatus Status, string? Why, string? Want)
     internal static StepVerdict Fail(string why, string? want = null) =>
         new(StepStatus.Fail, Why: why, Want: want);
 
-    internal static StepVerdict Error(string why) => new(StepStatus.Error, Why: why, Want: null);
+    internal static StepVerdict Error(string why, string? want = null) => new(StepStatus.Error, Why: why, Want: want);
 }

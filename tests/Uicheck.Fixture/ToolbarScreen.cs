@@ -17,7 +17,8 @@ namespace Uicheck.Fixture;
 //
 // The fault switches (ScreenFaults), each off on a fresh site: ActionSwapped makes the button of Save post to the
 // route of Hold; SaveSendsFields makes the toolbar post the edited fields of the form with its command ({"command":
-// "Save","fields":{"edOrder-Description":"..."}}), and the page shows the values of Landed (a save the server applied).
+// "Save","fields":{"edOrder-Description":"..."}}) and an x-click header that names the page load and the click, and the
+// page shows the values of Landed (a save the server applied).
 internal static class ToolbarScreen
 {
     public const string Id = "TB301000";
@@ -158,12 +159,18 @@ internal static class ToolbarScreen
                 + "if(i.value!==i.defaultValue){f[i.id]=i.value;}});return f;}"
             : string.Empty;
         string body = faults.SaveSendsFields ? "{command:cmd,fields:edited()}" : "{command:cmd}";
-        string script = "(function(){var routes=" + routes + ";" + edited
+
+        // With SaveSendsFields each post carries x-click: "<page>.<n>", a random id of the page load and the number of
+        // the click on it; a resend by the browser carries the header of the click it resends.
+        string clicks = faults.SaveSendsFields ? "var page=Math.random().toString(36).slice(2),clicks=0;" : string.Empty;
+        string click = faults.SaveSendsFields ? "clicks++;" : string.Empty;
+        string clickHeader = faults.SaveSendsFields ? ",'x-click':page+'.'+clicks" : string.Empty;
+        string script = "(function(){var routes=" + routes + ";" + edited + clicks
             + "document.addEventListener('click',function(e){var b=e.target.closest('[data-cmd]');if(!b){return;}"
             + "var cmd=b.getAttribute('data-cmd');"
             + "if(cmd==='CopyPaste'){var m=document.getElementById('menuCopyPaste');if(m.hasAttribute('hidden')){m.removeAttribute('hidden');}else{m.setAttribute('hidden','');}return;}"
-            + "var route=routes[cmd];if(!route){return;}window.__LAST_CMD__=cmd;"
-            + "fetch('" + RoutePrefix + "'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(" + body + ")})"
+            + "var route=routes[cmd];if(!route){return;}window.__LAST_CMD__=cmd;" + click
+            + "fetch('" + RoutePrefix + "'+route,{method:'POST',headers:{'content-type':'application/json'" + clickHeader + "},body:JSON.stringify(" + body + ")})"
             + ".then(function(r){return r.text();}).catch(function(){});});})();";
         return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>" + Id
             + " - fake Modern UI screen with real-shaped actions</title><style>[hidden]{display:none !important}"

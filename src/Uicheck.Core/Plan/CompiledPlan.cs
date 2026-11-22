@@ -22,9 +22,17 @@ public sealed class CompiledPlan
     public required string Site { get; init; }
 
     /// <summary>
-    /// The session of the plan: <c>plan-&lt;id&gt;</c>.
+    /// The session of the plan: <c>plan-&lt;id&gt;</c>, or the session of the attempt of the check
+    /// that runs it (<c>check-&lt;id&gt;-&lt;n&gt;</c>).
     /// </summary>
-    public string Session => PlanContract.SessionPrefix + Id;
+    public string Session => SessionName ?? (PlanContract.SessionPrefix + Id);
+
+    // The session of the attempt of a check; null for a plan run.
+    internal string? SessionName { get; init; }
+
+    // Tells whether the plan runs inside a check: the rows of the reason table that hold there
+    // alone apply (docs/cases/0003-feedback-loop, section 2.1).
+    internal bool InCheck => SessionName is not null;
 
     /// <summary>
     /// The SHA-256 of the bytes of the plan file, in lower-case hex.
@@ -69,6 +77,35 @@ public sealed class CompiledPlan
 
     internal IReadOnlyList<PlanStep> Cleanup { get; init; } = [];
 
+    // The values of the placeholders the steps were filled in with (the data, the nonce, the
+    // run id of the first attempt): plan text, never a secret-like key.
+    internal IReadOnlyDictionary<string, string> Values { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
     // The steps of all phases, in the order of the phases.
     internal IEnumerable<PlanStep> All => Pre.Concat(Steps).Concat(Evidence).Concat(Cleanup);
+
+    // The same plan for another attempt of its check: its session and its run id; the steps,
+    // their values and the nonce stay (an attempt runs the same plan again).
+    internal CompiledPlan ForAttempt(string session, string runId)
+    {
+        return new CompiledPlan
+        {
+            Id = Id,
+            Site = Site,
+            SessionName = session,
+            Sha256 = Sha256,
+            RunId = runId,
+            From = From,
+            ResumedFrom = ResumedFrom,
+            OutChars = OutChars,
+            BriefKey = BriefKey,
+            RunTime = RunTime,
+            Continue = Continue,
+            Pre = Pre,
+            Steps = Steps,
+            Evidence = Evidence,
+            Cleanup = Cleanup,
+            Values = Values,
+        };
+    }
 }

@@ -5,10 +5,10 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Cli.Tests;
 
 // One test's world: a temp root (owner-only, outside any git work tree) with a state directory and a
-// config directory under it. Run() starts the entry point with the console and both environment
-// variables redirected, and restores them afterwards. The console and the environment are
-// process-wide: the tests that use it are in the "console" collection and run one at a time.
-internal sealed class CliSandbox : IDisposable
+// config directory under it. Run() starts the entry point with both environment variables pointed at
+// them: in this project in this process (CliSandbox.InProcess.cs), in Uicheck.Cli.Fault.Tests as a child
+// uicheck process (CliSandbox.Child.cs there).
+internal sealed partial class CliSandbox : IDisposable
 {
     private const string StateVariable = "UICHECK_STATE_DIR";
     private const string ConfigVariable = "UICHECK_CONFIG_DIR";
@@ -90,50 +90,6 @@ internal sealed class CliSandbox : IDisposable
     {
         MakeStateDirectory(site);
         _ = new AnswerWriter(Path.Combine(StateOf(site), "out", session)).List("tree", "nodes", items);
-    }
-
-    // Runs the entry point; the result is the exit code and what went to stdout and stderr.
-    public (int ExitCode, string Out, string Error) Run(params string[] arguments)
-    {
-        TextWriter originalOut = Console.Out;
-        TextWriter originalError = Console.Error;
-        string? originalState = Environment.GetEnvironmentVariable(StateVariable);
-        string? originalConfig = Environment.GetEnvironmentVariable(ConfigVariable);
-        string? originalHeadless = Environment.GetEnvironmentVariable(HeadlessVariable);
-        Dictionary<string, string?> originalMore = Variables.Keys.ToDictionary(
-            name => name, name => Environment.GetEnvironmentVariable(name), StringComparer.Ordinal);
-        // The product ends its lines with WriteLine: the captured lines end with "\n" on every OS (Windows writes
-        // "\r\n" otherwise), which is what the tests compare.
-        using StringWriter capturedOut = new() { NewLine = "\n" };
-        using StringWriter capturedError = new() { NewLine = "\n" };
-        try
-        {
-            Console.SetOut(capturedOut);
-            Console.SetError(capturedError);
-            Environment.SetEnvironmentVariable(StateVariable, StateRoot);
-            Environment.SetEnvironmentVariable(ConfigVariable, ConfigPath);
-            Environment.SetEnvironmentVariable(HeadlessVariable, AllowHeadless ? "1" : null);
-            foreach ((string name, string? value) in Variables)
-            {
-                Environment.SetEnvironmentVariable(name, value);
-            }
-
-            int exitCode = Program.Run(arguments);
-            return (exitCode, capturedOut.ToString(), capturedError.ToString());
-        }
-        finally
-        {
-            foreach ((string name, string? value) in originalMore)
-            {
-                Environment.SetEnvironmentVariable(name, value);
-            }
-
-            Environment.SetEnvironmentVariable(StateVariable, originalState);
-            Environment.SetEnvironmentVariable(ConfigVariable, originalConfig);
-            Environment.SetEnvironmentVariable(HeadlessVariable, originalHeadless);
-            Console.SetOut(originalOut);
-            Console.SetError(originalError);
-        }
     }
 
     public void Dispose()

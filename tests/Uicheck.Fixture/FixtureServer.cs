@@ -94,7 +94,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private readonly RawLengthRoute _raw = new();
     private readonly Lock _lock = new();
     private readonly HashSet<string> _sessions = [with(StringComparer.Ordinal)];
-    private readonly List<string> _requested = [];
+    private readonly RequestRecord _requested = new();
     private int _sessionCounter;
     private string _build = "b1";
     private int _counter = 1;
@@ -136,16 +136,13 @@ public sealed partial class FixtureServer : IAsyncDisposable
     /// <summary>
     /// The paths of the requests the server has answered so far, in the order they came.
     /// </summary>
-    public IReadOnlyList<string> RequestedPaths
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return [.. _requested];
-            }
-        }
-    }
+    public IReadOnlyList<string> RequestedPaths => _requested.Paths;
+
+    /// <summary>
+    /// The requests the server has answered so far, in the order they came, each with its connection, its place on that
+    /// connection (1: the first) and the click header a toolbar post carries.
+    /// </summary>
+    public IReadOnlyList<FixtureRequest> RequestLog => _requested.Requests;
 
     /// <summary>
     /// The time a loading screen (LD301000, VD301000) takes to build itself after its page loaded: the splash shows
@@ -214,10 +211,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
         app.Run(async context =>
         {
-            lock (server._lock)
-            {
-                server._requested.Add(context.Request.Path.Value ?? "/");
-            }
+            server._requested.Add(context);
 
             if (await server._raw.TryServePageAsync(context).ConfigureAwait(false))
             {

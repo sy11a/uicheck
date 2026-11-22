@@ -118,6 +118,13 @@ internal static partial class Program
             return steps.RunPlan(parseResult);
         }
 
+        // A check run likewise: a signal interrupts its attempt, and the process waits for its
+        // verdict file.
+        if (steps.MatchesCheckRun(parseResult))
+        {
+            return steps.RunCheck(parseResult);
+        }
+
         return parseResult.Invoke();
     }
 

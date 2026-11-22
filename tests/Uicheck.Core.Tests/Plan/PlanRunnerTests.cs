@@ -354,8 +354,9 @@ public sealed class PlanRunnerTests
         Assert.Equal(4, result.Exit);
     }
 
-    // A page value whose number overflows decimal is a fail of its step; the run goes on to evidence and cleanup and
-    // ends with an exit, never with an exception (security review, finding 1).
+    // A page value whose number overflows decimal is a fail of its step; the run goes on to evidence and ends with an
+    // exit, never with an exception (security review, finding 1). No step passed and nothing was written: the cleanup is
+    // skipped, why no-pass (D4).
     [Fact]
     public async Task Run_NumberThatOverflows_FailsTheStepAndTheRunEndsAsync()
     {
@@ -366,11 +367,12 @@ public sealed class PlanRunnerTests
 
         PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["s1 fail num", "s2 skipped stopped", "e1 pass", "c1 pass"], Records(result));
+        Assert.Equal(["s1 fail num", "s2 skipped stopped", "e1 pass", "c1 skipped no-pass"], Records(result));
         Assert.Equal(1, result.Exit);
     }
 
-    // Any exception out of the judgement of an answer becomes an error record of its step; the run still ends.
+    // Any exception out of the judgement of an answer becomes an error record of its step; the run still ends. The read
+    // was no write and nothing passed: the cleanup is skipped, why no-pass (D4).
     [Fact]
     public async Task Run_JudgementThatThrows_IsAnErrorRecordAndTheRunEndsAsync()
     {
@@ -379,7 +381,7 @@ public sealed class PlanRunnerTests
 
         PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["s1 error judge", "s2 skipped stopped", "c1 pass"], Records(result));
+        Assert.Equal(["s1 error judge", "s2 skipped stopped", "c1 skipped no-pass"], Records(result));
         Assert.Equal(4, result.Exit);
     }
 

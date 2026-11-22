@@ -157,7 +157,7 @@ internal static class PlanCommand
 
     // Tells whether the profile of the site turns the asks on. The file of the sites already
     // loaded once for the command line; a site with no profile has them off.
-    private static bool AsksOn(string site) =>
+    internal static bool AsksOn(string site) =>
         SiteConfig.Load().Profiles?.Find(site) is { Ask: true };
 
     // The result file, the CTRF report and the stdout of a run. Both files are written before the
@@ -187,13 +187,18 @@ internal static class PlanCommand
 
     // The bytes of the plan file, read once: null with the reason when it cannot be read or is
     // over the cap.
-    private static byte[]? Read(string file, out string? reason)
+    private static byte[]? Read(string file, out string? reason) =>
+        Read(file, PlanContract.MaxPlanBytes, "plan", out reason);
+
+    // The bytes of a plan or check file, read once: null with the reason when it cannot be read
+    // or is over its cap (64 KB for both).
+    internal static byte[]? Read(string file, int max, string what, out string? reason)
     {
         reason = null;
         try
         {
             using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-            byte[] buffer = new byte[PlanContract.MaxPlanBytes + 1];
+            byte[] buffer = new byte[max + 1];
             int length = 0;
             int read;
             while (length < buffer.Length && (read = stream.Read(buffer, length, buffer.Length - length)) > 0)
@@ -201,9 +206,9 @@ internal static class PlanCommand
                 length += read;
             }
 
-            if (length > PlanContract.MaxPlanBytes)
+            if (length > max)
             {
-                reason = "the plan is over 64 KB";
+                reason = "the " + what + " is over 64 KB";
                 return null;
             }
 
@@ -212,7 +217,7 @@ internal static class PlanCommand
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or ArgumentException or NotSupportedException)
         {
-            reason = "plan file not read: " + exception.GetType().Name;
+            reason = what + " file not read: " + exception.GetType().Name;
             return null;
         }
     }
@@ -232,7 +237,6 @@ internal static class PlanCommand
     internal sealed class PlanRunCommand
     {
         private readonly Command _command;
-        private readonly PlanParser _parser;
         private readonly Argument<string> _file;
         private readonly Option<string> _from;
         private readonly Option<string> _ctrf;
@@ -241,11 +245,14 @@ internal static class PlanCommand
             Command command, PlanParser parser, Argument<string> file, Option<string> from, Option<string> ctrf)
         {
             _command = command;
-            _parser = parser;
+            Parser = parser;
             _file = file;
             _from = from;
             _ctrf = ctrf;
         }
+
+        // The parser of the command line the steps of a plan pass; a check run passes its plan's too.
+        internal PlanParser Parser { get; }
 
         // Tells whether the command line asked for a plan run.
         internal bool Matches(ParseResult parseResult) => parseResult.CommandResult?.Command == _command;
@@ -263,7 +270,7 @@ internal static class PlanCommand
             int refused;
             try
             {
-                prepared = Prepare(parseResult, _parser, arguments, out refused);
+                prepared = Prepare(parseResult, Parser, arguments, out refused);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {

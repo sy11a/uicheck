@@ -30,4 +30,10 @@ public sealed class PlanCompileOptions
     /// The run id of the previous run a resume continues, whose nonce it reuses; null for none.
     /// </summary>
     public string? ResumedFrom { get; init; }
+
+    // The session the plan runs in when a check runs it (check-<id>-<n>); null for plan-<id>.
+    internal string? Session { get; init; }
+
+    // Tells whether the plan is the plan of a check: its steps may hold premise and effect.
+    internal bool CheckSteps { get; init; }
 }

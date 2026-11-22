@@ -11,10 +11,15 @@ internal static class PlanStepReader
     private static readonly string[] _stepKeys =
         ["id", "cmd", "addr", "value", "glob", "path", "expect", "src", "keep", "intent"];
 
+    // The keys a step of the plan of a check may hold besides (docs/cases/0003-feedback-loop,
+    // section 2.2): the premise it rests on, and the effect of an act. A plan run refuses both.
+    private static readonly string[] _checkStepKeys = [.. _stepKeys, "premise", "effect"];
+
     // The keys of an expectation, for every command and for each command.
     private static readonly string[] _anyKeys = ["exit", "within_s"];
     private static readonly Dictionary<string, string[]> _commandKeys = new(StringComparer.Ordinal)
     {
+        ["open"] = ["status"],
         ["get"] = ["value", "not", "num", "tol", "rows", "min_rows"],
         ["net"] = ["status", "count", "value"],
         ["errors"] = ["console", "page"],
@@ -22,8 +27,8 @@ internal static class PlanStepReader
         ["find"] = ["count", "min"],
     };
 
-    // Reads one step of a phase.
-    internal static PlanStep Read(JsonElement element, PlanPhase phase)
+    // Reads one step of a phase; a step of the plan of a check may hold its premise and its effect.
+    internal static PlanStep Read(JsonElement element, PlanPhase phase, bool checkKeys = false)
     {
         if (element.ValueKind is not JsonValueKind.Object)
         {
@@ -32,7 +37,7 @@ internal static class PlanStepReader
 
         string id = StepId(element);
         string where = "step " + id;
-        PlanJson.Keys(element, where, _stepKeys);
+        PlanJson.Keys(element, where, checkKeys ? _checkStepKeys : _stepKeys);
         if (element.TryGetProperty("intent", out _))
         {
             throw new PlanRefusedException(where + " is intent-only");
@@ -56,6 +61,8 @@ internal static class PlanStepReader
             Path = PlanJson.Text(element, "path", where, PlanContract.MaxPathChars),
             Src = PlanJson.Text(element, "src", where, PlanContract.MaxSrcChars),
             Keep = PlanJson.Flag(element, "keep", where),
+            Premise = PlanJson.Text(element, "premise", where, PlanContract.MaxStepIdChars),
+            Effect = PlanJson.Text(element, "effect", where, PlanContract.MaxStepIdChars),
         };
         CheckFields(step, where);
         if (step.Path is { } jsonPath && PlanPlaceholders.IsSecretLike(jsonPath))
@@ -167,6 +174,19 @@ internal static class PlanStepReader
         if (read.Tol < 0 || (expect.TryGetProperty("tol", out _) && read.Num is null))
         {
             throw new PlanRefusedException(where + ": tol takes num and a number of 0 or more");
+        }
+
+        CheckOfCommand(read, step, where);
+    }
+
+    // The rules of an expectation that hold for one command alone.
+    private static void CheckOfCommand(PlanExpect read, PlanStep step, string where)
+    {
+        // An open names the status of its page from 400 on only (D5: the status it expects is
+        // a page the site answers with an error).
+        if (step.Command is "open" && read.Status is < 400)
+        {
+            throw new PlanRefusedException(where + ": an open's status takes 400-599");
         }
 
         if (read.Value is not null && step.Command is "net" && step.Path is null)

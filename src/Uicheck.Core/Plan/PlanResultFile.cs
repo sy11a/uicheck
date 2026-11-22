@@ -33,17 +33,53 @@ public static class PlanResultFile
     /// <param name="result">The outcome of the run.</param>
     /// <param name="path">The path of the file written; null when it was not written.</param>
     /// <returns>Null when the file was written; the reason it was not otherwise.</returns>
-    public static string? Write(string stateDirectory, PlanRunResult result, out string? path)
+    public static string? Write(string stateDirectory, PlanRunResult result, out string? path) =>
+        Write(stateDirectory, result, out path, out _);
+
+    // Writes the result file of a run, and gives the SHA-256 of the bytes written (lower-case hex;
+    // null when the file was not written): the verdict of a check names it.
+    internal static string? Write(string stateDirectory, PlanRunResult result, out string? path, out string? sha256)
     {
         ArgumentNullException.ThrowIfNull(stateDirectory);
         ArgumentNullException.ThrowIfNull(result);
+        byte[] bytes = Bytes(result);
+        string name = result.Plan.Id + "-" + result.Plan.RunId["r-".Length..] + ".json";
+        string? unwritten = WriteNew(stateDirectory, "plans", name, bytes, "result", out path);
+        sha256 = path is null ? null : Convert.ToHexStringLower(SHA256.HashData(bytes));
+        return unwritten;
+    }
+
+    // Writes a new file of the user alone, <state>/<area>/results/<name>, never over another:
+    // the result file of a run and the verdict file of a check. Null when it was written; the
+    // line of the reason otherwise ("<label> file not written: <kind>").
+    internal static string? WriteNew(
+        string stateDirectory, string area, string name, byte[] bytes, string label, out string? path) =>
+        WriteNew(stateDirectory, area, folder: null, name, bytes, label, out path);
+
+    // Writes a new file of the user alone, <state>/<area>/results/[<folder>/]<name>, never over
+    // another; the folder is made for the user alone (0700) like the others (the evidence
+    // pictures of a check run, docs/cases/0003-feedback-loop section 2.9).
+    internal static string? WriteNew(
+        string stateDirectory, string area, string? folder, string name, byte[] bytes, string label, out string? path)
+    {
+        ArgumentNullException.ThrowIfNull(stateDirectory);
+        ArgumentNullException.ThrowIfNull(bytes);
+
+        // The path is stored (the verdict names its result and pictures, the lint checks each is
+        // its own full form): built from the state directory in full form, never a "//", a "/./",
+        // a "/../" or a separator at the end. A canonical directory is unchanged.
+        stateDirectory = HostPaths.NormaliseStateDirectory(stateDirectory);
         path = null;
         string? temporary = null;
         try
         {
-            string directory = Directory(stateDirectory, "plans");
+            string directory = Directory(stateDirectory, area);
             directory = Directory(directory, "results");
-            string name = result.Plan.Id + "-" + result.Plan.RunId["r-".Length..] + ".json";
+            if (folder is not null)
+            {
+                directory = Directory(directory, folder);
+            }
+
             string target = Path.Combine(directory, name);
 
             // Made new under a random name no lookup reads (never a <id>-*.json), then renamed to
@@ -59,7 +95,11 @@ public static class PlanResultFile
                 directory, "." + name + "." + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6)) + ".tmp");
             using (FileStream stream = new(temporary, ParkFile.CreateNewOptions()))
             {
-                stream.Write(Bytes(result));
+                stream.Write(bytes);
+
+                // On the disk before the rename: a crash never leaves an empty file under the
+                // final name.
+                stream.Flush(flushToDisk: true);
             }
 
             ParkFile.RefuseLinkOrOther(target);
@@ -70,7 +110,7 @@ public static class PlanResultFile
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return "result file not written: " + exception.GetType().Name;
+            return label + " file not written: " + exception.GetType().Name;
         }
         finally
         {
@@ -238,7 +278,7 @@ public static class PlanResultFile
     }
 
     // The text cut to its cap with …(+N) (section 3).
-    private static string Cut(string text, int max)
+    internal static string Cut(string text, int max)
     {
         if (text.Length <= max)
         {

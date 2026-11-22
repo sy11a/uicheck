@@ -294,7 +294,7 @@ public sealed class SessionBrowser : ISessionBrowser
         deadline.CancelAfter(BrowserCommand.CloseTimeout);
         IBrowserContext? context = Detach();
         Reset();
-        await CloseQuietlyAsync(context, deadline.Token).ConfigureAwait(false);
+        await CloseQuietlyAsync(context, deadline.Token, Session.Context.Log, Session.Name).ConfigureAwait(false);
     }
 
     // The context of a session that the token may stop waiting for: a context that comes
@@ -345,8 +345,14 @@ public sealed class SessionBrowser : ISessionBrowser
 
     // Closes a context quietly: one that never reached the session, or the old one of the
     // session. The token stops the wait; the close is asked once and goes on without a
-    // waiter then, its failure read when it comes.
-    private static async Task CloseQuietlyAsync(IBrowserContext? context, CancellationToken cancellationToken)
+    // waiter then, its failure read when it comes. With a log, a close that outlives its wait
+    // writes one line when the wait ends without it, and one when it finishes or fails later
+    // (the kind of the failure only, never its text).
+    private static async Task CloseQuietlyAsync(
+        IBrowserContext? context,
+        CancellationToken cancellationToken,
+        HostLog? log = null,
+        string? session = null)
     {
         if (context is null)
         {
@@ -376,6 +382,18 @@ public sealed class SessionBrowser : ISessionBrowser
         {
             // The close goes on without a waiter.
             HandOver.Observe(close);
+            if (log is not null)
+            {
+                string who = "the close of the browser of session " + session;
+                log.WriteNote(who + " outlived its wait and goes on alone");
+                _ = close.ContinueWith(
+                    done => log.WriteNote(done.Exception is { } failure
+                        ? who + " failed later: " + failure.GetBaseException().GetType()
+                        : who + " finished later"),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
         }
     }
 

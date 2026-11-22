@@ -116,7 +116,11 @@ public sealed class OpenCommand : BrowserCommand
         }
         catch (TimeoutException)
         {
-            throw;
+            // The page did not come in time: the site may be slow, not gone (spec 0003 S1, the
+            // answer the login probe gives a navigation that timed out). Only the navigation's
+            // own timeout is a site timeout; a read or an act that times out on a loaded page
+            // keeps its timeout.
+            return SiteAddress.TimedOut(url);
         }
         catch (PlaywrightException exception) when (IsNavigationFailure(exception))
         {

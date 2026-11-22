@@ -355,6 +355,30 @@ public sealed class PlanCompilerTests
     public void Compile_GetValueAndNot_Passes() =>
         Assert.NotNull(Compile(Json(Step("s1", "get", ",\"addr\":\"A\",\"expect\":{\"value\":\"a\",\"not\":\"b\"}"))).Plan);
 
+    // D5: an open may name the status of its page, 400-599 only.
+    [Theory]
+    [InlineData(400)]
+    [InlineData(404)]
+    [InlineData(500)]
+    [InlineData(599)]
+    public void Compile_OpenWithAStatusFrom400To599_Passes(int status)
+    {
+        string fields = ",\"addr\":\"SO301000\",\"expect\":{\"status\":" + status.ToString(CultureInfo.InvariantCulture) + "}";
+        Assert.Equal(status, Compile(Json(Step("s1", "open", fields))).Plan!.Steps[0].Expect.Status);
+    }
+
+    [Theory]
+    [InlineData(100, "step s1: an open's status takes 400-599")]
+    [InlineData(200, "step s1: an open's status takes 400-599")]
+    [InlineData(399, "step s1: an open's status takes 400-599")]
+    [InlineData(600, "step s1: status takes a whole number 100-599")]
+    [InlineData(99, "step s1: status takes a whole number 100-599")]
+    public void Compile_OpenWithAStatusOutside400To599_IsRefused(int status, string expected)
+    {
+        string fields = ",\"addr\":\"SO301000\",\"expect\":{\"status\":" + status.ToString(CultureInfo.InvariantCulture) + "}";
+        Assert.Equal("plan refused: " + expected, Refusal(Json(Step("s1", "open", fields))));
+    }
+
     [Theory]
     [InlineData(",\"glob\":\"*\",\"expect\":{\"value\":\"Saved\"}", "step s1: a net value needs the step's path")]
     [InlineData(",\"glob\":\"*\",\"expect\":{\"status\":99}", "step s1: status takes a whole number 100-599")]

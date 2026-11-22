@@ -58,10 +58,11 @@ public static class PlanCompiler
         List<string> targets = Targets(root);
         (int stepCap, int runSeconds, int outChars, bool keepGoing) = Limits(root);
         Dictionary<string, string> data = Data(root);
-        List<PlanStep> pre = Phase(root, "pre", PlanPhase.Pre, PlanContract.MaxSteps);
-        List<PlanStep> steps = Phase(root, "steps", PlanPhase.Steps, PlanContract.MaxSteps);
-        List<PlanStep> evidence = Phase(root, "evidence", PlanPhase.Evidence, PlanContract.MaxSideSteps);
-        List<PlanStep> cleanup = Phase(root, "cleanup", PlanPhase.Cleanup, PlanContract.MaxSideSteps);
+        bool check = options.CheckSteps;
+        List<PlanStep> pre = Phase(root, "pre", PlanPhase.Pre, PlanContract.MaxSteps, check);
+        List<PlanStep> steps = Phase(root, "steps", PlanPhase.Steps, PlanContract.MaxSteps, check);
+        List<PlanStep> evidence = Phase(root, "evidence", PlanPhase.Evidence, PlanContract.MaxSideSteps, check);
+        List<PlanStep> cleanup = Phase(root, "cleanup", PlanPhase.Cleanup, PlanContract.MaxSideSteps, check);
         Counts(pre, steps, stepCap, options.From);
         UniqueIds([.. pre, .. steps, .. evidence, .. cleanup]);
 
@@ -77,6 +78,7 @@ public static class PlanCompiler
         {
             Id = id,
             Site = options.Site ?? planSite,
+            SessionName = options.Session,
             Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes.Span)),
             RunId = runId,
             From = options.From,
@@ -89,8 +91,15 @@ public static class PlanCompiler
             Steps = steps,
             Evidence = evidence,
             Cleanup = cleanup,
+            Values = values,
         };
     }
+
+    // A step of a second route of a check bound as the plan's own steps are: the placeholders of
+    // the plan filled in, its words through the parser of the command line (a route step only
+    // reads, so it never opens).
+    internal static void BindRouteStep(PlanStep step, CompiledPlan plan, IPlanParser parser) =>
+        Bind(step, new Dictionary<string, string>(plan.Values, StringComparer.Ordinal), [], parser);
 
     // The id, the site and the brief key of the plan.
     private static (string Id, string Site, string? BriefKey) Head(JsonElement root)
@@ -295,8 +304,8 @@ public static class PlanCompiler
     }
 
     // The steps of one phase.
-    private static List<PlanStep> Phase(JsonElement root, string key, PlanPhase phase, int max) =>
-        [.. PlanJson.Items(root, key, string.Empty, max).Select(item => PlanStepReader.Read(item, phase))];
+    private static List<PlanStep> Phase(JsonElement root, string key, PlanPhase phase, int max, bool check) =>
+        [.. PlanJson.Items(root, key, string.Empty, max).Select(item => PlanStepReader.Read(item, phase, check))];
 
     // Every step id is used once in the whole plan.
     private static void UniqueIds(List<PlanStep> steps)
@@ -370,8 +379,8 @@ public static class PlanCompiler
         step.Args = [.. args];
     }
 
-    // Tells whether the id of a plan matches [a-z0-9-]{1,48}.
-    private static bool IsPlanId(string id)
+    // Tells whether the id of a plan (or of a check) matches [a-z0-9-]{1,48}.
+    internal static bool IsPlanId(string id)
     {
         foreach (char character in id)
         {
@@ -393,7 +402,7 @@ public static class PlanCompiler
     }
 
     // Tells whether the text holds printable ASCII alone, no space.
-    private static bool IsPrintableAscii(string? text)
+    internal static bool IsPrintableAscii(string? text)
     {
         if (text is null)
         {

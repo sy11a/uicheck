@@ -80,6 +80,14 @@ public sealed class HostSession
     internal string? NotReopened { get; set; }
 
     /// <summary>
+    /// Tells whether the end command took the session out of its host: a request that got it
+    /// before and waited for the queue takes the session of its name anew. It is set under the
+    /// gate of the sessions inside the queue of the host and read inside the queue: the queue
+    /// orders both.
+    /// </summary>
+    internal bool Ended { get; set; }
+
+    /// <summary>
     /// The number of the mark of this session: it counts from one, and the mark command
     /// gives the next one.
     /// </summary>

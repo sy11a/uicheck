@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Uicheck.Core.Output;
 using Uicheck.Core.Park;
 
 namespace Uicheck.Core.Plan;
@@ -132,21 +133,9 @@ internal static class AnswerReading
         return Quote(token, out bool cut) is { } text && !cut ? text : null;
     }
 
-    // The why of an answer that missed its address (section 5): miss, hidden, or null.
-    internal static string? Miss(string line)
-    {
-        if (line.StartsWith("unknown field: ", StringComparison.Ordinal)
-            || line.StartsWith("not found: ", StringComparison.Ordinal)
-            || line.StartsWith("0 matches: ", StringComparison.Ordinal)
-            || line.StartsWith("unknown ref: ", StringComparison.Ordinal))
-        {
-            return "miss";
-        }
-
-        return line.StartsWith("not shown: ", StringComparison.Ordinal) || line.StartsWith("0 visible; ", StringComparison.Ordinal)
-            ? "hidden"
-            : null;
-    }
+    // The why of an answer that missed its address (section 5): miss, hidden, or null; the rows
+    // of the reason table.
+    internal static string? Miss(string line) => Reason.MissOf(line);
 
     // The build an open answered, as its quote: build=p"..." ; null when it named none.
     internal static string? Build(string line)

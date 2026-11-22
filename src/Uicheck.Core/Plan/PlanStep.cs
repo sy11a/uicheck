@@ -28,8 +28,20 @@ internal sealed class PlanStep
     // The words the host gets, as the parser of the command line forwards them.
     internal string[] Args { get; set; } = [];
 
+    // The id of the premise of the check the step rests on; null when it names none (a plan run
+    // refuses the key).
+    internal string? Premise { get; init; }
+
+    // The effect of an act as the author of a check wrote it: "read" for an act that changes
+    // nothing on the server; null otherwise (a plan run refuses the key).
+    internal string? Effect { get; init; }
+
     // Tells whether the step only reads.
     internal bool IsRead => PlanContract.Reads.Contains(Command, StringComparer.Ordinal);
+
+    // Tells whether the step writes (docs/cases/0003-feedback-loop, section 2.4, D8): a set, or
+    // an act its author did not mark "effect": "read". Never inferred.
+    internal bool IsWrite => Command is "set" || (Command is "act" && Effect is not "read");
 
     // The words of the step as a command line: the command, then "--" and the fields, so no
     // field is ever read as an option.

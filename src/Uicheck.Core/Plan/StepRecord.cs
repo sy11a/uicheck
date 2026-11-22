@@ -26,8 +26,25 @@ internal sealed class StepRecord
     // The weight of the record in the run's exit: 3 > 4 > 1 > 0 (section 5).
     internal int Severity { get; init; }
 
+    // The times the step was sent (a read with within_s polls); 0 when it did not run.
+    internal int Polls { get; init; }
+
+    // Tells whether the wait of within_s ran out with the read still missing.
+    internal bool RanOut { get; init; }
+
+    // Tells whether the run was stopped from outside while the step was out (it was sent; a
+    // write may have landed).
+    internal bool Interrupted { get; init; }
+
+    // Tells whether the step ran as a write (docs/cases/0003-feedback-loop, section 2.4): a write
+    // step that was sent, whatever it answered; an interrupted one counts.
+    internal bool WriteRan => Step.IsWrite && Status is not StepStatus.Skipped;
+
     // The ask of a step whose address missed, q<n>; null when none is named (section 5.1).
     internal string? Ask { get; set; }
+
+    // What the ask queue did for the step; null when the step asked nothing.
+    internal AskOutcomeKind? AskKind { get; set; }
 
     // The end of the non-pass line that tells what the ask queue did ("; asked q7"); null when
     // the step asked nothing.

@@ -25,7 +25,9 @@ namespace Uicheck.Fixture;
 // The form fields: Order Nbr. and Ship To on the summary (shown); Ship Via, Ship Date and Freight Terms on Shipping;
 // Freight Total on Totals; Approver on Approvals. The page is at /screen/TS301000, its wrapper at
 // /ui/wrappers/TS301000. With the switch "field moved" (ScreenFaults.FieldMoved) Ship Via is on the tab Totals, while
-// the wrapper still lists it in the form of Shipping.
+// the wrapper still lists it in the form of Shipping. With the switch "field moved, stale copy left"
+// (ScreenFaults.FieldMovedStale) Ship Via is on the tab Totals as edTotals-ShipVia with UPS-2DAY, and a stale
+// edShipping-ShipVia with FEDEX-GROUND stays on Shipping.
 internal static class TabScreen
 {
     public const string Id = "TS301000";
@@ -42,6 +44,9 @@ internal static class TabScreen
     public const string OrderNbr = "SO-004711";
     public const string ShipTo = "Main Office";
     public const string ShipVia = "FEDEX-GROUND";
+
+    // The value of Ship Via on the tab Totals under the switch "field moved, stale copy left".
+    public const string MovedShipVia = "UPS-2DAY";
 
     // The grids of the wrapper: view, the id of its tab (empty when it is on no tab), and its columns.
     private static readonly (string View, string Tab, string[] Columns)[] _grids =
@@ -65,7 +70,7 @@ internal static class TabScreen
     {
         return path switch
         {
-            PagePath => (faults.FieldMoved ? BuildPage(moved: true) : _page.Value, "text/html; charset=utf-8"),
+            PagePath => (faults.FieldMoved || faults.FieldMovedStale ? BuildPage(faults.FieldMoved, faults.FieldMovedStale) : _page.Value, "text/html; charset=utf-8"),
             WrapperPath => (_wrapper.Value, "application/json"),
             _ => null,
         };
@@ -127,10 +132,12 @@ internal static class TabScreen
         };
     }
 
-    // The page; moved: Ship Via sits on the tab Totals, not in the form of the tab Shipping.
-    private static string BuildPage(bool moved)
+    // The page; moved: Ship Via sits on the tab Totals, not in the form of the tab Shipping; stale: Ship Via sits on the
+    // tab Totals under its own id with the new value, and the old one stays on Shipping with the old value.
+    private static string BuildPage(bool moved, bool stale = false)
     {
         string shipVia = Field("Shipping", "ShipVia", "Ship Via", ShipVia);
+        string current = stale ? Field("Totals", "ShipVia", "Ship Via", MovedShipVia) : string.Empty;
         StringBuilder sb = new();
         sb.Append("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>").Append(Id)
             .Append(" - fake Modern UI screen with real-shaped tabs and grids</title><style>[hidden]{display:none !important}")
@@ -170,6 +177,7 @@ internal static class TabScreen
         AppendModernGrid(sb, "Packages", PackagesRows, withStates: false);
         sb.Append("</qp-tab>\n<qp-tab id=\"tab-Totals\" hidden>")
             .Append(moved ? shipVia : string.Empty)
+            .Append(current)
             .Append(Field("Totals", "FreightTotal", "Freight Total", "12.00"));
         AppendModernGrid(sb, "Taxes", 1, withStates: false);
         AppendModernGrid(sb, "Discounts", 1, withStates: false);

@@ -12,6 +12,8 @@ namespace Uicheck.Fixture;
 //   one that long after.
 // - SaveSendsFields (TB301000): the toolbar posts the edited fields of the form with its command.
 // - Landed (TB301000): the values of the form fields a cut save has applied, by field id.
+// - FieldMovedStale (TS301000): Ship Via has moved to the tab Totals with a new value, and a stale copy with the old
+//   value stays on Shipping under its old id.
 internal sealed record ScreenFaults(
     bool SelectorShowsDescription,
     bool FieldMoved,
@@ -19,7 +21,8 @@ internal sealed record ScreenFaults(
     bool? AlternateOdd,
     TimeSpan? TurnRightAfter,
     bool SaveSendsFields,
-    IReadOnlyDictionary<string, string> Landed)
+    IReadOnlyDictionary<string, string> Landed,
+    bool FieldMovedStale = false)
 {
     public static ScreenFaults None { get; } = new(
         SelectorShowsDescription: false,
@@ -28,7 +31,8 @@ internal sealed record ScreenFaults(
         AlternateOdd: null,
         TurnRightAfter: null,
         SaveSendsFields: false,
-        Landed: new Dictionary<string, string>(StringComparer.Ordinal));
+        Landed: new Dictionary<string, string>(StringComparer.Ordinal),
+        FieldMovedStale: false);
 
     public bool TouchesFieldScreen => SelectorShowsDescription || AlternateOdd is not null || TurnRightAfter is not null;
 

@@ -55,6 +55,17 @@ public sealed partial class FixtureServer
     }
 
     /// <summary>
+    /// From now on TS301000 shows Ship Via on the tab Totals (edTotals-ShipVia) with a new value (UPS-2DAY), and keeps a
+    /// stale copy with the old value (FEDEX-GROUND) on Shipping under the old id (edShipping-ShipVia); the wrapper does
+    /// not change. The route is POST /__move-field-stale.
+    /// </summary>
+    public Task MoveFieldStaleAsync()
+    {
+        _faults.MoveFieldStale();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// From now on the Save button of TB301000 posts to the route of Hold. The route is POST /__swap-action.
     /// </summary>
     public Task SwapActionAsync()

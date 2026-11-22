@@ -78,6 +78,10 @@ public sealed class HostContext
     /// </summary>
     public TimeProvider Time { get; }
 
+    // The log of the running host, for the lines that belong to no request (a close of a
+    // browser that outlived its wait); null before the host runs and in a context without one.
+    internal HostLog? Log { get; set; }
+
     /// <summary>
     /// The time the host has been up.
     /// </summary>
@@ -123,7 +127,7 @@ public sealed class HostContext
         }
 
         // A new session is counted under the gate: two requests for two new sessions
-        // never pass the cap together. Sessions are never removed while the host runs.
+        // never pass the cap together. A session leaves only by the end command.
         lock (_sessionGate)
         {
             if (_sessions.TryGetValue(safe, out known))
@@ -139,6 +143,27 @@ public sealed class HostContext
             HostSession made = Make(safe, this);
             _sessions[safe] = made;
             return made;
+        }
+    }
+
+    // The session of that name when the host knows it; never made (the end command: a session
+    // the host does not know has nothing to end). Null for an unknown or a bad name.
+    internal HostSession? Known(string name)
+    {
+        return HostSession.IsValidName(name) && _sessions.TryGetValue(HostPaths.SafeName(name), out HostSession? known)
+            ? known
+            : null;
+    }
+
+    // Takes the session out of the table of the host (the end command, in the queue of the
+    // host): it is marked ended, and the next request of its name gets a new session. A newer
+    // session of the same name is never taken out.
+    internal void End(HostSession session)
+    {
+        lock (_sessionGate)
+        {
+            session.Ended = true;
+            _ = _sessions.TryRemove(new KeyValuePair<string, HostSession>(session.Name, session));
         }
     }
 

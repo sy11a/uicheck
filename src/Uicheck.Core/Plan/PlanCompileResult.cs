@@ -6,10 +6,11 @@ namespace Uicheck.Core.Plan;
 /// </summary>
 public sealed class PlanCompileResult
 {
-    private PlanCompileResult(CompiledPlan? plan, string? refusal)
+    private PlanCompileResult(CompiledPlan? plan, string? reason)
     {
         Plan = plan;
-        Refusal = refusal;
+        Reason = reason;
+        Refusal = reason is null ? null : "plan refused: " + reason;
     }
 
     /// <summary>
@@ -22,9 +23,12 @@ public sealed class PlanCompileResult
     /// </summary>
     public string? Refusal { get; }
 
+    // The reason of the refusal alone, without its head; null when the plan passed.
+    internal string? Reason { get; }
+
     // A plan that passed.
-    internal static PlanCompileResult Passed(CompiledPlan plan) => new(plan, refusal: null);
+    internal static PlanCompileResult Passed(CompiledPlan plan) => new(plan, reason: null);
 
     // A plan that was refused, with its reason.
-    internal static PlanCompileResult Refused(string reason) => new(plan: null, "plan refused: " + reason);
+    internal static PlanCompileResult Refused(string reason) => new(plan: null, reason);
 }

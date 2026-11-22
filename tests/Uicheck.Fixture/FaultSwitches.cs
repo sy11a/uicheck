@@ -14,6 +14,8 @@ namespace Uicheck.Fixture;
 //   redirects to /__login/home (signed out there), until a new /__login/auto or a reset.
 // - /__selector-description: FV301000 shows the description of Ship Via, its load answer carries the code.
 // - /__move-field: TS301000 shows Ship Via on the tab Totals instead of Shipping.
+// - /__move-field-stale: TS301000 shows Ship Via on the tab Totals (edTotals-ShipVia) with a new value, and keeps a stale
+//   copy with the old value on Shipping (edShipping-ShipVia).
 // - /__swap-action: the Save button of TB301000 posts to the route of Hold.
 // - /__alternate: External Ref of FV301000 is EXT-1 on odd loads, EXT-2 on even ones.
 // - /__turn-late?ms=N: Customer Order of FV301000 shows PO-00 at load and PO-77 N ms later.
@@ -43,6 +45,7 @@ internal sealed class FaultSwitches
     private bool _loginLost;
     private bool _selectorShowsDescription;
     private bool _fieldMoved;
+    private bool _fieldMovedStale;
     private bool _actionSwapped;
     private bool _valueAlternates;
     private int _alternateLoads;
@@ -124,6 +127,14 @@ internal sealed class FaultSwitches
         }
     }
 
+    public void MoveFieldStale()
+    {
+        lock (_lock)
+        {
+            _fieldMovedStale = true;
+        }
+    }
+
     public void SwapAction()
     {
         lock (_lock)
@@ -169,6 +180,7 @@ internal sealed class FaultSwitches
             _loginLost = false;
             _selectorShowsDescription = false;
             _fieldMoved = false;
+            _fieldMovedStale = false;
             _actionSwapped = false;
             _valueAlternates = false;
             _alternateLoads = 0;
@@ -195,7 +207,7 @@ internal sealed class FaultSwitches
                 odd = _alternateLoads % 2 is 1;
             }
 
-            if (!_selectorShowsDescription && !_fieldMoved && !_actionSwapped && odd is null && _turnRightAfter is null
+            if (!_selectorShowsDescription && !_fieldMoved && !_fieldMovedStale && !_actionSwapped && odd is null && _turnRightAfter is null
                 && !_saveAnswerCut && _landed.Count is 0)
             {
                 return ScreenFaults.None;
@@ -208,7 +220,8 @@ internal sealed class FaultSwitches
                 AlternateOdd: odd,
                 TurnRightAfter: _turnRightAfter,
                 SaveSendsFields: _saveAnswerCut,
-                Landed: new Dictionary<string, string>(_landed, StringComparer.Ordinal));
+                Landed: new Dictionary<string, string>(_landed, StringComparer.Ordinal),
+                FieldMovedStale: _fieldMovedStale);
         }
     }
 
@@ -270,6 +283,7 @@ internal sealed class FaultSwitches
             "/__lose-login" => SetLoginLoss(query["after"].ToString()),
             "/__selector-description" => Run(() => ShowSelectorDescription()),
             "/__move-field" => Run(() => MoveField()),
+            "/__move-field-stale" => Run(() => MoveFieldStale()),
             "/__swap-action" => Run(() => SwapAction()),
             "/__alternate" => Run(() => AlternateValue()),
             "/__turn-late" => SetTurnLate(query["ms"].ToString()),

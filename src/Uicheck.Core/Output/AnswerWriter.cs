@@ -334,7 +334,8 @@ public sealed class AnswerWriter
         return builder.Length is 0 ? FallbackCommand : builder.ToString();
     }
 
-    // The first free number of the out directory.
+    // The first free number of the out directory: every file counts (the spills and the shots
+    // share the counter), so a new writer of the same folder never reuses a number.
     private static int NextFreeSequence(string directory)
     {
         if (!Directory.Exists(directory))
@@ -343,7 +344,7 @@ public sealed class AnswerWriter
         }
 
         int highest = 0;
-        foreach (string file in Directory.EnumerateFiles(directory, "*.txt", SearchOption.TopDirectoryOnly))
+        foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
         {
             string name = Path.GetFileName(file);
             int dash = name.IndexOf('-', StringComparison.Ordinal);

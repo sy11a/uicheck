@@ -1,0 +1,269 @@
+using Uicheck.Core.Plan;
+using Xunit;
+using static Uicheck.Core.Tests.Plan.CheckKit;
+
+namespace Uicheck.Core.Tests.Plan;
+
+// The rules of a check beyond its schema (docs/cases/0003-feedback-loop, sections 2.2, 2.4, D8, slice S3): each breach
+// refuses the whole check with one "check refused: " line; the before-read rule refuses nothing, it caps the best verdict
+// at no-before, and "before": "none" lifts the cap.
+public sealed class CheckValidatorTests
+{
+    private const string P1 = "\"premises\":[{\"id\":\"p1\",\"text\":\"t\",\"basis\":\"code\",\"src\":\"\"}]";
+
+    // A find that any number of matches meets, and a get that any number of rows meets.
+    private const string FindMinZero = "{\"id\":\"v1\",\"cmd\":\"find\",\"value\":\"Open\",\"expect\":{\"min\":0}}";
+    private const string GetMinRowsZero = "{\"id\":\"v3\",\"cmd\":\"get\",\"addr\":\"Order.Lines\",\"expect\":{\"min_rows\":0}}";
+
+    [Fact]
+    public void Validate_StepPremiseNamingNoPremise_IsRefused()
+    {
+        string plan = PlanOf(Open + "," + Get("s2", "Order.Status", "Open", ",\"premise\":\"p9\""));
+
+        Assert.Equal("check refused: step s2: premise p9 names no premise of the check", Refusal(Doc(P1, plan)));
+    }
+
+    [Fact]
+    public void Validate_StepPremiseNamingAPremise_Passes()
+    {
+        string plan = PlanOf(Open + "," + Get("s2", "Order.Status", "Open", ",\"premise\":\"p1\""));
+
+        Assert.Equal("p1", Compiled(Doc(P1, plan)).Plan.Steps[1].Premise);
+    }
+
+    [Fact]
+    public void Validate_VerifyForNamingNoStep_IsRefused()
+    {
+        string json = Doc("\"verify\":[" + Route("s9", "net", RouteRead()) + "]");
+
+        Assert.Equal("check refused: verify 1: for s9 names no main step with an expectation", Refusal(json));
+    }
+
+    // s1 is the open: a step with no expectation has nothing a second route could agree with.
+    [Fact]
+    public void Validate_VerifyForNamingAStepWithoutAnExpectation_IsRefused()
+    {
+        string json = Doc("\"verify\":[" + Route("s1", "field", RouteRead()) + "]");
+
+        Assert.Equal("check refused: verify 1: for s1 names no main step with an expectation", Refusal(json));
+    }
+
+    // Verify steps are reads only: an act and a set write.
+    [Theory]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"act\",\"addr\":\"save\"}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"set\",\"addr\":\"Order.Description\",\"value\":\"x\"}")]
+    public void Validate_VerifyStepThatWrites_IsRefused(string step)
+    {
+        string json = Doc("\"verify\":[" + Route("s2", "field", step) + "]");
+
+        Assert.Equal("check refused: verify 1: step v1 is not a read (get net errors find cache)", Refusal(json));
+    }
+
+    // A write anywhere in a route refuses it, also behind a read.
+    [Fact]
+    public void Validate_VerifyRouteWithAWriteAfterARead_IsRefused()
+    {
+        string json = Doc("\"verify\":[" + Route("s2", "field", RouteRead() + "," + Act("v2")) + "]");
+
+        Assert.Equal("check refused: verify 1: step v2 is not a read (get net errors find cache)", Refusal(json));
+    }
+
+    // Review 2, finding 2: a route whose steps hold no expectation (any exit 0 agrees), only an exit, or compare only
+    // errors or cache says nothing of the fact: refused with its line, so it can never stand for a verified-pass.
+    [Theory]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"get\",\"addr\":\"X\"}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"exit\":0}}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"net\",\"glob\":\"*SO301000*\",\"path\":\"Document.Status.value\"}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"errors\",\"expect\":{\"console\":0}}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"cache\",\"expect\":{\"stale\":\"no\"}}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"errors\",\"expect\":{\"console\":0,\"page\":0}},{\"id\":\"v2\",\"cmd\":\"cache\",\"expect\":{\"stale\":\"no\"}},{\"id\":\"v3\",\"cmd\":\"get\",\"addr\":\"Order.Status\"}")]
+    public void Validate_ARouteThatComparesNoAnswerOfTheFact_IsRefused(string steps)
+    {
+        string json = Doc("\"verify\":[" + Route("s2", "field", steps) + "]");
+
+        Assert.Equal("check refused: verify 1: no step compares an answer of the fact (errors and cache do not count)", Refusal(json));
+    }
+
+    // Review 3, route residual: an expectation every answer meets (a find of at least 0 matches, a get of at least 0 rows)
+    // compares nothing: alone on its route it is refused with the same line, exit 2 (a refusal of the check file).
+    [Theory]
+    [InlineData(FindMinZero)]
+    [InlineData(GetMinRowsZero)]
+    [InlineData(FindMinZero + "," + GetMinRowsZero)]
+    public void Validate_ARouteOfOnlyAnAlwaysMetExpectation_IsRefused(string steps)
+    {
+        string json = Doc("\"verify\":[" + Route("s2", "field", steps) + "]");
+
+        Assert.Equal("check refused: verify 1: no step compares an answer of the fact (errors and cache do not count)", Refusal(json));
+    }
+
+    // The same step beside a step that compares is accepted, and so is a find of at least 1 match or a get of at least 1 row
+    // alone: the rule refuses only what no answer can fail.
+    [Theory]
+    [InlineData(FindMinZero + ",{\"id\":\"v2\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\"}}")]
+    [InlineData(GetMinRowsZero + ",{\"id\":\"v2\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\"}}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"find\",\"value\":\"Open\",\"expect\":{\"min\":1}}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"get\",\"addr\":\"Order.Lines\",\"expect\":{\"min_rows\":1}}")]
+    public void Validate_ARouteWithAStepSomeAnswerCanFail_IsAccepted(string steps)
+    {
+        string json = Doc("\"verify\":[" + Route("s2", "field", steps) + "]");
+
+        _ = Assert.Single(Compiled(json).Routes);
+    }
+
+    // The rule names the route that breaks it, and a route with one compared read among errors and cache passes.
+    [Fact]
+    public void Validate_TheSecondRouteComparesNothing_IsRefusedAsVerifyTwo_OneComparedReadSuffices()
+    {
+        string compared = "{\"id\":\"v1\",\"cmd\":\"errors\",\"expect\":{\"console\":0}}," + RouteRead("v2");
+        string json = Doc("\"verify\":[" + Route("s2", "field", compared) + "," + Route("s2", "net", "{\"id\":\"v3\",\"cmd\":\"get\",\"addr\":\"X\"}") + "]");
+
+        Assert.Equal("check refused: verify 2: no step compares an answer of the fact (errors and cache do not count)", Refusal(json));
+        _ = Assert.Single(Compiled(Doc("\"verify\":[" + Route("s2", "field", compared) + "]")).Routes);
+    }
+
+    [Theory]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\"},\"effect\":\"read\"}", "check refused: step s2: effect is for an act only")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"set\",\"addr\":\"Order.Description\",\"value\":\"x\",\"effect\":\"read\"}", "check refused: step s2: effect is for an act only")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"act\",\"addr\":\"save\",\"effect\":\"write\"}", "check refused: step s2: effect takes read")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"act\",\"addr\":\"save\",\"effect\":\"none\"}", "check refused: step s2: effect takes read")]
+    public void Validate_EffectOnANonActOrOtherThanRead_IsRefused(string step, string expected) =>
+        Assert.Equal(expected, Refusal(Doc(plan: PlanOf(Open + "," + step))));
+
+    [Fact]
+    public void Validate_DuplicatePremiseIds_AreRefused()
+    {
+        string json = Doc("\"premises\":[" + Premise("p1") + "," + Premise("p2") + "," + Premise("p1", text: "other") + "]");
+
+        Assert.Equal("check refused: premise p1 is there twice", Refusal(json));
+    }
+
+    [Fact]
+    public void Validate_DuplicateVerifyStepIds_AreRefused()
+    {
+        string json = Doc("\"verify\":[" + Route("s2", "net", RouteRead()) + "," + Route("s2", "field", RouteRead()) + "]");
+
+        Assert.Equal("check refused: verify step v1 is there twice", Refusal(json));
+    }
+
+    [Fact]
+    public void Validate_DuplicateVerifyStepIdsInOneRoute_AreRefused()
+    {
+        string json = Doc("\"verify\":[" + Route("s2", "field", RouteRead() + "," + RouteRead()) + "]");
+
+        Assert.Equal("check refused: verify step v1 is there twice", Refusal(json));
+    }
+
+    [Fact]
+    public void Validate_VerifyStepIdEqualToAPlanStepId_IsRefused()
+    {
+        string json = Doc("\"verify\":[" + Route("s2", "field", RouteRead("s2")) + "]");
+
+        Assert.Equal("check refused: verify step s2 is there twice", Refusal(json));
+    }
+
+    // The before-read rule: a step with an expectation after a write, with no read of its address before the first
+    // write whose expectation differs, caps the best verdict at no-before.
+    [Fact]
+    public void Cap_WriteThenAssertedReadWithNoEarlierRead_IsNoBefore()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(Open + "," + Act("s2") + "," + Get("s3", "Order.Status", "Open"))));
+
+        Assert.Equal(("no-before", "s3"), (check.Cap, check.CapStep));
+    }
+
+    [Fact]
+    public void Cap_EarlierReadOfTheSameAddressWithADifferentExpectation_IsNone()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Get("s2", "Order.Status", "On Hold") + "," + Act("s3") + "," + Get("s4", "Order.Status", "Open"))));
+
+        Assert.Null(check.Cap);
+        Assert.Null(check.CapStep);
+    }
+
+    [Fact]
+    public void Cap_EarlierReadWithTheSameExpectation_IsNoBefore()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Get("s2", "Order.Status", "Open") + "," + Act("s3") + "," + Get("s4", "Order.Status", "Open"))));
+
+        Assert.Equal(("no-before", "s4"), (check.Cap, check.CapStep));
+    }
+
+    [Fact]
+    public void Cap_EarlierReadOfAnotherAddress_IsNoBefore()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Get("s2", "Order.CurrencyID", "EUR") + "," + Act("s3") + "," + Get("s4", "Order.Status", "Open"))));
+
+        Assert.Equal(("no-before", "s4"), (check.Cap, check.CapStep));
+    }
+
+    // The differing read must come before the first write: one after it is no before-read.
+    [Fact]
+    public void Cap_DifferingReadPlacedAfterTheFirstWrite_IsNoBefore()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Act("s2") + "," + Get("s3", "Order.Status", "On Hold") + "," + Act("s4") + "," + Get("s5", "Order.Status", "Open"))));
+
+        Assert.Equal("no-before", check.Cap);
+    }
+
+    // A judged step after a second write is covered by a differing read before the first write.
+    [Fact]
+    public void Cap_DifferingReadBeforeTheFirstWriteCoversAReadAfterASecondWrite()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Get("s2", "Order.Status", "On Hold") + "," + Act("s3") + "," + Act("s4", "release") + "," + Get("s5", "Order.Status", "Open"))));
+
+        Assert.Null(check.Cap);
+    }
+
+    [Fact]
+    public void Cap_BeforeNone_LiftsIt()
+    {
+        CompiledCheck check = Compiled(Doc(
+            "\"before\":\"none\"", PlanOf(Open + "," + Act("s2") + "," + Get("s3", "Order.Status", "Open"))));
+
+        Assert.Null(check.Cap);
+        Assert.Null(check.CapStep);
+    }
+
+    // D8: an act marked "effect": "read" changes nothing on the server: no write, no before-read needed.
+    [Fact]
+    public void Cap_ActMarkedEffectReadBetween_IsNoWriteAndNeedsNoBeforeRead()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Act("s2", "tab:Details", ",\"effect\":\"read\"") + "," + Get("s3", "Order.Status", "Open"))));
+
+        Assert.Null(check.Cap);
+    }
+
+    // D8: the effect is never inferred: the same act unmarked is a write.
+    [Fact]
+    public void Cap_UnmarkedActBetween_IsAWrite()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Act("s2", "tab:Details") + "," + Get("s3", "Order.Status", "Open"))));
+
+        Assert.Equal(("no-before", "s3"), (check.Cap, check.CapStep));
+    }
+
+    // A plan with reads alone writes nothing: no cap.
+    [Fact]
+    public void Cap_PlanWithNoWrite_IsNone() => Assert.Null(Compiled(Doc()).Cap);
+
+    // Spec silent; pinned: the wait of an expectation is not part of the fact it states, so two reads that differ only
+    // in within_s state the same fact and the earlier one is no before-read.
+    [Fact]
+    public void Cap_EarlierReadDifferingOnlyInItsWait_IsNoBefore()
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open
+            + ",{\"id\":\"s2\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\",\"within_s\":2}}"
+            + "," + Act("s3") + "," + Get("s4", "Order.Status", "Open"))));
+
+        Assert.Equal(("no-before", "s4"), (check.Cap, check.CapStep));
+    }
+}
