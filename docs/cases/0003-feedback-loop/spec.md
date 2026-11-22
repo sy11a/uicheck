@@ -384,6 +384,16 @@ run on Haiku); it moves no threshold:
 - `prompt-loop` keeps its rules text unchanged, with the known cause of its 0/13 on F6, F7, F10
   (sy11a/sy11a_investigations#105, #211), so the two sets compare.
 
+Reading added on 2026-11-22, after both sets and before the first rerun (operator: fix #211 and rerun
+`prompt-loop`); it moves no threshold:
+
+- `prompt-loop` is run again on F6, F7 and F10 (5, 5 and 3 reps) on Sonnet and on Haiku, on the uicheck build
+  that holds the #211 fix (`cache` on a page that shows no build answers `stale=unknown`), with the same prompts
+  and rules text. The harness labels the runs as the set `fix211`.
+- The first sets stand as measured (0/13 on each model) and are not replaced or pooled. The rerun is read on its
+  own: reported verdict right per task, and mean tokens beside the first sets' `loop` and `today`, which ran on
+  5c96f94 and are not rerun. No line of H1-H6 is re-judged by it: H6's tokens line compares `loop` with `today`.
+
 ## 8. The challenge and the rulings
 
 GLM-5.3's 19 objections (`challenge-glm53.md`); its code references were checked by the session and hold.
