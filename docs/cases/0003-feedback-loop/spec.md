@@ -235,7 +235,8 @@ the existing `shot <addr>` (one element, never the page), taken in the attempt's
 
 Operator's word of 2026-11-21: S3-S9 with 2.9 are built on one branch (code first for every slice, tests for
 every slice, then one gate run and one review over the whole), in one code PR. The rules below hold per slice
-except "one PR". The check types live in `Uicheck.Core/Plan/` until #202 is decided.
+except "one PR". The check types lived in `Uicheck.Core/Plan/` until #202 was decided; since #213 they are in
+`Uicheck.Core/Check/` (namespace `Uicheck.Core.Check`).
 
 Rules for every slice: one PR; production code by the code writer, tests by a separate Claude-family worker
 from this spec's rows, never from the production diff; new test rows fail on the base commit (vacuity); before
@@ -258,7 +259,7 @@ a field that moves to another tab, an action whose effect differs from its name,
 load, a value that turns right after N ms, a save that lands while its answer is cut. Each switch is set
 through the fixture's control route and has one test proving it does what it says.
 
-**S3. Check document and one attempt.** `Uicheck.Core/Plan/` (namespace `Uicheck.Core.Plan`, until #202): `CheckContract`, `CheckJson` (strict parser),
+**S3. Check document and one attempt.** `Uicheck.Core/Check/` (namespace `Uicheck.Core.Check`, #202, #213): `CheckContract`, `CheckJson` (strict parser),
 `CheckValidator` (schema, caps, premise references, verify steps are reads, the before-read rule),
 `CheckController` (one attempt: plan run; `verified-pass` is not reachable yet, a pass gives `unverified
 reason=single-route`), `VerdictFile`, `CheckStdout`; CLI `uicheck check run`. The attempt's session is stopped.

@@ -11,6 +11,8 @@
   command after the plan run answers `page="" stale=yes`).
 - The raw runs (135 dirs, git-ignored) are kept in `~/.cache/aut-agent-runs/s10-results-878035c/`; the S10
   worktrees and branches are removed. No unit of this session is running.
+- #202 decided by the operator (its own namespace) and done: the check code is in `Uicheck.Core/Check/` (#213,
+  83e71ef; gates on 153c394 all exit 0, 5901 tests with 0 failed, logs `~/.cache/uic-s1/logs/ns202/`).
 - Filed and triaged, all `triage:batch`: #211 here (`Browser/CacheCommand.cs`); in sy11a_investigations #105
   (a `prompt-loop` variant, agent-runs `prompts/`) and #102 (`read_plan`, agent-runs `run.py`).
 
@@ -23,7 +25,6 @@
    plan-time problems), and check files for R1-R4; the `net` routes come from the D10 map, so the map is first.
 
 ## Open (operator's)
-- #202: a `Uicheck.Core.Check` namespace in `architecture.yaml`, or the check code stays in `Plan/`.
 - Whether the model arms should also run on Haiku (they ran on Sonnet, as spec section 7's readings say).
 - Workers in an investigations worktree cannot read `~/Repository_v2/sy11a_uicheck` or `~/.cache`: copy material
   into `.lean-worker/inbox/`, and `.lean-worker/profiles.json` into a new worktree before a worker starts.
