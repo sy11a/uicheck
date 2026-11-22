@@ -1,31 +1,29 @@
-# Handoff (2026-11-22 ~02:45; the feedback loop's controller is merged, S10 measurement is next)
+# Handoff (2026-11-22 afternoon; S10's fixture part is measured and written up, the real stand waits for the VM)
 
 ## Position
-- Feedback loop (spec `docs/cases/0003-feedback-loop/spec.md`): S1 (rest), S3-S9 and 2.9 merged in #207
-  (9ed75d7), #195 closed. Gates on the PR head 600a5fa all exit 0 (build, 5892 tests with 0 failed, arch,
-  packages, `sy11a-test check --affected`); evidence in the PR comment, logs `~/.cache/uic-s1/logs/s39/`.
-- Opus concurrency review of the whole branch: 4 MAJOR and 9 minor, all fixed with rows; two follow-up reviews,
-  the last says `MAJOR open: 0`. Copies: `~/.cache/uic-s1/reviews/` (`rev2.md`, `rev3.md`, `rev4.md`).
-- The stall and cut-save flows are in the large-tier project `tests/Uicheck.Cli.Fault.Tests` (it runs the built
-  tool as a child process); `Uicheck.Cli.Tests` runs 175 s of its 300 s tier limit.
-- Spec section 10 is closed (#205): D10 no table of second routes in v1, D11 a session limit stays under
-  `login`; both are observed in S10.
-- Worktrees and branches of the work are removed; no unit is running.
-- Triage done at the end of the train: #206 `triage:batch` (area `Plan/CheckReport.cs`), #202
-  `triage:operator`; #188, #190, #139 stay `triage:batch`.
+- sy11a_uicheck master: feedback loop merged (#207), section 7's readings (#209), the fixture host's
+  `GET /requests` (#210, 5c96f94). Harness uicheck and fixture build are at 5c96f94
+  (`~/.cache/aut-agent-runs/tools/uicheck`, `~/.cache/aut-agent-runs/fixture-5c96f94/`).
+- S10 = sy11a/sy11a_investigations#101, fixture part done there: no-model arm (#103), model arms (#104,
+  5dad783; 1560 unit tests OK on its head), note I (#106, `agent-ui-testing/notes/i-feedback-loop-measurement.md`).
+  No-model: every line met. Model (Sonnet): H5 met, H1 `prompt-loop` half not shown, H6 tokens missed as written;
+  reported verdict right `loop` 13/13, `today` 9/13, `prompt-loop` 0/13 (one cause in all 13: `cache` as a single
+  command after the plan run answers `page="" stale=yes`).
+- The raw runs (135 dirs, git-ignored) are kept in `~/.cache/aut-agent-runs/s10-results-878035c/`; the S10
+  worktrees and branches are removed. No unit of this session is running.
+- Filed and triaged, all `triage:batch`: #211 here (`Browser/CacheCommand.cs`); in sy11a_investigations #105
+  (a `prompt-loop` variant, agent-runs `prompts/`) and #102 (`read_plan`, agent-runs `run.py`).
 
 ## Next step
-1. S10: sy11a/sy11a_investigations#101 (seeded faults F1-F13, arms `loop` / `prompt-loop` / `today`, thresholds
-   of spec section 7; the trial instance's `net` responses and the session-limit message). First reinstall the
-   harness's uicheck (`~/.cache/aut-agent-runs/tools/uicheck`, still 0.2.1+53d5676) from master. The VM is
-   shared with the investigations session: ask before booting.
-2. Not covered by a test, to keep in mind in S10: a FIFO at a lint path, `index not closed: failed`, the link
-   and device rows on Windows.
+1. #101's open part: the real stand (R1-R4, 3 reps, one `net` route each on the trial instance), the map of its
+   `net` responses (D10) and the session-limit message (D11). Needs the VM: on 2026-11-22 the host had 5 GiB
+   available (boot threshold 7 GiB), the VM was shut off and another session's unit `acu-vm-when-quiet.service`
+   was waiting to boot one. Ask the investigations session before booting.
+2. Before the runs: a `check-run` path for real-site tasks in the harness (it refuses them today, `run.py`
+   plan-time problems), and check files for R1-R4; the `net` routes come from the D10 map, so the map is first.
 
 ## Open (operator's)
 - #202: a `Uicheck.Core.Check` namespace in `architecture.yaml`, or the check code stays in `Plan/`.
-- Memory: two workers plus another session's VM exhaust the host; `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`
-  keeps the session's waiting loops alive.
-- `.lean-worker/lw.sh`, `lwt.sh`, `lwx.sh` point at a pinned launcher that no longer exists. A new worktree
-  needs `.lean-worker/profiles.json`, `project.md` and `system/` copied in before a worker can start there.
-- The `review` profile has no file-writing tool: its review comes back in the run's `report.md` only.
+- Whether the model arms should also run on Haiku (they ran on Sonnet, as spec section 7's readings say).
+- Workers in an investigations worktree cannot read `~/Repository_v2/sy11a_uicheck` or `~/.cache`: copy material
+  into `.lean-worker/inbox/`, and `.lean-worker/profiles.json` into a new worktree before a worker starts.
