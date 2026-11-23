@@ -1,43 +1,47 @@
-# Handoff (2026-11-23; the agent-runs pack is merged and its worktree is removed; nothing is in flight)
+# Handoff (2026-11-23; #223 and investigations#112 are merged; #222 waits for the VM)
 
 ## Position
-- sy11a_uicheck master is 545a754 (#228) plus the text PR that carries this file. No code changed here since
-  #228; no PR is open.
-- Checked in three sessions on 2026-11-23 (the last one committed this file): no new word on #121, #222, #223 or
-  sy11a/sy11a_investigations#112 (last comments 2026-11-21 / 2026-11-22, `gh issue view`); no `needs-decision`
-  issue without a class (`gh issue list --label needs-decision`); master level with origin, no open PR
-  (`gh pr list`: `[]`).
-- The agent-runs pack (sy11a_investigations #102, #110, #115, #116, #117) is merged: PR #122, head c7b3af7, master
-  e427d23, merged 2026-11-22T22:09Z (`gh pr view 122 --json state,mergeCommit`: MERGED, e427d23). Suite on the
-  head: 1860 tests, exit 0 (`~/.cache/uic-s10/logs/suite-pack2.log`).
-- The 25 check-run records of F1, F2, F3, F9, F12 were rerun on uicheck d0976a5 and replace the old ones (log
-  `~/.cache/aut-agent-runs/logs/s10-pack-rerun.log`, raw `~/.cache/aut-agent-runs/s10-pack-rerun-results-fac78f3/`;
-  the old raw stays in `s10-results-878035c/`). Check-run records carry `fixture_commit`.
-- sy11a_investigations #120 and #121 are `triage:batch` there; its agent-runs batch is #105, #120, #121 (no pack).
-- Harness runs now: a real run of a uicheck arm stops unless `--checkout` is the installed build's commit: pass
-  `--checkout ~/.cache/aut-agent-runs/uicheck-d0976a5` (the default checkout is uicheck master). A run id already in
-  `runs.jsonl` is skipped without `--rerun`.
-- VM: promto-twin is shut off since 2026-11-22 22:15 and `acu-tunnel.service` is stopped; start both when the stand
-  is needed, nobody else uses the VM.
-- The pack worktree and the branch `fix/agent-runs-pack` (local and on origin) are removed (2026-11-23; its 83
-  ignored `results/raw/` folders each had an identical copy in the investigations checkout or under
-  `~/.cache/aut-agent-runs`).
-- Workers for an investigations worktree: `~/.cache/uic-s10/lw.sh <worktree> <name> <profile> <budget> <minutes>
-  <scope|-> --model opus --effort high` as `systemd-run --user --collect --setenv=PATH=<with ~/.local/bin>`
-  (without the PATH the unit exits 127 at once); a suite unit needs `-p LimitNOFILE=65536`. Workers there cannot
-  read `~/Repository_v2/sy11a_uicheck` or `~/.cache`: copy material into the worktree's `.lean-worker/inbox/`, and
-  `.lean-worker/profiles.json` into a new worktree. A single test file runs as
-  `python3 -I -m unittest discover -s tests -t . -p <file>`.
+- sy11a_uicheck master is 70e734e (#230) plus the text PR that carries this file; no other PR is open.
+- Operator's word of 2026-11-23 on the three open questions: "do as you recommend there". Recorded as a ruling
+  comment on each issue, all relabelled `decision:do`:
+  - #223 (option b): done. PR #230, merged 70e734e, issue closed. `map <ScreenID>`'s spill ends with three `net`
+    route lines; the composed skill is at 6,000 of 6,000 chars (master was at 5,992, not 5,937). Gates on 0f20fd3:
+    build, test (5933 passed, 0 failed, 4 skipped), arch, packages, syt all exit 0
+    (`~/.cache/uic-223/gates1/summary.txt`). Not yet seen on the trial instance (fixture only).
+  - sy11a/sy11a_investigations#112: done. PR #123, merged 96e63cb, issue closed. `sleep N; uicheck ...` stays a
+    failed run; the prompt-loop arm alone allows `Bash(sleep *)` (joined forms denied) and `loop-rules.txt` says to
+    wait with `sleep 5` as its own call; `hand_writes` and `plan_run_gaps_s` are recorded only. Suite on 9ddf00b:
+    1891 tests, OK (`~/.cache/uic-223/g112-suite.log`); Opus review clean, three minors fixed. No real agent run
+    was made with the new rules text (`loop_rules_sha256` changed: new runs form a new set).
+  - #222 (third least-privilege user on the trial instance): NOT started. It needs the VM.
+- VM: promto-twin is shut off and `acu-tunnel.service` is inactive (16:59 local). The investigations session's
+  acutools run on it is over (its handoff: VM shut off), so the VM is free. `uic-boot.service` (detached,
+  `~/.cache/uic-models/boot.sh`) has waited for >= 7 GiB MemAvailable since 12:12 local and never saw it (3.2 GiB
+  at 16:59; analyzers CI builds, a securityLabs worker and an ffmpeg job hold the memory); the operator said to let
+  the other repositories' runs finish and not to lower the threshold. The unit boots the VM, starts the tunnel and
+  writes `~/.cache/uic-models/ready|failed`; check those, `systemctl --user is-active uic-boot` and
+  `virsh -c qemu:///session domstate promto-twin` before any VM step.
+- The session's background waiters were reaped twice for low memory (Claude Code); detached units were not
+  affected. Do not rely on background shells to wake the session while memory is short.
+- Workers: `~/.cache/uic-s10/lw.sh <worktree> <name> <profile> <budget> <minutes> <scope|-> --model opus --effort
+  high` as `systemd-run --user --collect --setenv=PATH=<with ~/.local/bin>`. A new worktree needs
+  `.lean-worker/profiles.json` of ITS OWN repository (the uicheck one has no `python3 -I` allowance; the
+  investigations one has). `.lean-worker/gatesw.sh` is not executable: run it as `/bin/sh gatesw.sh <wt> <logdir>`.
+  A worker's `sy11a-slot heavy` build dies after 10 min of waiting for a slot: when the heavy slots are full, run
+  the build in a detached unit first, then the worker.
 
 ## Next step
-1. No task is in flight. The open `decision:do` task is #121 (the trial instance); it has no step that is not the
-   operator's (see Open). Take the operator's next word, or a ruling on #222 / #223.
-2. Triage is current (2026-11-23): every open `needs-decision` issue has a class. `triage:batch`: #188, #190, #206,
-   #217, #220, #139 share no area of 5, and #121 is open, so no pack is due.
+1. #222, when the VM is free and up: create a third least-privilege user on AcuDemo the way `uiclab` was made
+   (admin UI session, helper `~/.cache/uic-models/lab/acu.py`; role UICLAB + `BRANCH HQ`; credentials 0600 under
+   `~/.config/sy11a-acu/`), sign in three distinct users, record the page or message the signed-out session gets,
+   then decide D11's reason word: spec text PR (`docs/cases/0003-feedback-loop/spec.md` D11, about line 460), and
+   a code PR only if `LoginProbe` gets a word of its own. Sign every session out; shut the VM off afterwards
+   (ssh `shutdown /s /t 0`, flock) unless another session holds it.
+2. While the VM is up: run `map SO301000` on the trial instance and check the three route lines of #230 against a
+   real `net` answer.
 
 ## Open (operator's)
-- #223: where the D10 route examples go (the acuui skill is at 5,937 of its 6,000-char budget).
-- #222: a third least-privilege user on the trial instance, to observe the session-limit message (D11).
-- sy11a/sy11a_investigations#112: whether `sleep N; uicheck ...` stays a failed run for the model arms.
+- None new. Triage is current: `triage:batch` #139, #188, #190, #206, #217, #220 (no area of 5); `decision:do`
+  #121 and #222.
 - `report.py` rebuilds `results/issues.md` from the raw folders present only; in a fresh worktree restore the file
   (`git checkout results/issues.md`) before committing results.
