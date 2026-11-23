@@ -1,7 +1,10 @@
 # Handoff (2026-11-23; the agent-runs pack is merged and its worktree is removed; nothing is in flight)
 
 ## Position
-- sy11a_uicheck master is at 4c3294f (#226) plus this file. No code changed here in this session; no PR is open.
+- sy11a_uicheck master is 470fb52 (#227) plus the text PR that carries this file. No code changed here in this
+  session; no PR is open.
+- Checked at session start 2026-11-23: no new word on #121, #222, #223 or sy11a/sy11a_investigations#112 (last
+  comments 2026-11-21 / 2026-11-22, `gh issue view`); no `needs-decision` issue without a class.
 - The agent-runs pack (sy11a_investigations #102, #110, #115, #116, #117) is merged: PR #122, head c7b3af7, master
   e427d23, merged 2026-11-22T22:09Z (`gh pr view 122 --json state,mergeCommit`: MERGED, e427d23). Suite on the
   head: 1860 tests, exit 0 (`~/.cache/uic-s10/logs/suite-pack2.log`).
