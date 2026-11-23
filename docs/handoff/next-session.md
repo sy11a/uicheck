@@ -14,14 +14,18 @@
     1891 tests, OK (`~/.cache/uic-223/g112-suite.log`); Opus review clean, three minors fixed. No real agent run
     was made with the new rules text (`loop_rules_sha256` changed: new runs form a new set).
   - #222 (third least-privilege user on the trial instance): NOT started. It needs the VM.
-- VM: promto-twin is shut off and `acu-tunnel.service` is inactive (16:59 local). The investigations session's
-  acutools run on it is over (its handoff: VM shut off), so the VM is free. `uic-boot.service` (detached,
-  `~/.cache/uic-models/boot.sh`) has waited for >= 7 GiB MemAvailable since 12:12 local and never saw it (3.2 GiB
-  at 16:59; analyzers CI builds, a securityLabs worker and an ffmpeg job hold the memory); the operator said to let
-  the other repositories' runs finish and not to lower the threshold. The unit boots the VM, starts the tunnel and
-  writes `~/.cache/uic-models/ready|failed`; check those, `systemctl --user is-active uic-boot` and
-  `virsh -c qemu:///session domstate promto-twin` before any VM step.
-- The session's background waiters were reaped twice for low memory (Claude Code); detached units were not
+- VM: promto-twin is RUNNING since about 17:05 local and is the investigations session's (relay
+  2026-11-23T16:03Z: the operator's acu value measurement, agent runs, "a few hours", says 'VM free' at the end).
+  #222 signs a session out on the trial licence, so it cannot run beside their agent runs: do not touch the site
+  until their 'VM free'. They were asked (relay, 17:41 local) to leave the VM running at the end; this session
+  shuts it off after #222. `uic-boot.service` (detached, `~/.cache/uic-models/boot.sh`) still waits for >= 7 GiB
+  MemAvailable (1.3 GiB at 17:40; the operator said not to lower the threshold); it attaches to a running VM,
+  starts the tunnel and writes `~/.cache/uic-models/ready|failed`. Before any VM step check the relay, those
+  files, `systemctl --user is-active uic-boot` and `virsh -c qemu:///session domstate promto-twin`.
+- Ready for #222: `~/.cache/uic-models/lab/limit3.py <outdir> user:passfile x3` (written, not yet run) signs three
+  users in one after another, records what every earlier session gets after each login (probe status, page text,
+  screenshot, html) and signs all out. The third user is still to be created (SM201010, as `uiclab`).
+- The session's background waiters were reaped three times for low memory (Claude Code); detached units were not
   affected. Do not rely on background shells to wake the session while memory is short.
 - Workers: `~/.cache/uic-s10/lw.sh <worktree> <name> <profile> <budget> <minutes> <scope|-> --model opus --effort
   high` as `systemd-run --user --collect --setenv=PATH=<with ~/.local/bin>`. A new worktree needs
