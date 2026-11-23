@@ -40,6 +40,23 @@ public sealed class AcuuiSkillTests
         Assert.True(nextBullet < 0 || given < nextBullet);
     }
 
+    // The map bullet says that the spill ends with the net routes of the screen (issue #223).
+    [Fact]
+    public void SkillSection_MapBullet_NamesTheNetRoutes()
+    {
+        string section = new AcuuiLayer().SkillSection;
+        int map = section.IndexOf("- `map SO301000`", StringComparison.Ordinal);
+        Assert.True(map >= 0, "the section has the map bullet");
+
+        int nextBullet = section.IndexOf("\n- ", map + 1, StringComparison.Ordinal);
+        string bullet = section[map..(nextBullet < 0 ? section.Length : nextBullet)];
+
+        int actions = bullet.IndexOf("`actions: Save ...`", StringComparison.Ordinal);
+        int net = bullet.IndexOf("`net ...`", StringComparison.Ordinal);
+        Assert.True(actions >= 0, "the map bullet names the `actions: Save ...` line");
+        Assert.True(net > actions, "the map bullet names the `net ...` routes after the actions line");
+    }
+
     // A lookup (selector) field displays `CODE - Description`; its value is the code, and the agent reports the code.
     // One bullet, with its wrapped continuation lines, says all of it.
     [Fact]

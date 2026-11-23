@@ -9,7 +9,8 @@ namespace Uicheck.Acuui;
 
 /// <summary>
 /// The map command: the views, fields and actions of a screen, from its wrapper
-/// (decision 0002 B5). The summary is the answer; a long map spills to the out directory.
+/// (decision 0002 B5). The summary is the answer; a long map spills to the out directory,
+/// followed by the <c>net</c> routes of the screen.
 /// </summary>
 internal sealed class AcuuiMapCommand : Uicheck.Core.Browser.BrowserCommand
 {
@@ -72,8 +73,10 @@ internal sealed class AcuuiMapCommand : Uicheck.Core.Browser.BrowserCommand
             return new Answer(summary, ExitCode.Ok);
         }
 
+        // The spill ends with the net routes of the screen; the threshold above counts the map alone.
+        IEnumerable<string> spill = lines.Concat(MapFormat.Routes(site, screen));
         string path = session.Writer.ReserveFile(".txt", Name);
-        await File.WriteAllTextAsync(path, string.Join('\n', lines), _utf8, cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(path, string.Join('\n', spill), _utf8, cancellationToken).ConfigureAwait(false);
         string sequence = Sequence(path);
         return new Answer(summary + " (spilled " + path + "; uicheck more " + sequence + ")", ExitCode.Ok);
     }

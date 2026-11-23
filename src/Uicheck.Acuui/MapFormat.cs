@@ -108,6 +108,44 @@ internal static partial class MapFormat
     }
 
     /// <summary>
+    /// The <c>net</c> routes of a screen, the lines that end the spill of the map: the glob of
+    /// the POST of a load or a save, then the shapes of a field and of a grid cell in the
+    /// response. The glob starts with the path of the site without its trailing slash, or
+    /// with <c>*</c> when that path holds a character outside <c>A-Z a-z 0-9 _ . / -</c>:
+    /// the path never brings a quote or a shell character into the line.
+    /// </summary>
+    /// <param name="site">The site of the profile.</param>
+    /// <param name="screen">The screen id.</param>
+    /// <returns>The three route lines.</returns>
+    /// <exception cref="ArgumentException">The screen is not a screen id.</exception>
+    public static IReadOnlyList<string> Routes(Uri site, string screen)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(screen);
+
+        if (!ScreenAddress.IsScreenId(screen))
+        {
+            throw new ArgumentException("not a screen id", nameof(screen));
+        }
+
+        string path = site.AbsolutePath;
+        string root = path.EndsWith('/') ? path[..^1] : path;
+        if (!IsSafePath(root))
+        {
+            root = "*";
+        }
+
+        return
+        [
+            "net '" + root + "/ui/screen/" + screen + "': the POST of a load or a save (a tab click sends none)",
+            "net field: fieldStates.<View>[i].fieldState.value; fieldStates.<View>[i].fieldName names i; "
+                + "a lookup: .value.id, .value.text",
+            "net cell: controlsData.<View>.rows[r].cells.<Field>.value (r from 0; a lookup: .value.id; "
+                + "past the last row: missing)",
+        ];
+    }
+
+    /// <summary>
     /// Tells whether a view or field name may reach an answer.
     /// </summary>
     /// <param name="text">The name to check.</param>
@@ -159,6 +197,20 @@ internal static partial class MapFormat
         }
 
         return ScreenAddress.IsSafeId(action.Id) ? action.Id : null;
+    }
+
+    // A path a route glob may start with: letters, digits and _ . / - only.
+    private static bool IsSafePath(string path)
+    {
+        foreach (char c in path)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '/' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // A field the map shows: a safe name and a safe id.

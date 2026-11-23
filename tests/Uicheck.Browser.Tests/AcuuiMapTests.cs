@@ -52,8 +52,9 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
             int.Parse(name[..name.IndexOf('-', StringComparison.Ordinal)], CultureInfo.InvariantCulture));
 
         string[] lines = (await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)).Split('\n');
-        Assert.Equal(24, lines.Length);
-        Assert.Equal("actions: Save", lines[^1]);
+        // 23 fields, the actions line, then the three net routes (issue #223).
+        Assert.Equal(27, lines.Length);
+        Assert.Equal("actions: Save", lines[^4]);
         Assert.Contains(lines, line => line.StartsWith("Doc.F01 edDoc-F01 p\"Field 01\"", StringComparison.Ordinal));
 
         // `uicheck more <seq>` is local to the cli: it reads the out directory of the session.
@@ -65,12 +66,49 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
         Assert.Contains("actions: Save", more.Line, StringComparison.Ordinal);
     }
 
+    // The spill ends with the net routes of the screen on the site, after the actions line (issue #223). The lab site
+    // is at the root of its origin: the base of the glob is empty.
+    [Fact]
+    public async Task Map_ASpill_EndsWithTheNetRoutesAfterTheActionsAsync()
+    {
+        HostReply reply = await _lab.AskAsync("m-routes", "map", "UT100000");
+
+        Assert.Equal(0, reply.Code);
+        Match spill = Spill.Match(reply.Line);
+        Assert.True(spill.Success, reply.Line);
+        string[] lines = (await File.ReadAllTextAsync(spill.Groups["path"].Value, TestContext.Current.CancellationToken)).Split('\n');
+
+        Assert.Equal("actions: Save", lines[^4]);
+        Assert.Equal(
+            [
+                "net '/ui/screen/UT100000': the POST of a load or a save (a tab click sends none)",
+                "net field: fieldStates.<View>[i].fieldState.value; fieldStates.<View>[i].fieldName names i; "
+                    + "a lookup: .value.id, .value.text",
+                "net cell: controlsData.<View>.rows[r].cells.<Field>.value (r from 0; a lookup: .value.id; "
+                    + "past the last row: missing)",
+            ],
+            lines[^3..]);
+    }
+
     [Fact]
     public async Task Map_ASmallMap_DoesNotSpillAsync()
     {
         HostReply reply = await _lab.AskAsync("m-nospill", "map", "SO301000");
 
         Assert.DoesNotContain("spilled", reply.Line, StringComparison.Ordinal);
+    }
+
+    // A map of 20 or fewer lines answers the summary alone: no spill, no route (issue #223).
+    [Fact]
+    public async Task Map_ASmallMap_AnswersTheSummaryWithoutRoutesAsync()
+    {
+        HostReply reply = await _lab.AskAsync("m-noroutes", "map", "SO301000");
+
+        Assert.Equal(0, reply.Code);
+        Assert.Equal("SO301000: 2 views, 17 fields; top: Order(10) Details(7)", reply.Line);
+        Assert.DoesNotContain("(spilled", reply.Line, StringComparison.Ordinal);
+        Assert.DoesNotContain("net ", reply.Line, StringComparison.Ordinal);
+        Assert.DoesNotContain("ui/screen", reply.Line, StringComparison.Ordinal);
     }
 
     [Theory]

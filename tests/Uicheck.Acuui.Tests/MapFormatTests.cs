@@ -113,4 +113,80 @@ public sealed class MapFormatTests
         Assert.Equal(["Good.Ok e2 p\"ok\"", "actions: go"], lines);
         Assert.Equal("S: 1 views, 1 fields; top: Good(1)", MapFormat.Summary("S", wrapper));
     }
+
+    // The net routes that end the spill of a map (issue #223).
+    [Fact]
+    public void Routes_ASiteInAVirtualDirectory_GivesTheThreeLines()
+    {
+        IReadOnlyList<string> routes = MapFormat.Routes(new Uri("http://h/AcuDemo/"), "SO301000");
+
+        Assert.Equal(
+            [
+                "net '/AcuDemo/ui/screen/SO301000': the POST of a load or a save (a tab click sends none)",
+                "net field: fieldStates.<View>[i].fieldState.value; fieldStates.<View>[i].fieldName names i; "
+                    + "a lookup: .value.id, .value.text",
+                "net cell: controlsData.<View>.rows[r].cells.<Field>.value (r from 0; a lookup: .value.id; "
+                    + "past the last row: missing)",
+            ],
+            routes);
+    }
+
+    [Fact]
+    public void Routes_TheRootSite_GivesAnEmptyBase()
+    {
+        IReadOnlyList<string> routes = MapFormat.Routes(new Uri("http://h/"), "SO301000");
+
+        Assert.Equal(
+            "net '/ui/screen/SO301000': the POST of a load or a save (a tab click sends none)",
+            routes[0]);
+    }
+
+    [Fact]
+    public void Routes_ASiteWithoutTheTrailingSlash_GivesTheSameBase()
+    {
+        IReadOnlyList<string> without = MapFormat.Routes(new Uri("http://h/AcuDemo"), "SO301000");
+        IReadOnlyList<string> with = MapFormat.Routes(new Uri("http://h/AcuDemo/"), "SO301000");
+
+        Assert.Equal(with, without);
+        Assert.StartsWith("net '/AcuDemo/ui/screen/SO301000': ", without[0], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("http://h/Acu'Demo/")]
+    [InlineData("http://h/Acu%20Demo/")]
+    [InlineData("http://h/Acu;Demo/")]
+    [InlineData("http://h/Acu$Demo/")]
+    [InlineData("http://h/Acu`Demo/")]
+    [InlineData("http://h/Acu*Demo/")]
+    [InlineData("http://h/Acu(Demo/")]
+    public void Routes_AHostilePath_GivesTheStarBase(string site)
+    {
+        string line = MapFormat.Routes(new Uri(site), "SO301000")[0];
+
+        int open = line.IndexOf('\'', StringComparison.Ordinal);
+        int close = line.IndexOf('\'', open + 1);
+        Assert.True(open >= 0 && close > open, line);
+        string glob = line[(open + 1)..close];
+        Assert.Equal("*/ui/screen/SO301000", glob);
+        Assert.Equal(-1, glob.IndexOfAny(['\'', ' ', '%', ';', '$', '`', '(']));
+        Assert.Equal(1, glob.Count(c => c == '*'));
+        Assert.Equal(2, line.Count(c => c == '\''));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("SO301000;x")]
+    [InlineData("so301000")]
+    public void Routes_NotAScreenId_Throws(string screen) =>
+        Assert.Throws<ArgumentException>(() => MapFormat.Routes(new Uri("http://h/AcuDemo/"), screen));
+
+    [Fact]
+    public void Lines_HoldNoNetRoute()
+    {
+        IReadOnlyList<string> sample = MapFormat.Lines(ScreenWrapper.Parse(WrapperSample.Json)!);
+        IReadOnlyList<string> many = MapFormat.Lines(Views(("V", 25)));
+
+        Assert.DoesNotContain(sample, line => line.StartsWith("net ", StringComparison.Ordinal));
+        Assert.DoesNotContain(many, line => line.StartsWith("net ", StringComparison.Ordinal));
+    }
 }
