@@ -10,25 +10,28 @@ re-runs without an agent.
 It is the goldfish of an orchestrator: no model inside and no memory between runs. The orchestrator (an external
 session that knows the scenario and the app's code) compiles a plan, and `uicheck plan run` executes it with zero model
 tokens and answers in one summary line. Its only memory is data the orchestrator writes and reads: result files, asks
-and their answers ([contract spec](docs/cases/0002-execution-contract/spec.md), section 1).
+and their answers ([reference](docs/reference.md)).
 
 - **Core** (`Uicheck.Core`): works on any site; it never references Acumatica.
 - **`acuui` layer** (`Uicheck.Acuui`): the Acumatica Modern UI on top of the core: screens by ScreenID, the field
   map from `/ui/wrappers/<ScreenID>`, fields by `View.Field`, server-cache checks.
 - **`Uicheck.Testing`**: the NuGet package that parked tests build on.
 
-Status: v0.2.0 released: the execution contract v1 (`uicheck plan run`, `uicheck-plan/1` -> `uicheck-result/1`,
-the ask queue; [contract spec](docs/cases/0002-execution-contract/spec.md)), the real Acumatica 2026 R2 screen URL and
-grid cells, and Windows-checked plan results. Design: [decision 0002](docs/decisions/0002-build-design-b1-b14.md),
-[case 0001 spec](docs/cases/0001-uicheck/spec.md); research: [decision 0001](docs/decisions/0001-investigation-decisions-u1-u6.md).
+Status: v0.2.2. `uicheck plan run` executes a compiled plan (`uicheck-plan/1` -> `uicheck-result/1`, with an ask
+queue); `uicheck check run` wraps a plan in attempts, a write guard and a second route and answers one verdict
+(`uicheck-check/1` -> `uicheck-verdict/1`); `uicheck check report` prints it for a person. Checked against Acumatica
+2026 R2 (Modern UI). The file formats, the site profile and the reason words are in
+[`docs/reference.md`](docs/reference.md).
 
 ## Install
 
 - **An agent sets it up for you (Linux):** point a Claude Code or opencode session at [`SETUP.md`](SETUP.md). It runs
   `scripts/install.sh`, writes `sites.json`, hands the sign-in to you, verifies with `ping` and wires uicheck into
   your project's `CLAUDE.md`/`AGENTS.md`.
-- **Windows:** unzip `uicheck-<v>-win-x64.zip` (framework-dependent, needs the .NET 10 runtime). Check it first:
-  `scripts/verify-release.sh artifacts/release/uicheck-<v>.sha256`. The zip also holds `parked-template/`.
+- **Windows:** unzip `uicheck-<v>-win-x64.zip` (framework-dependent, needs the .NET 10 runtime) and compare its
+  SHA-256 with `uicheck-<v>.sha256` (`Get-FileHash`). An agent can do the rest: [`SETUP.md`](SETUP.md), section
+  "Windows". The zip also holds `parked-template/`. On Linux a release is checked whole with
+  `scripts/verify-release.sh artifacts/release/uicheck-<v>.sha256`.
 - **From source (Linux or Windows):** `dotnet build Uicheck.slnx`; the tool is
   `src/Uicheck/bin/Debug/net10.0/uicheck`. A release is built by `scripts/release.sh <x.y.z>` into
   `artifacts/release/`.
@@ -61,7 +64,8 @@ state path inside a git work tree is refused.
 ```
 
 `baseUrl` and `loginProbe` are required. Optional: `layer` (`acuui`), `channel` (a system browser), `loginUrl`,
-`idleMinutes` (host idle timeout), `build` (how the page and the server tell the build, for `cache`; see the spec),
+`idleMinutes` (host idle timeout), `build` (how the page and the server tell the build, for `cache`; see the
+[reference](docs/reference.md)),
 `parkDir` (a rooted path outside any git repo with a remote).
 
 Sign in once by hand; the storage state is saved, no password is stored:
@@ -86,6 +90,10 @@ keeps the browser warm until `uicheck stop`. Each answer is one line. Exit codes
 | `shot <addr>`, `diff-shot <a.png> <b.png>` | one element's PNG / a pixel diff |
 | `map <ScreenID>` (acuui) | the screen's views and fields |
 | `more <seq> [--from n]` | the lines of a spilled long answer |
+| `do <step> ...` | several steps in one call, one line each |
+| `plan run <file> [--from <step>] [--ctrf <path>]` | one summary line for a compiled plan; details in its result file |
+| `asks`, `answer q<n> <entry>` (`--none`, `--cancel`) | the open asks of plan runs / an ask answered |
+| `check run <file>`, `check report <id> [--lint]` | one verdict line for a check / its report for a person |
 | `ping`, `stop` | the host runs / stopped |
 
 Addresses: `role:button[name="Save"]`, `testid:<id>`, `css:<selector>`, `ref:e12`; with acuui also `View.Field`,
@@ -134,6 +142,6 @@ fresh=yes 41s` and `FAIL`/`PASS` lines.
 | `src/Uicheck.Core`, `src/Uicheck.Acuui`, `src/Uicheck.Testing` | core, Acumatica layer, parked-test runtime |
 | `tests/` | xUnit v3 test projects, a fake site (`Uicheck.Fixture`), the parked template, the Windows acceptance |
 | `scripts/` | release, release verification, package signature checks |
-| `docs/` | decisions, the case spec and plan, research, handoff |
+| `docs/` | the reference: site profile, plan and check files, reason words |
 
 Work rules for agents: [`AGENTS.md`](AGENTS.md).

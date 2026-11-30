@@ -7,7 +7,8 @@ into this project."* Follow them in order. Each step says what to run, what coun
 - **Operator** is the person who asked. **Checkout** is your clone of this repository. **Project** is the repository
   the operator works in (where uicheck will be used); it may be the same folder you started in.
 - Never print a token, a password or the contents of a login state. Never run `uicheck login` (step 5).
-- Linux only for now (`scripts/install.sh`). On Windows, stop and tell the operator.
+- Steps 1 and 3 are for Linux (`scripts/install.sh`). On Windows there is no installer: use the section
+  [Windows](#windows-from-the-release-zip) instead of steps 1 and 3; steps 2 and 4 to 8 are the same.
 
 ## Step 1: Get the checkout
 
@@ -71,7 +72,7 @@ The installer printed its path in `== Sites` (`$UICHECK_CONFIG_DIR/sites.json`, 
 ```
 
 Drop `layer` for a non-Acumatica site and `parkDir` when there are no parked tests. Optional: `loginUrl` (when the
-sign-in page is not the base URL), `idleMinutes`, `channel`, `build` (see `docs/cases/0001-uicheck/spec.md`).
+sign-in page is not the base URL), `idleMinutes`, `channel`, `build` (see `docs/reference.md`).
 Unknown properties are refused: a command then answers the file's error with the line it found.
 
 ## Step 5: The operator signs in (not you)
@@ -134,6 +135,37 @@ Fallback by hand (only if the command is not available): append this once, with 
 Tell the operator: the version installed (`uicheck --version`), the site written to `sites.json`, the skill
 folders, the park dir (if any), the block added to which file, and every `WARN` line the installer printed.
 Commit nothing in the checkout.
+
+## Windows: from the release zip
+
+For a session on Windows (PowerShell). The operator gives you the folder that holds `uicheck-<v>-win-x64.zip` and
+`uicheck-<v>.sha256` of one release; you need no checkout and no .NET SDK. Run everything from a normal prompt:
+uicheck refuses an elevated (administrator) process.
+
+1. **Runtime.** `dotnet --list-runtimes` must show `Microsoft.NETCore.App 10.`. If it does not, stop: the operator
+   installs the .NET 10 runtime.
+2. **Check the zip.** `(Get-FileHash <zip> -Algorithm SHA256).Hash` must equal, ignoring case, the hash on the zip's
+   line of the `.sha256` file. If it differs, stop and tell the operator; do not unzip.
+3. **Unzip** into a folder of the operator's user that needs no administrator rights, one folder per version, for
+   example `Expand-Archive <zip> "$env:LOCALAPPDATA\Programs\uicheck\<v>"`. If the folder exists, stop: the
+   operator decides.
+4. **PATH.** Ask before changing it. With a yes, add the folder to the user's PATH
+   (`[Environment]::SetEnvironmentVariable('Path', ..., 'User')`) and tell the operator that new terminals see it;
+   meanwhile call `uicheck.exe` by its full path. `uicheck --version` must print `<v>`.
+5. **Browser.** `uicheck install-browsers` downloads Chromium (stdout ends `browsers installed: chromium`). If the
+   download is refused (proxy, network policy), stop and show the line. Do not work around a network policy.
+6. **Skill.** `uicheck skill install --claude` and/or `--opencode`, as the operator answered in step 2 above. A
+   `skill not ours` answer: stop for that agent; the operator decides about `--force`.
+7. Go on with **step 4** (the file is `%APPDATA%\uicheck\sites.json`; state lives under
+   `%LOCALAPPDATA%\uicheck\<site>\`), then steps 5 to 8. In step 5 the operator runs `uicheck login <name>` in
+   their own, not elevated, terminal.
+
+Parked tests on Windows are not part of these steps: `parkDir` needs the project of `parked-template\` from the
+zip and the `Uicheck.Testing` package of the same release, and the .NET SDK. Leave `parkDir` out of `sites.json`
+unless the operator asks for it and sets that folder up.
+
+To update: unzip the new version into its own folder, point the PATH entry at it, run `uicheck --site <name> stop`
+for each site (a running host keeps the old version), then `uicheck skill install` again.
 
 ## Updating
 

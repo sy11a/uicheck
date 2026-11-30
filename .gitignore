@@ -10,3 +10,4 @@ TestResults/
 .playwright/
 .lean-worker/
 .claude/
+CLAUDE.local.md
