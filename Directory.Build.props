@@ -11,9 +11,16 @@
     <RestoreLockedMode Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>
   </PropertyGroup>
 
+  <!-- UicheckNoPolicy=true leaves the Sy11a.Analyzers policy out, for a source build without access to the "github"
+       source. The tracked lock files list the policy, so such a build keeps its lock file under obj/ instead. The
+       default build keeps the policy and the tracked lock files. -->
+  <PropertyGroup Condition="'$(UicheckNoPolicy)' == 'true'">
+    <NuGetLockFilePath>obj/packages.nopolicy.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
   <!-- The Sy11a.Analyzers policy: pinned exactly in Directory.Packages.props; restored from the "github" source in
        nuget.config. -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(UicheckNoPolicy)' != 'true'">
     <PackageReference Include="Sy11a.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 
