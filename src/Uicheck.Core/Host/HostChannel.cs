@@ -3,7 +3,7 @@ using System.IO.Pipes;
 
 namespace Uicheck.Core.Host;
 
-// The channel of the host: the pipe the clients talk to (decision 0002 B1). The host makes
+// The channel of the host: the pipe the clients talk to. The host makes
 // one server instance per connection it serves, so a client that waits does not hold the
 // others up.
 internal sealed class HostChannel : IDisposable
@@ -184,7 +184,7 @@ internal sealed class HostChannel : IDisposable
         return listener;
     }
 
-    // The socket file of the pipe belongs to the user alone (decision 0002 B14).
+    // The socket file of the pipe belongs to the user alone.
     private void RestrictToOwner()
     {
         if (OperatingSystem.IsWindows() || !File.Exists(_paths.SocketPath))

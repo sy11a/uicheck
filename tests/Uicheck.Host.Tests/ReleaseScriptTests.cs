@@ -3,12 +3,12 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The checks of scripts/release.sh before any build (decision 0002 B11): a HEAD off master, a HEAD that origin/master
-// does not hold, and a symlink on the way to the folders it empties. The checkout is a temporary git repository that
-// holds a copy of the script alone (the script finds its root from its own path), so nothing is ever built: each case
-// stops at a refusal before the first `dotnet`, except the cases of the origin line, which run to the end on a fake
-// dotnet and fake scripts. origin/master is a ref set by hand (the script never fetches). The script and git run as
-// child processes: large (R-025).
+// The checks of scripts/release.sh before any build: a HEAD off master, a HEAD that origin/master does not hold, and a
+// symlink on the way to the folders it empties. The checkout is a temporary git repository that holds a copy of the
+// script alone (the script finds its root from its own path), so nothing is ever built: each case stops at a refusal
+// before the first `dotnet`, except the cases of the origin line, which run to the end on a fake dotnet and fake
+// scripts. origin/master is a ref set by hand (the script never fetches). The script and git run as child processes:
+// large (R-025).
 public sealed class ReleaseScriptTests : IDisposable
 {
     private static readonly TimeSpan _limit = TimeSpan.FromMinutes(1);

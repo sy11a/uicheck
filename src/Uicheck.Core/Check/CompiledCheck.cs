@@ -3,7 +3,7 @@ using Uicheck.Core.Plan;
 namespace Uicheck.Core.Check;
 
 /// <summary>
-/// A check that passed the strict reading and the validator (section 2.2): its plan compiled for
+/// A check that passed the strict reading and the validator: its plan compiled for
 /// the session of its first attempt, its premises and verify routes checked, and the cap of its
 /// best verdict known. Nothing ran yet.
 /// </summary>
@@ -46,14 +46,14 @@ public sealed class CompiledCheck
     // The verify routes, in the order of the file.
     internal IReadOnlyList<CheckRoute> Routes { get; init; } = [];
 
-    // The evidence shots, in the order of the file (section 2.9).
+    // The evidence shots, in the order of the file.
     internal IReadOnlyList<CheckEvidence> Evidence { get; init; } = [];
 
     // The full path of the check file the command line named; null when none is known (the
     // report lints its SHA-256 while it is still there).
     internal string? File { get; init; }
 
-    // The attempts and the backoff of the check (S4 uses them; S3 runs one attempt).
+    // The attempts and the backoff of the check.
     internal int Attempts { get; init; } = CheckContract.DefaultAttempts;
 
     internal int BackoffSeconds { get; init; } = CheckContract.DefaultBackoffSeconds;

@@ -4,8 +4,7 @@ using System.Text;
 namespace Uicheck.Core.Output;
 
 /// <summary>
-/// Reads back the answer that spilled to the out directory of the session
-/// (decision 0002 B2).
+/// Reads back the answer that spilled to the out directory of the session.
 /// </summary>
 public static class More
 {

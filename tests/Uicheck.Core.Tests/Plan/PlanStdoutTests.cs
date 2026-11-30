@@ -4,8 +4,8 @@ using static Uicheck.Core.Tests.Plan.PlanKit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The stdout of a run (section 3): the summary line (at most 200 characters), one line per failed or errored step of pre
-// and steps (at most 300 characters, at most 5), then "+N more: <path>"; the whole within limits.out_chars.
+// The stdout of a run: the summary line (at most 200 characters), one line per failed or errored step of pre and steps
+// (at most 300 characters, at most 5), then "+N more: <path>"; the whole within limits.out_chars.
 public sealed class PlanStdoutTests
 {
     private const string Path = "/state/lab/plans/results/p1-20260101-120000000-abc123.json";
@@ -195,7 +195,7 @@ public sealed class PlanStdoutTests
         Assert.Equal("s1 act \"Save Order\" fail miss: want \"exit 0\" got 0 matches: \"Save Order\" 0.0s", lines[1]);
     }
 
-    // A set of an address that looks like a secret never shows its value (security review, finding 5).
+    // A set of an address that looks like a secret never shows its value.
     [Fact]
     public async Task Lines_FailedSetOfASecretLikeAddress_ShowNoValueAsync()
     {

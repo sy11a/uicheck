@@ -9,9 +9,8 @@ using static Uicheck.Core.Tests.Check.CheckKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The strict reading of a check document uicheck-check/1 (docs/cases/0003-feedback-loop, section 2.2, slice S3): one
-// "check refused: " line per refusal (the command line answers it with exit 2), and a full document read back field by
-// field.
+// The strict reading of a check document uicheck-check/1: one "check refused: " line per refusal (the command line
+// answers it with exit 2), and a full document read back field by field.
 public sealed class CheckJsonTests
 {
     [Fact]
@@ -168,7 +167,7 @@ public sealed class CheckJsonTests
         Assert.Equal((attempts, backoff), (check.Attempts, check.BackoffSeconds));
     }
 
-    // D6: attempts 3, backoff 5 s when the check names no limits.
+    // Attempts 3, backoff 5 s when the check names no limits.
     [Fact]
     public void Read_NoLimits_DefaultsToThreeAttemptsAndFiveSeconds()
     {
@@ -262,7 +261,7 @@ public sealed class CheckJsonTests
         Assert.Equal("check refused: verify 2: steps is empty", Refusal(json));
     }
 
-    // The shape of the example of section 2.2, read back field by field.
+    // A full check document, read back field by field.
     [Fact]
     public void Read_FullDocument_ReadsBackEveryField()
     {

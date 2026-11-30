@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #147: View[row].Field on a grid with a header table of its own is the cell of the row tr[data-index=row-1] of
+// View[row].Field on a grid with a header table of its own is the cell of the row tr[data-index=row-1] of
 // the grid's own content table, at the place of the header th whose key is the field name (exact, else in any case),
 // a row selector counted on both sides. GR301000 of the fixture has the markup of the stock qp-grid: the header order
 // (Description, InventoryID, uom, Qty, Notes) is not the wrapper order, no cell has a data-field, and two grids inside

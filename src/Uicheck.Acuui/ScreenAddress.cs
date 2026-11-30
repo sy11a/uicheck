@@ -5,7 +5,7 @@ namespace Uicheck.Acuui;
 
 /// <summary>
 /// The rules of the screens of the stand: the screen ids, the screen of a URL and the
-/// addresses of the layer (decision 0002 B5). Pure: no input or output.
+/// addresses of the layer. Pure: no input or output.
 /// </summary>
 internal static partial class ScreenAddress
 {

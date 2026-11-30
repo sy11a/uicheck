@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Uicheck.Fixture.Tests;
 
-// TS301000 (issues #125, #126): a fake Modern UI screen whose tabs and grids have the shapes of a real screen.
+// TS301000: a fake Modern UI screen whose tabs and grids have the shapes of a real screen.
 public sealed partial class TabScreenTests : IAsyncLifetime
 {
     private FixtureServer _server = null!;

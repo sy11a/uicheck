@@ -6,7 +6,7 @@ using Xunit;
 namespace Uicheck.Parked.Site.Tests;
 
 // The net helper of a parked test: the requests of the page as the net command lists them, asserted by
-// the method, the status and the value token, and never named in a failure line (decision 0002 B7, B11).
+// the method, the status and the value token, and never named in a failure line.
 [Collection(ParkedSerial.Name)]
 public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixture<ParkedCoreLab>
 {
@@ -229,7 +229,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         Assert.DoesNotContain("__build", message, StringComparison.Ordinal);
     }
 
-    // ---- mark (fix #45 item 2) ----
+    // ---- mark ----
 
     [Fact]
     public async Task Mark_ASaveBeforeTheMarkIsNotCounted_AndOneAfterItIsAsync()
@@ -263,7 +263,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
     }
 
-    // ---- the cap of a body (fix #45 item 3) ----
+    // ---- the cap of a body ----
 
     // The fixture serves the bodies as the names say: a Content-Length, or chunked without one.
     [Theory]
@@ -386,7 +386,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     [GeneratedRegex(@"fetch\('http://127\.0\.0\.1:(?<port>[0-9]{1,5})/__huge/length'\)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex RawUrl { get; }
 
-    // ---- the memory guard of a body without a length (#45) ----
+    // ---- the memory guard of a body without a length ----
 
     // The bytes of the JSON body of /__huge/tiny of the raw route: under the cap. Each byte is a chunk of its own on
     // the wire, six bytes with its framing, and the last chunk is five.
@@ -429,8 +429,8 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
     }
 
     // The raw route serves a JSON body of 3 MB, under the cap, in chunks of one byte: 18 MB on the wire, over the
-    // guard. That the body goes unread is seen here alone: read, it would be p"Huge", as it was before #45. What the
-    // code does: the guard measures the framing too, so a body under the cap in chunks of five bytes or less is not
+    // guard. That the body goes unread is seen here alone: read, it would be p"Huge", as it was before the guard. What
+    // the code does: the guard measures the framing too, so a body under the cap in chunks of five bytes or less is not
     // read (against "a body under the cap is always read" in NetCommand).
     [Fact]
     public async Task ExpectNet_ABodyUnderTheCapWhoseChunkFramingIsOverTheGuard_IsNotReadInTheHostAndInTheHelperAsync()

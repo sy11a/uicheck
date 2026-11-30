@@ -4,7 +4,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Park;
 
 /// <summary>
-/// The reader of a journal (decision 0002 B8): one line of JSON per command, read strictly.
+/// The reader of a journal: one line of JSON per command, read strictly.
 /// The reader only reads: the file is opened for reading and shared with a host that may
 /// still append to it. A journal that does not load gives one line, and that line never
 /// carries the text of the journal.

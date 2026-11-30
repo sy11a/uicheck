@@ -5,9 +5,8 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The helpers of the check tests (docs/cases/0003-feedback-loop, section 2.2): a check document uicheck-check/1 built
-// from its parts around a plan uicheck-plan/1, its reading with the fixed time and nonce of the plan tests, its refusal
-// line and its compiled form.
+// The helpers of the check tests: a check document uicheck-check/1 built from its parts around a plan uicheck-plan/1,
+// its reading with the fixed time and nonce of the plan tests, its refusal line and its compiled form.
 internal static class CheckKit
 {
     // The open step of every plan of these tests.

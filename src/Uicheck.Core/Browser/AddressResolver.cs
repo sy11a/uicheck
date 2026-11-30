@@ -7,12 +7,11 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The resolver of the addresses of the page: the roles, the test ids, the selectors and
-/// the references of the last find or tree, and the bare text, which means find
-/// (decision 0002 B5).
+/// the references of the last find or tree, and the bare text, which means find.
 /// </summary>
 public static class AddressResolver
 {
-    // The prefixes of the addresses (decision 0002 B5).
+    // The prefixes of the addresses.
     private const string RolePrefix = "role:";
     private const string TestIdPrefix = "testid:";
     private const string CssPrefix = "css:";
@@ -26,7 +25,7 @@ public static class AddressResolver
 
     /// <summary>
     /// Resolves the address of an element of the page. A session holds the references of its
-    /// last find or tree; without one (a parked test, decision 0002 B11) a reference is a
+    /// last find or tree; without one (a parked test) a reference is a
     /// usage failure, and the bare text publishes no references.
     /// </summary>
     /// <param name="page">The page of the session or of the test.</param>
@@ -76,7 +75,7 @@ public static class AddressResolver
         catch (PlaywrightException exception) when (SelectorError.IsInvalidSelector(exception) && !page.IsClosed)
         {
             // The browser refused to parse the selector of the address: the address of the
-            // agent is wrong, the site is fine (issue #138).
+            // agent is wrong, the site is fine.
             return Failure(BadSelector(text), ExitCode.Usage);
         }
     }
@@ -117,7 +116,7 @@ public static class AddressResolver
 
     /// <summary>
     /// Waits for the element of an address: an element that does not come in time is not
-    /// there, and the text of the browser never reaches the agent (decision 0002 B5).
+    /// there, and the text of the browser never reaches the agent.
     /// </summary>
     /// <param name="locator">The locator of the element.</param>
     /// <param name="logical">The address as the agent typed it.</param>
@@ -220,7 +219,7 @@ public static class AddressResolver
 
     // The bare text: it means find. Without a session the matches get no references. The
     // fields the layer knows by a label the page does not tie to them count as matches too:
-    // one of them alone is the element of its address in the layer (issue #143).
+    // one of them alone is the element of its address in the layer.
     private static async Task<AddressResolution> BareAsync(
         IPage page,
         string text,
@@ -382,8 +381,7 @@ public static class AddressResolver
     }
 
     // The address of the element: an address that names more than one element takes the
-    // first one, and the answer of the command says how many there were (decision 0002
-    // B5).
+    // first one, and the answer of the command says how many there were.
     private static AddressResolution Ok(ILocator locator, string logical, string concrete, int count)
     {
         return new()

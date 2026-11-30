@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// What the ask queue did with the ask of a step (execution contract, section 5.1).
+/// What the ask queue did with the ask of a step.
 /// </summary>
 public enum AskOutcomeKind
 {

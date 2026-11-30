@@ -7,7 +7,7 @@ using Xunit;
 // [assembly: CLSCompliant(false)] comes with LabHost.cs, linked from Uicheck.Browser.Tests.
 namespace Uicheck.Host.Tests;
 
-// The host as a real process: the built uicheck.dll run through dotnet (decision 0002 B1, B14).
+// The host as a real process: the built uicheck.dll run through dotnet.
 // One at a time: these tests start processes and use the signals of the machine.
 [Collection("host")]
 public sealed partial class HostProcessTests
@@ -431,7 +431,7 @@ public sealed partial class HostProcessTests
         Assert.False(File.Exists(state.PidPath));
     }
 
-    // #25: the client never sends a request twice. The host (a fake pipe server, its process a sleep) reads the
+    // The client never sends a request twice. The host (a fake pipe server, its process a sleep) reads the
     // request, closes the pipe without a reply and exits: the client answers "host did not answer", exit 3, within
     // about 5 s. A second fake listens on the same socket afterwards and sees no request, and host.pid still names
     // the process that left: the client started no new host for the command.
@@ -498,7 +498,7 @@ public sealed partial class HostProcessTests
         }
     }
 
-    // #25: a host whose channel fails says the type of the failure and never its text. The failure is honest:
+    // A host whose channel fails says the type of the failure and never its text. The failure is honest:
     // host.sock is a directory with a planted path in it, so the socket cannot be bound there. The foreground host
     // says the line on its console, the host a client starts (detached) in host.log; neither holds the text the
     // pipe API gives for that failure (found here by binding the same path), the planted name or the path of the
@@ -588,7 +588,7 @@ public sealed partial class HostProcessTests
         private readonly List<Process> _started = [];
         private readonly bool _borrowed;
 
-        // A short root of the state (UICHECK_STATE_DIR) and the state directory of the site "default" below it (#32).
+        // A short root of the state (UICHECK_STATE_DIR) and the state directory of the site "default" below it.
         public ProcessState()
         {
             string name = "uct-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));

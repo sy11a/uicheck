@@ -8,12 +8,11 @@ using Xunit;
 
 namespace Uicheck.Cli.Fault.Tests;
 
-// `uicheck check run`, `plan run` and `open` end to end on a stalled open of the fixture (docs/cases/0003-feedback-loop,
-// sections 2.1 and 2.3, slices S1 and S4), against a real host of the site lab with the acuui layer, signed in, as
-// CheckRunFaultFlowTests of Uicheck.Cli.Tests: each row waits out the navigation timeout of 30 s of the open once per
-// attempt, so they live in this large project. A stall for one attempt and for all, and the stalled page outside a
-// check. The stall is turned off between two attempts only on a sign that leaves seconds of room (a result file
-// written, then the backoff), never on a short race.
+// `uicheck check run`, `plan run` and `open` end to end on a stalled open of the fixture, against a real host of the
+// site lab with the acuui layer, signed in, as CheckRunFaultFlowTests of Uicheck.Cli.Tests: each row waits out the
+// navigation timeout of 30 s of the open once per attempt, so they live in this large project. A stall for one attempt
+// and for all, and the stalled page outside a check. The stall is turned off between two attempts only on a sign that
+// leaves seconds of room (a result file written, then the backoff), never on a short race.
 public sealed partial class CheckRunStallFlowTests : IAsyncLifetime
 {
     private const string Claim = "Zq9claim the fixture answers";
@@ -62,7 +61,7 @@ public sealed partial class CheckRunStallFlowTests : IAsyncLifetime
         Assert.Equal(2, Lab.Fixture.RequestedPaths.Count(path => path is "/__stall"));
         Assert.Equal(before, await Lab.SessionsAsync());
 
-        // A navigation that timed out is site-timeout (section 2.1, slice S1).
+        // A navigation that timed out is site-timeout.
         Assert.Equal("site-timeout", attempts[0].GetProperty("reason").GetString());
     }
 
@@ -81,11 +80,11 @@ public sealed partial class CheckRunStallFlowTests : IAsyncLifetime
         Assert.Contains(" attempts=2 next=wait verdict ", lines[0], StringComparison.Ordinal);
         Assert.Equal(before, await Lab.SessionsAsync());
 
-        // A site that kept timing out is site-down (sections 2.1 and 2.3).
+        // A site that kept timing out is site-down.
         Assert.Contains(" reason=site-down attempts=2 ", lines[0], StringComparison.Ordinal);
     }
 
-    // ---- the same fault outside a check (S1, D5) ----
+    // ---- the same fault outside a check ----
 
     // A plain open of a page that does not come in its 30 s: site timeout of the origin alone, exit 4.
     [Fact]

@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Park;
 
 /// <summary>
-/// One step of a journal: one line of it, as the host wrote it (decision 0002 B8). Every
+/// One step of a journal: one line of it, as the host wrote it. Every
 /// text of a step is page text: it reaches a parked test only through <see cref="CSharpLiteral"/>.
 /// </summary>
 public sealed class ParkStep

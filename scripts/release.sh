@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The release of one version (decision 0002 B11): the zip of the executable and the
+# The release of one version: the zip of the executable and the
 # Uicheck.Testing package, with one SHA-256 file over both.
 #
 #   scripts/release.sh <x.y.z> [--allow-dirty]
@@ -26,16 +26,16 @@
 #                               artifacts/release so that `sha256sum -c` runs there.
 #
 # The hash file proves that the bytes are whole, not where they come from: whoever can replace
-# the zip can replace the hash file beside it. Nothing is signed (decision 0002 B11 leaves
-# signing out) and no second channel publishes the hash: the hash lines this script prints are
-# the record of the build, to be compared with the hash file of a release that is handed on.
+# the zip can replace the hash file beside it. Nothing is signed and no second channel
+# publishes the hash: the hash lines this script prints are the record of the build, to be
+# compared with the hash file of a release that is handed on.
 #
 # where <v> is x.y.z, or x.y.z-dirty for a test run. The assemblies carry x.y.z in both
 # cases; the package version is <v>.
 #
 # parked-template/ is written by scripts/parked-template.sh <v> (its header lists the five
 # files), from tests/Uicheck.Parked.Template, the one source of the project of a parkDir,
-# and the pins of Directory.Packages.props. uicheck run (M3) refuses a parkDir that breaks
+# and the pins of Directory.Packages.props. uicheck run refuses a parkDir that breaks
 # the rules of these files; scripts/verify-release.sh runs scripts/parked-template.sh again
 # and compares the five files of the zip with its output byte for byte.
 #

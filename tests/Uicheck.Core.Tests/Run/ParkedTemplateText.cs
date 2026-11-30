@@ -41,7 +41,7 @@ internal static class ParkedTemplateText
             <!-- The lock file does not exist before the first restore, which writes it (even in locked mode, which only checks a lock file that exists): restore once, keep packages.lock.json beside this file, then restore with locked mode. -->
             <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
             <!-- The accepted tests only: parked/*.cs, not recursive, so parked/pending/ (what uicheck park wrote and
-                 nobody has accepted yet, decision 0002 B8) is never compiled; no default item (None,
+                 nobody has accepted yet) is never compiled; no default item (None,
                  EmbeddedResource) either. -->
             <EnableDefaultItems>false</EnableDefaultItems>
             <EnableDefaultCompileItems>false</EnableDefaultCompileItems>

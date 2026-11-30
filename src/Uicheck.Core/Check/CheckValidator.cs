@@ -3,7 +3,7 @@ using Uicheck.Core.Plan;
 
 namespace Uicheck.Core.Check;
 
-// The rules of a check beyond its schema (docs/cases/0003-feedback-loop, section 2.2): ids used
+// The rules of a check beyond its schema: ids used
 // once, a premise a step names exists, an effect only on an act, a verify route stands for a main
 // step with an expectation and reads only. Each breach refuses the whole check (exit 2). The
 // before-read rule is no refusal: it caps the best verdict (no-before), and "before": "none"
@@ -141,9 +141,9 @@ internal static class CheckValidator
             }
         }
 
-        // A route that compares nothing of the fact would agree on any exit 0 (review 2, finding
-        // 2): it needs a step whose expectation compares an answer, other than errors or cache,
-        // and that some answer could fail (review 3: an always-met expectation compares nothing).
+        // A route that compares nothing of the fact would agree on any exit 0: it needs
+        // a step whose expectation compares an answer, other than errors or cache,
+        // and that some answer could fail (an always-met expectation compares nothing).
         if (!route.Steps.Any(step => IsJudged(step) && step.Command is not ("errors" or "cache") && !AlwaysMet(step)))
         {
             throw new PlanRefusedException(where + ": no step compares an answer of the fact (errors and cache do not count)");
@@ -165,7 +165,7 @@ internal static class CheckValidator
     }
 
     // The first judged step that follows a write with no read of its address before the first
-    // write whose expectation differs from its own (section 2.2, objection 2); null when every
+    // write whose expectation differs from its own; null when every
     // judged step after a write has one, or the plan writes nothing. errors and cache read the
     // session, not an address: they are not facts of the change and the rule leaves them out.
     private static PlanStep? NoBefore(List<PlanStep> main)

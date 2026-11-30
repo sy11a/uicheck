@@ -3,10 +3,10 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// A word that starts with '@' is a plain word, never the name of a response file (issue #148): a top-level command, a step
-// of do and the value of a top-level option reach the host (or the check of the command line) as the word itself, and the
-// content of the file it names is never read. The file holds one word that would pass every check, so that a read of it
-// would change the answer: the host would get the word of the file instead of the '@' word.
+// A word that starts with '@' is a plain word, never the name of a response file: a top-level command, a step of do and
+// the value of a top-level option reach the host (or the check of the command line) as the word itself, and the content
+// of the file it names is never read. The file holds one word that would pass every check, so that a read of it would
+// change the answer: the host would get the word of the file instead of the '@' word.
 [Collection("console")]
 public sealed class ResponseFileTests
 {
@@ -61,8 +61,8 @@ public sealed class ResponseFileTests
         AssertNeverRead(output, error, host);
     }
 
-    // The plan file of plan run (outside the pipeline since #151) is the word itself: no file of that name, so it is not
-    // read. Read as a response file, the word would name a plan that is refused for another reason.
+    // The plan file of plan run (outside the pipeline) is the word itself: no file of that name, so it is not read.
+    // Read as a response file, the word would name a plan that is refused for another reason.
     [Fact]
     public void PlanRun_FileWordNamingAFile_IsThatWord()
     {

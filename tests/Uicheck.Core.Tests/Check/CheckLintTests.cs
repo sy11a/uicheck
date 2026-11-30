@@ -13,12 +13,12 @@ using static Uicheck.Core.Tests.Check.CheckKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// check report --lint on a verdict file that names other files than its run wrote (review 2, finding 4): the paths of
-// the verdict file are data. A result is read only under <state>/plans/results and a picture only under
-// <state>/checks/results, every file only as a regular file within its cap (64 KB, 8 MB, 64 KB): a file outside, a link,
-// a device (/dev/zero; a FIFO reads as 0 bytes the same way, and a test may start no mkfifo here) or a file over its cap
-// is the writer's lint line, exit 1, counted in findings=. The lint always returns: the test bounds it by its own wait,
-// and a lint that hangs is a red row, never a stuck run.
+// check report --lint on a verdict file that names other files than its run wrote: the paths of the verdict file are
+// data. A result is read only under <state>/plans/results and a picture only under <state>/checks/results, every file
+// only as a regular file within its cap (64 KB, 8 MB, 64 KB): a file outside, a link, a device (/dev/zero; a FIFO reads
+// as 0 bytes the same way, and a test may start no mkfifo here) or a file over its cap is the writer's lint line, exit
+// 1, counted in findings=. The lint always returns: the test bounds it by its own wait, and a lint that hangs is a red
+// row, never a stuck run.
 public sealed class CheckLintTests : IDisposable
 {
     // The longest a row may take before xUnit calls it hung, in ms (a clean lint takes milliseconds).
@@ -55,9 +55,9 @@ public sealed class CheckLintTests : IDisposable
     [InlineData("check-device", "lint not-regular check ")]
     [InlineData("check-link", "lint not-regular check ")]
     [InlineData("check-too-big", "lint too-big check ")]
-    // Review 3, finding 4: a path not in its own full form is outside and never opened. <results>/a links to a folder
-    // outside, <results>/f is a decoy regular file of the right hash, and the file the kernel reaches through a/../f is a
-    // link to /dev/zero (read, it would be too-big, never outside).
+    // A path not in its own full form is outside and never opened. <results>/a links to a folder outside, <results>/f
+    // is a decoy regular file of the right hash, and the file the kernel reaches through a/../f is a link to /dev/zero
+    // (read, it would be too-big, never outside).
     [InlineData("result-link-dotdot", "lint outside result ")]
     [InlineData("picture-link-dotdot", "lint outside evidence ")]
     [InlineData("result-double-slash", "lint outside result ")]
@@ -111,9 +111,9 @@ public sealed class CheckLintTests : IDisposable
         Assert.Equal((0, "lint clean"), (report.Exit, report.Lines[^1]));
     }
 
-    // Review 3, new defect 6: a state directory given not in its full form ("//", "/./", "/../", a trailing slash). The run
-    // stores the paths of its files in full form under the full state directory, and the lint of that run, given the same
-    // state directory, is clean.
+    // A state directory given not in its full form ("//", "/./", "/../", a trailing slash). The run stores the paths of
+    // its files in full form under the full state directory, and the lint of that run, given the same state directory,
+    // is clean.
     [Theory(Timeout = Bound)]
     [InlineData("double-slash")]
     [InlineData("dot")]

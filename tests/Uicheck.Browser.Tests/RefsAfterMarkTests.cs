@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #141: the refs come from the last find (or tree); a mark before an act must not lose them, and a new find
+// The refs come from the last find (or tree); a mark before an act must not lose them, and a new find
 // still replaces them.
 public sealed class RefsAfterMarkTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>
 {

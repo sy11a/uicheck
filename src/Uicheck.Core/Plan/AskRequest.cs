@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The facts of an ask (execution contract, section 5.1): plan text and run facts only, never
+/// The facts of an ask: plan text and run facts only, never
 /// page text. The key of an ask is the brief key (or empty), the screen, the command and the
 /// address.
 /// </summary>

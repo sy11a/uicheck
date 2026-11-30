@@ -8,7 +8,7 @@ using Uicheck.Core.Park;
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The ask queue of a site (execution contract, section 5.1): <c>&lt;state&gt;/asks/q-&lt;n&gt;.json</c>,
+/// The ask queue of a site: <c>&lt;state&gt;/asks/q-&lt;n&gt;.json</c>,
 /// the directory for the user alone, each file made for the user alone and written whole (a temp
 /// file, then a rename). Every read-modify-write holds <c>asks.lock</c>, opened with no sharing
 /// (the pattern of the run lock), waiting up to 5 s; a new ask takes the number max(mark, max(n))+1

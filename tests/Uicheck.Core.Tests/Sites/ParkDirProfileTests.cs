@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Sites;
 
-// The optional parkDir of a site profile (decision 0002 B8): a full path without control characters; the reader never
+// The optional parkDir of a site profile: a full path without control characters; the reader never
 // looks at the disk, and its error line never carries the path.
 public sealed class ParkDirProfileTests : IDisposable
 {
@@ -86,8 +86,8 @@ public sealed class ParkDirProfileTests : IDisposable
         JsonSerializer.Serialize("C:park"),
         JsonSerializer.Serialize("\\park"),
 
-        // Two separators at the start: UNC and device paths (fix item 9; each of these was accepted on Linux before,
-        // where a path of two slashes is fully qualified).
+        // Two separators at the start: UNC and device paths (each of these was accepted on Linux before, where a path
+        // of two slashes is fully qualified).
         JsonSerializer.Serialize("//park"),
         JsonSerializer.Serialize("//server/share/park"),
         JsonSerializer.Serialize("///park"),

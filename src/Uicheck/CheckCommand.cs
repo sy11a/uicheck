@@ -7,8 +7,8 @@ using Uicheck.Core.Plan;
 
 namespace Uicheck.Cli;
 
-// The check command: check run <file> [--site <name>] (docs/cases/0003-feedback-loop, section
-// 2.3-2.5, slices S3-S5) and check report <id> [--site <name>] [--lint] (section 2.7, S8). The check is data: it is read and validated whole by the core, its
+// The check command: check run <file> [--site <name>] and check report <id> [--site <name>]
+// [--lint]. The check is data: it is read and validated whole by the core, its
 // plan is compiled by the plan compiler, and its attempts run through the host of the site in the
 // sessions check-<id>-<n>, each ended before and after it. Wired as plan run is: outside the
 // pipeline of the command line, the signals cancel the run, the files are written before the exit.
@@ -40,7 +40,7 @@ internal static class CheckCommand
         return new CheckRunCommand(run, parser, file);
     }
 
-    // check report <id> [--site <name>] [--lint] (section 2.7): the block of the latest verdict of
+    // check report <id> [--site <name>] [--lint]: the block of the latest verdict of
     // the id, then the lint lines. Exit 0 (lint clean), 1 (lint findings, an unreadable verdict),
     // 2 (no verdict for the id).
     private static int RunReport(string site, string id, bool lint)
@@ -126,7 +126,7 @@ internal static class CheckCommand
         CompiledCheck check = prepared.Check;
         HostPaths paths = new(prepared.StateDirectory, check.Site);
 
-        // The asks are the profile's choice (spec 0002 section 5.1): off unless the site says "ask": true.
+        // The asks are the profile's choice: off unless the site says "ask": true.
         IAskStore? asks = PlanCommand.AsksOn(check.Site) ? new AskStore(prepared.StateDirectory, TimeProvider.System) : null;
         CheckOutcome outcome = await CheckController.RunAsync(
                 check,
@@ -150,7 +150,7 @@ internal static class CheckCommand
     private sealed record PreparedCheck(string StateDirectory, CompiledCheck Check);
 
     // The run subcommand of the check command: it runs outside the pipeline of the command line,
-    // as plan run does (issue #151), so a signal cancels the run and the verdict is still written.
+    // as plan run does, so a signal cancels the run and the verdict is still written.
     internal sealed class CheckRunCommand
     {
         private readonly Command _command;
@@ -179,7 +179,7 @@ internal static class CheckCommand
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 // The last resort: no stack trace, the name of the failure alone. Exit 1: 3 is
-                // a blocked verdict alone (section 2.3).
+                // a blocked verdict alone.
                 RunCommand.Say("check failed: " + exception.GetType().Name);
                 return (int)ExitCode.CheckFalse;
             }

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// A screen that never builds itself (#134): LD302000 keeps its splash. The bound of the wait is 20 s and the layer
+// A screen that never builds itself: LD302000 keeps its splash. The bound of the wait is 20 s and the layer
 // takes no other, so these tests wait it out (two classes, so that they run side by side).
 public sealed class AcuuiNotReadyFindTests
 {

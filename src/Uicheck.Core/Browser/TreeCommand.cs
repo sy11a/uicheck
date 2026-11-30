@@ -8,8 +8,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The tree command: it shows the aria snapshot of a region of the page, cut to a depth,
-/// and it gives the elements of it the references the agent may use (decision 0002 B5,
-/// B6).
+/// and it gives the elements of it the references the agent may use.
 /// </summary>
 public sealed class TreeCommand : BrowserCommand
 {
@@ -82,7 +81,7 @@ public sealed class TreeCommand : BrowserCommand
     /// <summary>
     /// Runs work on the region of a tree on a page without a session: the region is
     /// resolved and waited for as the tree command does, and a region the tree command
-    /// refuses gives the answer of the tree command (decision 0002 B11). The caller owes the
+    /// refuses gives the answer of the tree command. The caller owes the
     /// probe of the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
     /// </summary>
     /// <param name="page">The page the step runs in.</param>

@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The guard of the test project and its copy (M3) against the real template: the output of
+// The guard of the test project and its copy against the real template: the output of
 // scripts/parked-template.sh passes the guard (so the guard and the generator cannot change apart), it equals the
 // literal text the small tests build their parkDir from, a pipe in place of a file is refused without waiting, and a
 // copy of a good parkDir builds with `dotnet build` with everything it writes inside the copy. Child processes:

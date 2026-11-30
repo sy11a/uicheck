@@ -6,10 +6,9 @@ using static Uicheck.Core.Tests.Plan.PlanKit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The CTRF 0.2.0 report of a run (section 3): one test per step of pre and steps, pass -> passed, fail -> failed,
-// skipped -> skipped, error -> other; written new for the user alone and renamed over its path, so a link at the path
-// is replaced, never followed (security review, finding 2). The modes are Unix permissions: on Windows they are neither
-// set up nor checked.
+// The CTRF 0.2.0 report of a run: one test per step of pre and steps, pass -> passed, fail -> failed, skipped ->
+// skipped, error -> other; written new for the user alone and renamed over its path, so a link at the path is replaced,
+// never followed. The modes are Unix permissions: on Windows they are neither set up nor checked.
 public sealed class CtrfReportTests : IDisposable
 {
     private static readonly DateTimeOffset _started = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #125: when nothing the page shows matches, find and a plain-text address name the hidden match and the closed
+// When nothing the page shows matches, find and a plain-text address name the hidden match and the closed
 // tab that holds it, read-only (no tab is opened), exit 1; act <tab> clicks the header of the tab. TS301000 of the
 // fixture has the tab headers of a real screen (no role, the id of the tab in tabid): Details open; Shipping (Ship
 // Via, Ship Date, Freight Terms) and Totals (Freight Total) closed; Approvals (Approver) closed with its header hidden;

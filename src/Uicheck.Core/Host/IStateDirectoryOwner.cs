@@ -2,7 +2,7 @@ namespace Uicheck.Core.Host;
 
 /// <summary>
 /// The owner of a directory: the proof that the directory belongs to the user that runs
-/// now (decision 0002 B4). The core does not ask the process about itself: the layer
+/// now. The core does not ask the process about itself: the layer
 /// that owns the process reads the owner and gives it to the guard.
 /// </summary>
 [CLSCompliant(false)]

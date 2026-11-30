@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests;
 
-// The core never knows Acumatica (decision 0002 B3): a source scan, so the boundary cannot erode quietly.
+// The core never knows Acumatica: a source scan, so the boundary cannot erode quietly.
 public sealed class CoreBoundaryTests
 {
     private static readonly string[] _forbiddenWords = ["Acumatica", "acuui", "ScreenID"];

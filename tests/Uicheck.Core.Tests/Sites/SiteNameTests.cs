@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Sites;
 
-// The one validator of the name of a site (decision 0002 B4).
+// The one validator of the name of a site.
 public sealed class SiteNameTests
 {
     [Theory]
@@ -39,7 +39,7 @@ public sealed class SiteNameTests
     }
 
     // A name that ends with a dot is the name without it on Windows: refused on every system, and as the name of a
-    // session too (#32, review minor 3).
+    // session too.
     [Theory]
     [InlineData("a.")]
     [InlineData("lab.")]
@@ -53,7 +53,7 @@ public sealed class SiteNameTests
     }
 
     // A device name of Windows, in any case, with or without an extension: Windows opens the device, so it is refused
-    // on every system, and as the name of a session too (#32, review minor 3).
+    // on every system, and as the name of a session too.
     [Theory]
     [InlineData("con")]
     [InlineData("CON")]
@@ -81,7 +81,7 @@ public sealed class SiteNameTests
         Assert.False(HostSession.IsValidName(name));
     }
 
-    // Names close to a device name, or with a dot inside: still names (#32, review minor 3).
+    // Names close to a device name, or with a dot inside: still names.
     [Theory]
     [InlineData("a.b")]
     [InlineData("my.site.lab")]

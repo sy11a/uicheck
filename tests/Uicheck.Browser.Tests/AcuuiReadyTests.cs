@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// The wait for a screen that builds itself after its page loaded (#134): the fixture screen LD301000 shows the splash
+// The wait for a screen that builds itself after its page loaded: the fixture screen LD301000 shows the splash
 // "Screen is loading..." for the build delay of the fixture (1.5 s), its empty containers come at half of it; LD303000
 // is not a script application, with a splash that never goes.
 public sealed class AcuuiReadyTests(LoggedInAcuuiLab fixture) : IClassFixture<LoggedInAcuuiLab>

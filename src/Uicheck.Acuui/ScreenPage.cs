@@ -4,8 +4,8 @@ using Microsoft.Playwright;
 namespace Uicheck.Acuui;
 
 /// <summary>
-/// What the layer reads from the page of a Modern UI screen about its tabs and grids
-/// (issues #125, #126). A tab is a <c>qp-tab</c> element; its header is the element whose
+/// What the layer reads from the page of a Modern UI screen about its tabs and grids.
+/// A tab is a <c>qp-tab</c> element; its header is the element whose
 /// <c>tabid</c> (the tab bar of the screen) or <c>aria-controls</c> names the id of the tab.
 /// A grid row of the Modern UI grid is a row of its content table with a
 /// <c>data-index</c>; the other rows there (the buffers of the virtual repeat) are not data.

@@ -3,7 +3,7 @@ using Uicheck.Core.Park;
 
 namespace Uicheck.Core.Plan;
 
-// One ask file q-<n>.json, contract uicheck-ask/1 (execution contract, section 5.1): plan text and
+// One ask file q-<n>.json, contract uicheck-ask/1: plan text and
 // run facts, never page text. The reading is strict: a file over 4 KB, with an unknown or a
 // duplicate key, a value of another type or shape, or another contract is bad, and lookups
 // ignore it.

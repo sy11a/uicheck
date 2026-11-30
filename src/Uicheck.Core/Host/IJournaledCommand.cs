@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// A command that goes into the journal of its session (decision 0002 B8). The
+/// A command that goes into the journal of its session. The
 /// dispatcher writes the line of the command after its answer is written.
 /// </summary>
 public interface IJournaledCommand

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- in-repo: begin -->
-  <!-- The project of a parkDir (decision 0002 B11), and the one source of its shipped copy:
+  <!-- The project of a parkDir, and the one source of its shipped copy:
        scripts/parked-template.sh writes parked-template/Parked.csproj of the zip from this file. It drops
        every block between the in-repo markers (this one too, the markers in pairs) and uncomments the
        shipped lines; nothing else changes. The shipped file holds no Import, Exec, UsingTask or Target and
@@ -19,7 +19,7 @@
     <!-- The lock file does not exist before the first restore, which writes it (even in locked mode, which only checks a lock file that exists): restore once, keep packages.lock.json beside this file, then restore with locked mode. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- The accepted tests only: parked/*.cs, not recursive, so parked/pending/ (what uicheck park wrote and
-         nobody has accepted yet, decision 0002 B8) is never compiled; no default item (None,
+         nobody has accepted yet) is never compiled; no default item (None,
          EmbeddedResource) either. -->
     <EnableDefaultItems>false</EnableDefaultItems>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>

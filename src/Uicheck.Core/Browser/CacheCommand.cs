@@ -10,7 +10,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The cache command: it tells whether the build of the page is stale, and whether the
-/// main bundle of the page came from the cache of the browser (decision 0002 B7).
+/// main bundle of the page came from the cache of the browser.
 /// </summary>
 public sealed class CacheCommand : BrowserCommand
 {
@@ -79,7 +79,7 @@ public sealed class CacheCommand : BrowserCommand
         if (args.Length is not 0)
         {
             // The clear of the browser comes before the layer: the layer never acts on
-            // the server (decision 0002 B7). The base refused a site without a profile
+            // the server. The base refused a site without a profile
             // and every argument but the clear.
             SiteProfile profile = session.Context.Options.Profile!;
             bool blank = args is [_, CacheClear.BlankArgument];
@@ -106,7 +106,7 @@ public sealed class CacheCommand : BrowserCommand
     /// <summary>
     /// Runs the cache command without arguments on a page without a session: the direct
     /// answer of the layer when it gives one, the build of the page and of the server
-    /// otherwise, and the answer line (decision 0002 B7, B11). The caller owes the probe of
+    /// otherwise, and the answer line. The caller owes the probe of
     /// the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
     /// </summary>
     /// <param name="page">The page of the step; null when the browser is gone.</param>
@@ -153,7 +153,7 @@ public sealed class CacheCommand : BrowserCommand
         }
 
         // A page that shows no build (a blank page before any open, or a marker that gives
-        // nothing) has no build to judge: the verdict is unknown, never stale (issue #211).
+        // nothing) has no build to judge: the verdict is unknown, never stale.
         string? pageBuild = Shown(await BuildMarker.ReadAsync(page, build.Page).ConfigureAwait(false));
         string? serverBuild = await ServerAsync(page.Context, build).ConfigureAwait(false);
         Timing? timing = await TimingAsync(page, build.Bundle).ConfigureAwait(false);

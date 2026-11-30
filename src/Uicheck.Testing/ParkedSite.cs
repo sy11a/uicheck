@@ -9,7 +9,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Testing;
 
 // The site a parked test runs against: the profile from the file of the sites of the user,
-// the layer of the profile and the paths of the state of the site (decision 0002 B4, B11).
+// the layer of the profile and the paths of the state of the site.
 // No line of it holds the path of the state directory or of the state of the login.
 internal sealed class ParkedSite
 {

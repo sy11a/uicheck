@@ -5,11 +5,11 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// The 7 steps of the lab check through the layer (plan section 3).
+// The 7 steps of the lab check through the layer.
 public sealed partial class LabSevenStepAcuuiTests(LoggedInAcuuiLab fixture, ITestOutputHelper output)
     : IClassFixture<LoggedInAcuuiLab>
 {
-    // The M1 exit: the answers of the 7 steps together, in characters, without the length of the state directory path
+    // The limit: the answers of the 7 steps together, in characters, without the length of the state directory path
     // that the shot answer holds.
     private const int Limit = 300;
 
@@ -63,7 +63,7 @@ public sealed partial class LabSevenStepAcuuiTests(LoggedInAcuuiLab fixture, ITe
         }
 
         string line = string.Create(
-            CultureInfo.InvariantCulture, $"M1 7-step total={total} chars without the state directory path (limit {Limit})");
+            CultureInfo.InvariantCulture, $"7-step total={total} chars without the state directory path (limit {Limit})");
         output.WriteLine(line);
         Assert.True(total is >= 1 and <= Limit, line);
     }

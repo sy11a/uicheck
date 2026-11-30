@@ -6,8 +6,8 @@ namespace Uicheck.Parked.Baseline.Tests;
 
 // The tree and shot helpers of a parked test: the baseline beside the test, the received file the run
 // writes beside it, and the lines that name the files of the baseline and never the directory or the text
-// of the page (decision 0002 B11). A temp directory stands in for the parked directory: the tests pass the
-// source file of the test explicitly.
+// of the page. A temp directory stands in for the parked directory: the tests pass the source file of the
+// test explicitly.
 [Collection(ParkedSerial.Name)]
 public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<ParkedCoreLab>, IAsyncLifetime
 {
@@ -263,7 +263,7 @@ public sealed class ParkedBaselineTests(ParkedCoreLab fixture) : IClassFixture<P
         Assert.Equal(size, new FileInfo(InDir(TreeVerified)).Length);
     }
 
-    // ---- tree: the settled snapshot, an empty baseline, a snapshot over the cap (fix #45 items 4 and 6) ----
+    // ---- tree: the settled snapshot, an empty baseline, a snapshot over the cap ----
 
     // The region ticks every 25 ms for two seconds after the click, then stops on "settled": the received file of a
     // step without a baseline holds the state the region settled on, not the one of the moment of the step.

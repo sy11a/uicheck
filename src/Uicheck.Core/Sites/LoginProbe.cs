@@ -4,8 +4,8 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Sites;
 
 /// <summary>
-/// The probe of the login of a site: it tells whether the user is signed in (decision
-/// 0002 B4). The core owns the browser, so the probe lives here and not in the command
+/// The probe of the login of a site: it tells whether the user is signed in. The
+/// core owns the browser, so the probe lives here and not in the command
 /// line: every command of a site asks the probe before it works.
 /// </summary>
 public static class LoginProbe

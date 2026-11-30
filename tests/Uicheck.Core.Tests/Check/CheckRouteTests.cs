@@ -7,9 +7,9 @@ using static Uicheck.Core.Tests.Check.CheckRunKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The second routes of check run (docs/cases/0003-feedback-loop, sections 2.2 verify, 2.3, 2.5 step 2, slice S7) through
-// scripted hosts, one per session: net, field and reopen routes that agree, differ or cannot be read; triage step 2 on
-// a missed main step; the no-before cap; the order of routes and cleanup; the routes in the verdict file.
+// The second routes of check run through scripted hosts, one per session: net, field and reopen routes that agree,
+// differ or cannot be read; triage step 2 on a missed main step; the no-before cap; the order of routes and cleanup;
+// the routes in the verdict file.
 public sealed class CheckRouteTests : IDisposable
 {
     private const string Cancel = "{\"id\":\"c1\",\"cmd\":\"act\",\"addr\":\"Cancel\"}";
@@ -21,7 +21,7 @@ public sealed class CheckRouteTests : IDisposable
 
     public void Dispose() => _state.Dispose();
 
-    // ---- agree (2.3: all pass, all routes agree) ----
+    // ---- agree (all pass, all routes agree) ----
 
     // A green check with an agreeing route of each kind: verified-pass next=done, exit 0.
     [Theory]
@@ -62,7 +62,7 @@ public sealed class CheckRouteTests : IDisposable
         Assert.False(route.GetProperty("sameResponse").GetBoolean());
     }
 
-    // No route: unverified single-route as before (D2), exit 1.
+    // No route: unverified single-route, exit 1.
     [Fact]
     public async Task NoRoute_IsUnverifiedSingleRouteAsync()
     {
@@ -87,7 +87,7 @@ public sealed class CheckRouteTests : IDisposable
         Assert.Equal("agree", Assert.Single(ran.Routes).GetProperty("note").GetString());
     }
 
-    // ---- differ (2.3: one differs) ----
+    // ---- differ (one differs) ----
 
     // The main read passes, a route of each kind reads otherwise: unverified routes-differ next=human, exit 1, never a
     // mismatch.
@@ -114,7 +114,7 @@ public sealed class CheckRouteTests : IDisposable
         Assert.DoesNotContain("verified-mismatch", ran.First, StringComparison.Ordinal);
         Assert.Equal("differ", Assert.Single(ran.Routes).GetProperty("note").GetString());
 
-        // The writer's report: line 1 names the route step that differed.
+        // Line 1 names the route step that differed.
         Assert.Equal("v1", line.Step);
     }
 
@@ -265,7 +265,7 @@ public sealed class CheckRouteTests : IDisposable
         Assert.True(route >= 0 && cleanup > route, string.Join(" | ", seen));
     }
 
-    // ---- triage step 2 (2.5) ----
+    // ---- triage step 2 ----
 
     // A missed main step whose route agrees with the expectation: unverified routes-differ next=human on the main step,
     // no rerun, and the triage lists route.
@@ -322,7 +322,7 @@ public sealed class CheckRouteTests : IDisposable
         Assert.Equal(1, Assert.Single(ran.Routes).GetProperty("attempt").GetInt32());
     }
 
-    // ---- the routes in the verdict file (2.7) ----
+    // ---- the routes in the verdict file ----
 
     // Every route with its keys: for, kind, steps, sameResponse (true for net and field, false for reopen), ran,
     // attempt, session, note, line, ended (set for reopen), reads with id, cmd, status, why, want, line; the file 0600.

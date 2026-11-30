@@ -5,8 +5,8 @@ using static Uicheck.Core.Tests.Check.CheckRunKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// Triage step 3 read off the rerun as a whole (docs/cases/0003-feedback-loop, section 2.5; review 2, finding 1), on a
-// plan with "on_fail": "continue": attempt 1 misses s4 (value); what the rerun meets before s4, or around it, decides.
+// Triage step 3 read off the rerun as a whole, on a plan with "on_fail": "continue": attempt 1 misses s4 (value); what
+// the rerun meets before s4, or around it, decides.
 // A stable miss is the rerun's own first non-pass; flaky needs the whole rerun to pass; the environment of the rerun is
 // triaged as attempt 1's was. Anything else answers the rerun's own reason, never verified-mismatch or flaky.
 public sealed class CheckRerunTests : IDisposable
@@ -21,8 +21,8 @@ public sealed class CheckRerunTests : IDisposable
 
     public void Dispose() => _state.Dispose();
 
-    // The review's input: in the rerun s2 answers an env-transient exit 4 and s4 misses again because s2 did not land.
-    // Never verified-mismatch: the rerun's own reason (site-timeout, attempts used up: site-down next=wait, exit 4).
+    // In the rerun s2 answers an env-transient exit 4 and s4 misses again because s2 did not land. Never
+    // verified-mismatch: the rerun's own reason (site-timeout, attempts used up: site-down next=wait, exit 4).
     [Fact]
     public async Task Rerun_AnEnvTransientStepBeforeTheSameMiss_IsNeverAMismatchAsync()
     {

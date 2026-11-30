@@ -4,7 +4,7 @@ namespace Uicheck.Core;
 
 /// <summary>
 /// The answer of the resolver: the address of the element, or the answer of the caller
-/// when the address names no element (decision 0002 B5).
+/// when the address names no element.
 /// </summary>
 public sealed record AddressResolution
 {

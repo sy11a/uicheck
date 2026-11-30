@@ -8,9 +8,9 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// The login command against the lab site of the fixture, with a headless Chromium (decision 0002
-// B4). The command runs in this process with the console and the environment redirected, one test at
-// a time. The browser needs no window: --headless is the option for tests.
+// The login command against the lab site of the fixture, with a headless Chromium. The command runs in this process
+// with the console and the environment redirected, one test at a time. The browser needs no window: --headless is the
+// option for tests.
 [Collection("console")]
 public sealed class LoginTests : IAsyncLifetime
 {
@@ -124,8 +124,8 @@ public sealed class LoginTests : IAsyncLifetime
         Assert.False(File.Exists(Path.Combine(sandbox.StateOf("lab"), "storage-state.json")));
     }
 
-    // #194: the probe page of a signed-in site does not come within the probe time (10 s): a site timeout, exit 4, with
-    // the origin only.
+    // The probe page of a signed-in site does not come within the probe time (10 s): a site timeout, exit 4, with the
+    // origin only.
     [Fact]
     public void Login_CheckWhileTheProbePageNeverComes_IsASiteTimeoutWithTheOriginOnly()
     {
@@ -144,7 +144,7 @@ public sealed class LoginTests : IAsyncLifetime
         AssertNoStackTrace(output + error);
     }
 
-    // #194: every connection to the probe page is cut: one more try after 2 s, then site unavailable, exit 3.
+    // Every connection to the probe page is cut: one more try after 2 s, then site unavailable, exit 3.
     [Fact]
     public void Login_CheckWhileEveryProbeConnectionIsCut_TriesTwiceThenSiteUnavailable()
     {

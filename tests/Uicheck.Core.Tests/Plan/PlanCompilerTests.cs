@@ -7,8 +7,8 @@ using static Uicheck.Core.Tests.Plan.PlanKit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The validation of a plan uicheck-plan/1 (docs/cases/0002-execution-contract, sections 2, 4, 7): every refusal class
-// answers one "plan refused: " line that names keys and step ids, never a value of the plan.
+// The validation of a plan uicheck-plan/1: every refusal class answers one "plan refused: " line that names keys and
+// step ids, never a value of the plan.
 public sealed class PlanCompilerTests
 {
     // A value no refusal may ever show.
@@ -355,7 +355,7 @@ public sealed class PlanCompilerTests
     public void Compile_GetValueAndNot_Passes() =>
         Assert.NotNull(Compile(Json(Step("s1", "get", ",\"addr\":\"A\",\"expect\":{\"value\":\"a\",\"not\":\"b\"}"))).Plan);
 
-    // D5: an open may name the status of its page, 400-599 only.
+    // An open may name the status of its page, 400-599 only.
     [Theory]
     [InlineData(400)]
     [InlineData(404)]
@@ -386,8 +386,7 @@ public sealed class PlanCompilerTests
     public void Compile_BadNetExpectation_IsRefused(string fields, string expected) =>
         Assert.Equal("plan refused: " + expected, Refusal(Json(Step("s1", "net", fields))));
 
-    // A net path that looks like a secret is refused: its value would reach the stdout and the result file (security
-    // review, finding 5).
+    // A net path that looks like a secret is refused: its value would reach the stdout and the result file.
     [Theory]
     [InlineData("access_token")]
     [InlineData("data.Password")]

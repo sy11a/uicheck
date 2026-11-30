@@ -1,5 +1,5 @@
-# The signers this repository trusts (decision 0002 B10 and the operator's amendment of
-# 2026-11-11). Every fingerprint is the SHA-256 hash of a signing certificate.
+# The signers this repository trusts, read by the signature gate (scripts/verify-packages.sh).
+# Every fingerprint is the SHA-256 hash of a signing certificate.
 #
 #   repository <SHA256>        the nuget.org repository signer
 #   author-microsoft <SHA256>  the Microsoft Corporation author signer

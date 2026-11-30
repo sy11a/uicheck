@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Output;
 
 /// <summary>
-/// The exit codes of the tool (decision 0002 B2): 0 ok, 1 check false, 2 usage,
+/// The exit codes of the tool: 0 ok, 1 check false, 2 usage,
 /// 3 site or host unavailable, 4 timeout or busy.
 /// </summary>
 public enum ExitCode

@@ -7,11 +7,10 @@ using static Uicheck.Core.Tests.Check.CheckRunKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The flags of the fact index (docs/cases/0003-feedback-loop, section 2.6, D3, slice S6): runs of checks one after the
-// other on one state directory, each with a nonce of its own. A pass after a mismatch with another expectation, under
-// the same id and another; a basis that changed; an earlier verdict that was no pass; an earlier pass with the same
-// expectation; an open line no verdict closed; no flag refuses a check or changes its exit; line 1 within 200
-// characters with many flags.
+// The flags of the fact index: runs of checks one after the other on one state directory, each with a nonce of its own.
+// A pass after a mismatch with another expectation, under the same id and another; a basis that changed; an earlier
+// verdict that was no pass; an earlier pass with the same expectation; an open line no verdict closed; no flag refuses
+// a check or changes its exit; line 1 within 200 characters with many flags.
 public sealed class CheckFlagTests : IDisposable
 {
     private readonly TempDirectory _state = new();
@@ -64,7 +63,7 @@ public sealed class CheckFlagTests : IDisposable
     }
 
     // An earlier verdict that was not verified-pass: follows=<verdict>@<file name>; the run and its exit are those of a
-    // first run (D3: a flag never refuses and never changes the exit).
+    // first run (a flag never refuses and never changes the exit).
     [Fact]
     public async Task Follows_AnEarlierVerdictThatWasNoPass_IsNamedWithItsFileAsync()
     {
@@ -95,7 +94,7 @@ public sealed class CheckFlagTests : IDisposable
         Assert.Equal(0, second.Exit);
     }
 
-    // D3 over every verdict kind a flagged run can reach: the exit of a run with flags is that of the same run without.
+    // Over every verdict kind a flagged run can reach: the exit of a run with flags is that of the same run without.
     [Theory]
     [InlineData("pass", 0)]
     [InlineData("mismatch", 1)]

@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Parked.Tests;
 
-// The trace switch of a parked test (M3) with a real browser on the lab fixture, through the NUnit lifecycle of the
+// The trace switch of a parked test with a real browser on the lab fixture, through the NUnit lifecycle of the
 // bases: a failed test keeps <Class>.<Class>Async.zip (0600) in the trace directory, any other outcome keeps nothing,
 // and no line holds the directory or the zip. A failed test is the get helper with a wrong expectation; its result is
 // the one the tear-down reads (TestContext.CurrentContext.Result of the NUnit test scope).

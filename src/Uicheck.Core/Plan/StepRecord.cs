@@ -8,7 +8,7 @@ internal sealed class StepRecord
 
     internal StepStatus Status { get; init; }
 
-    // The why of a non-pass (section 3).
+    // The why of a non-pass.
     internal string? Why { get; init; }
 
     // The exit code the step answered; null when it did not run.
@@ -23,7 +23,7 @@ internal sealed class StepRecord
     // What the step wanted, for a non-pass.
     internal string? Want { get; init; }
 
-    // The weight of the record in the run's exit: 3 > 4 > 1 > 0 (section 5).
+    // The weight of the record in the run's exit: 3 > 4 > 1 > 0.
     internal int Severity { get; init; }
 
     // The times the step was sent (a read with within_s polls); 0 when it did not run.
@@ -36,11 +36,11 @@ internal sealed class StepRecord
     // write may have landed).
     internal bool Interrupted { get; init; }
 
-    // Tells whether the step ran as a write (docs/cases/0003-feedback-loop, section 2.4): a write
+    // Tells whether the step ran as a write: a write
     // step that was sent, whatever it answered; an interrupted one counts.
     internal bool WriteRan => Step.IsWrite && Status is not StepStatus.Skipped;
 
-    // The ask of a step whose address missed, q<n>; null when none is named (section 5.1).
+    // The ask of a step whose address missed, q<n>; null when none is named.
     internal string? Ask { get; set; }
 
     // What the ask queue did for the step; null when the step asked nothing.

@@ -7,8 +7,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// A command of the browser: it checks the profile, opens the page of the session, asks
-/// the probe of the login whether the login is alive, and runs the command in the page
-/// (decision 0002 B4, B6).
+/// the probe of the login whether the login is alive, and runs the command in the page.
 /// </summary>
 public abstract class BrowserCommand : IHostCommand, IJournaledCommand
 {
@@ -482,7 +481,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         if (SelectorError.IsInvalidSelector(exception))
         {
             // The browser refused a selector of the command: the arguments are wrong, the
-            // site is fine (issue #138). The text of the failure stays out of the answer.
+            // site is fine. The text of the failure stays out of the answer.
             return new Answer("bad selector: " + Name, ExitCode.Usage);
         }
 

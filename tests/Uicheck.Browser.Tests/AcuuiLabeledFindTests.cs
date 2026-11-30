@@ -3,11 +3,11 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #143: a field whose visible label the page does not tie to its control (FV301000 of the fixture) is found by
+// A field whose visible label the page does not tie to its control (FV301000 of the fixture) is found by
 // that label: find adds a line `field p"<label>" View.Field` after the matches of the snapshot, only for a field that is
 // shown and whose control has no accessible name holding the text; grid columns are not fields of the form. A bare
 // address that matches one such field alone resolves to it (the answer keeps the typed text); several are ambiguous
-// (exit 2). A field on a closed tab keeps the hidden answer of #125.
+// (exit 2). A field on a closed tab keeps the hidden answer.
 public sealed class AcuuiLabeledFindTests(LoggedInAcuuiLab fixture) : IClassFixture<LoggedInAcuuiLab>
 {
     private const string CarrierHidden = "0 visible; 1 hidden: p\"Carrier Code\" on tab p\"Delivery\" (act Delivery)";
@@ -144,7 +144,7 @@ public sealed class AcuuiLabeledFindTests(LoggedInAcuuiLab fixture) : IClassFixt
             get.Line);
     }
 
-    // The field on the closed tab is not shown: the hidden answer of #125 stands, for find and a bare address; once the
+    // The field on the closed tab is not shown: the hidden answer stands, for find and a bare address; once the
     // tab is open, the label finds the field.
     [Fact]
     public async Task FindAndAddress_AFieldOnAClosedTab_KeepTheHiddenAnswer_UntilTheTabIsOpenAsync()

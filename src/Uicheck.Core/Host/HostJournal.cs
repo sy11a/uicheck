@@ -6,8 +6,8 @@ using System.Text.Json.Serialization;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// The journal of the sessions of a site: one line of JSON per command (decision 0002
-/// B8). The journal belongs to the user alone, and a line that cannot be written never
+/// The journal of the sessions of a site: one line of JSON per command. The
+/// journal belongs to the user alone, and a line that cannot be written never
 /// fails the command that wrote it.
 /// </summary>
 public sealed class HostJournal
@@ -144,8 +144,7 @@ public sealed class HostJournal
         File.SetUnixFileMode(_directory, OwnerOnlyDirectory);
     }
 
-    // The line of the journal: one line of JSON, with the fields in the order of the
-    // decision.
+    // The line of the journal: one line of JSON, with the fields in a fixed order.
     private static string Line(
         DateTimeOffset time,
         string command,
@@ -171,7 +170,7 @@ public sealed class HostJournal
         return JsonSerializer.Serialize(line);
     }
 
-    // The line of the journal: the fields keep the names of the decision.
+    // The line of the journal: the fields keep their fixed short names.
     private sealed class JournalLine
     {
         [JsonPropertyName("t")]

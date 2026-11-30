@@ -3,10 +3,10 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Skill;
 
-// The text of the skill (decision 0002 B9): the rules of the core, the sections after them, the version last.
+// The text of the skill: the rules of the core, the sections after them, the version last.
 public sealed class SkillFileTests
 {
-    // The composed skill budget: 6,000 chars (operator decision 2026-11-18, issue #139 Q2).
+    // The composed skill budget: 6,000 chars.
     private const int Limit = 6000;
 
     // The text with its line breaks as spaces: a rule may wrap anywhere.
@@ -41,7 +41,7 @@ public sealed class SkillFileTests
     public void CoreText_HoldsTheBudgetRule(string rule) =>
         Assert.Contains(rule, SkillFile.CoreText, StringComparison.Ordinal);
 
-    // An unquoted glob dies in zsh with `no matches found` (issue #114), so the skill shows it quoted.
+    // An unquoted glob dies in zsh with `no matches found`, so the skill shows it quoted.
     [Fact]
     public void CoreText_ShowsTheNetGlobQuoted() =>
         Assert.Contains("net '*save*' status", SkillFile.CoreText, StringComparison.Ordinal);
@@ -106,7 +106,7 @@ public sealed class SkillFileTests
         Assert.True(text.Length <= Limit, $"core alone is {text.Length} chars (limit {Limit})");
     }
 
-    // The help lists plan, asks and answer (issue #124): the skill names each of them, with what it answers.
+    // The help lists plan, asks and answer: the skill names each of them, with what it answers.
     [Theory]
     [InlineData("`plan run <file> [--from <step>]`")]
     [InlineData("read the result file only for a failing step")]
@@ -117,7 +117,7 @@ public sealed class SkillFileTests
     public void CoreText_NamesPlanRunAsksAndAnswer(string text) =>
         Assert.Contains(text, OneLine(SkillFile.CoreText), StringComparison.Ordinal);
 
-    // A ref is never guessed (issue #128): it exists only after a find or tree in the same session.
+    // A ref is never guessed: it exists only after a find or tree in the same session.
     [Fact]
     public void CoreText_SaysRefsExistOnlyAfterFindOrTreeInTheSameSession()
     {

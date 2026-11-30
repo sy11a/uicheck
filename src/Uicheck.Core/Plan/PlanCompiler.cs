@@ -7,7 +7,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The validation of a plan <c>uicheck-plan/1</c> (sections 2, 4, 7): the plan is data, read by a
+/// The validation of a plan <c>uicheck-plan/1</c>: the plan is data, read by a
 /// strict schema. An unknown key, a duplicate key, a wrong type, a step over a cap, a command off
 /// the allow-list, an unknown placeholder, a secret-like data key, or a step whose words the parser
 /// of the command line refuses: each refuses the whole plan, before any step runs.
@@ -197,7 +197,7 @@ public static class PlanCompiler
         }
     }
 
-    // The contract of the plan: this binary takes uicheck-plan/1 alone (section 8).
+    // The contract of the plan: this binary takes uicheck-plan/1 alone.
     private static void Contract(JsonElement root)
     {
         if (root.ValueKind is not JsonValueKind.Object)

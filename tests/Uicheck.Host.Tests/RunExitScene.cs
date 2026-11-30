@@ -11,11 +11,11 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The world of the M3 exit (RunExitTests): the journal of the 7-step lab check through the host, `uicheck park` of it
-// into a parkDir outside this repository, the accept of the operator (the test and its baselines move from
-// parked/pending/ to parked/; a file that does not compile is left in pending/), the shipped template with the
-// Uicheck.Testing package just packed in packages/, one restore into the package folder of the site, the sites.json of
-// the lab with the parkDir, and a planted cookie in the state of the login.
+// The world of the end-to-end test of `uicheck run` (RunExitTests): the journal of the 7-step lab check through the
+// host, `uicheck park` of it into a parkDir outside this repository, the accept of the operator (the test and its
+// baselines move from parked/pending/ to parked/; a file that does not compile is left in pending/), the shipped
+// template with the Uicheck.Testing package just packed in packages/, one restore into the package folder of the site,
+// the sites.json of the lab with the parkDir, and a planted cookie in the state of the login.
 internal sealed record RunExitScene(string Scratch, string ParkDir, string Config, string Work, string[] Secrets)
 {
     public const string Screen = "SO301000";

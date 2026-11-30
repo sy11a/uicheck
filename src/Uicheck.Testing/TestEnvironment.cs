@@ -3,7 +3,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Testing;
 
 // The environment of the user as the test process sees it: the core resolves the
-// directories of the tool out of it, the same way the executable does (decision 0002 B4).
+// directories of the tool out of it, the same way the executable does.
 internal sealed class TestEnvironment : IUserEnvironment
 {
     private TestEnvironment()

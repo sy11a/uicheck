@@ -5,10 +5,10 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck asks` and `uicheck answer` (execution contract, section 5.1) through the entry point: the listing, the usage
-// errors with exit 2, accept, decline and cancel with exit 0 and the state of the file, a missing or answered ask with
-// exit 1, the entry refused by the plan schema's rule or by the layer of the site; and `plan run` filing an ask only
-// when the profile says "ask": true.
+// `uicheck asks` and `uicheck answer` through the entry point: the listing, the usage errors with exit 2, accept,
+// decline and cancel with exit 0 and the state of the file, a missing or answered ask with exit 1, the entry refused by
+// the plan schema's rule or by the layer of the site; and `plan run` filing an ask only when the profile says "ask":
+// true.
 [Collection("console")]
 public sealed class AskCommandTests
 {

@@ -1,6 +1,6 @@
 namespace Uicheck.Core.Check;
 
-// What one evidence shot of one attempt left (section 2.9): the picture kept under the verdict's
+// What one evidence shot of one attempt left: the picture kept under the verdict's
 // own directory with its SHA-256, its bytes, the size and the tokens= of the shot's answer; or the
 // reason word it was not kept. The controller never opens the picture.
 internal sealed class CheckShot(CheckEvidence evidence, int attempt)

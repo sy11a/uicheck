@@ -7,9 +7,10 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// One `dotnet <built uicheck.dll> run ...` of the M3 exit (RunExitTests): stdout and stderr apart, the environment of
-// the test with the state and config directories of the scene, a time limit after which the tree is killed, and a hook
-// that runs while the process runs (it gets the id of the process and a token that fires once it has exited).
+// One `dotnet <built uicheck.dll> run ...` of the end-to-end test of `uicheck run` (RunExitTests): stdout and stderr
+// apart, the environment of the test with the state and config directories of the scene, a time limit after which the
+// tree is killed, and a hook that runs while the process runs (it gets the id of the process and a token that fires
+// once it has exited).
 internal static class UicheckRun
 {
     private static readonly TimeSpan _limit = TimeSpan.FromMinutes(8);
@@ -100,7 +101,7 @@ internal static class UicheckRun
             }
         }
 
-        // UICHECK_STATE_DIR is the root of the state of the sites (#32): the state directory of the site is the
+        // UICHECK_STATE_DIR is the root of the state of the sites: the state directory of the site is the
         // directory of its name below it, so the root is its parent.
         start.Environment["UICHECK_STATE_DIR"] = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(stateDirectory));
         start.Environment["UICHECK_CONFIG_DIR"] = configDirectory;

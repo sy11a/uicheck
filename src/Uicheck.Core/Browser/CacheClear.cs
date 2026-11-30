@@ -6,7 +6,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The clear of the cache: the browser side only (decision 0002 B7). The HTTP cache of the
+/// The clear of the cache: the browser side only. The HTTP cache of the
 /// browser, and the cache storage and the service workers of the origin of the site (never
 /// of the origin of the page), go away; the cookies and the local storage stay, so the
 /// login survives. Then the session gets a fresh context and page on the URL the page had;

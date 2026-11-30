@@ -4,7 +4,7 @@ using Uicheck.Core.Plan;
 
 namespace Uicheck.Core.Check;
 
-// The stdout of a check run (section 2.3): line 1, at most 200 characters,
+// The stdout of a check run: line 1, at most 200 characters,
 // check <id>: <verdict> [<step> <kind>] reason=<word> attempts=<n> next=<word> [flags=<f>,...] verdict <path>
 // (reason= left out where the verdict needs none: verified-pass, verified-mismatch, flaky,
 // premise-unconfirmed),
@@ -33,7 +33,7 @@ internal static class CheckStdout
             lines.Add("check failed: " + failure);
         }
 
-        // The evidence shots of the last attempt (section 2.9), one line each in the order of
+        // The evidence shots of the last attempt, one line each in the order of
         // the check: evidence <id> <path> tokens=<n>, or evidence <id> failed <reason>.
         foreach (CheckEvidence evidence in check.Evidence)
         {
@@ -55,7 +55,7 @@ internal static class CheckStdout
         }
 
         // The verdict lines could not close the open line (its lock stayed taken, the disk
-        // failed): the next run of the id will say crashed (review 2, finding 7).
+        // failed): the next run of the id will say crashed.
         if (indexUnclosed is not null)
         {
             lines.Add(CheckContract.IndexNotClosed + indexUnclosed);

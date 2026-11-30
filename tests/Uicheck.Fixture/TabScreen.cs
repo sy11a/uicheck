@@ -4,8 +4,8 @@ using System.Text.Json;
 
 namespace Uicheck.Fixture;
 
-// TS301000: a fake Modern UI screen whose tabs and grids have the shapes the acuui layer reads on a real screen
-// (issues #125, #126). The tab headers are not ARIA tabs: each is a div that names its tab in tabid
+// TS301000: a fake Modern UI screen whose tabs and grids have the shapes the acuui layer reads on a real screen.
+// The tab headers are not ARIA tabs: each is a div that names its tab in tabid
 // (tabid="tab-Shipping"), and a click on it shows that qp-tab and hides the others. Details is open; Shipping, Totals
 // and Approvals are closed (hidden), and the header of Approvals is not shown either. A hidden label sits outside any
 // tab (Internal Note).

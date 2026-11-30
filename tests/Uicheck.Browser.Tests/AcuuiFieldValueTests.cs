@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #143: View.Field names a wrapper div around the control on a Modern UI screen. get, set and act work on the one
+// View.Field names a wrapper div around the control on a Modern UI screen. get, set and act work on the one
 // shown form control inside it (FV301000 of the fixture: a selector, a checkbox, a date editor, a plain input); two
 // shown controls are ambiguous (exit 2), none is said so (exit 1) after the wait for one; a shot still shows the whole
 // field. A grid cell with an editor is read in its input, a cell without one by its text.
@@ -21,7 +21,7 @@ public sealed partial class AcuuiFieldValueTests(LoggedInAcuuiLab fixture) : ICl
         Assert.Equal(0, open.Code);
     }
 
-    // The real case of the issue: the selector shows its displayed text in its input.
+    // The real case: the selector shows its displayed text in its input.
     [Theory]
     [InlineData("CurrentDocument.ShipVia", "p\"UPSGROUND - UPS Ground\"")]
     [InlineData("CurrentDocument.Residential", "p\"unchecked\"")]

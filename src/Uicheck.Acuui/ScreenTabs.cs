@@ -7,7 +7,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Acuui;
 
 /// <summary>
-/// The tabs and the grids of a screen as addresses of the layer (issues #125, #126): the
+/// The tabs and the grids of a screen as addresses of the layer: the
 /// closed tab that holds a hidden element and the word that opens it, the header of a tab
 /// for act, the grid of a tab for get, and the data rows of a grid. The page is read only,
 /// never changed: a closed tab is named, not opened.

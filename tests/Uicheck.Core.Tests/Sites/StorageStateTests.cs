@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Sites;
 
-// The file with the state of the login: a secret of the user alone (decision 0002 B4).
+// The file with the state of the login: a secret of the user alone.
 public sealed class StorageStateTests : IDisposable
 {
     private const UnixFileMode OwnerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -71,7 +71,7 @@ public sealed class StorageStateTests : IDisposable
         Assert.False(Directory.Exists(paths.StateDirectory));
     }
 
-    // Two sites below one root of the state (#32): each login is saved in the directory of its site, owner-only, with
+    // Two sites below one root of the state: each login is saved in the directory of its site, owner-only, with
     // no temporary file left beside either, and nothing in the root itself.
     [Fact]
     [UnsupportedOSPlatform("windows")]

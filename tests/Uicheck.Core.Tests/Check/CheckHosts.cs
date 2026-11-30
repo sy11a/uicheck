@@ -23,8 +23,8 @@ internal sealed class CheckHosts
     // The sessions the controller asked for a host, in order: the sweep's first, then once per attempt and reopen.
     public List<string> Asked { get; } = [];
 
-    // The sessions a run ends before attempt 1, in their order (review 2, finding 10): an earlier run's leftovers of
-    // attempts 2 and 3 and of every reopen; attempt 1 ends its own session itself.
+    // The sessions a run ends before attempt 1, in their order: an earlier run's leftovers of attempts 2 and 3 and of
+    // every reopen; attempt 1 ends its own session itself.
     internal static string[] Sweep(string id = "c1")
     {
         string head = "check-" + id + "-";

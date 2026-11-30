@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The constants of the execution contract v1 (docs/cases/0002-execution-contract, sections 2-4):
+/// The constants of the execution contract v1:
 /// the names of the contracts, the allow-list of the commands and the caps. The caps are
 /// constants of the binary, so the cost of a run is known before it runs.
 /// </summary>
@@ -93,6 +93,6 @@ public static class PlanContract
     // The commands that only read: they alone may wait with within_s.
     internal static readonly string[] Reads = ["get", "net", "errors", "find", "cache"];
 
-    // The parts of a data key that look like a secret (section 7), in lower case.
+    // The parts of a data key that look like a secret, in lower case.
     internal static readonly string[] SecretParts = ["passw", "secret", "token", "cookie", "apikey"];
 }

@@ -5,7 +5,7 @@ namespace Uicheck.Browser.Tests;
 
 // A dead page costs only its own session: its next command gets a new context in the browser that is there, and the
 // other sessions of the host see nothing of it. Only a browser that is gone is launched again, once for all the
-// sessions (decision 0002 B1, B14). The members of Playwright are banned in this tier, and Chromium does not let a
+// sessions. The members of Playwright are banned in this tier, and Chromium does not let a
 // script close the page of a session (window.close() of a window the script did not open is refused): the page is
 // gone through the test command __page-gone (MarkDead, where the close and the crash of a page end), and the browser
 // is gone through the seam of the host browser, whose next restart closes the old browser for real and launches a

@@ -2,7 +2,7 @@ namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// The directories of the user that the tool reads: the config directory with the file of
-/// the sites, and the state directory of a site (decision 0002 B4). The executable and the
+/// the sites, and the state directory of a site. The executable and the
 /// parked tests share them, so that both find the same sites and the same logins. The
 /// caller gives the environment of the user.
 /// </summary>

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Uicheck.Testing.Tests;
 
-// Decision 0002 B10/B11: the NUnit side (Uicheck.Testing) and the executable side do not leak into each other.
+// The NUnit side (Uicheck.Testing) and the executable side do not leak into each other.
 public sealed class BoundaryTests
 {
     private static string[] References(Assembly assembly) =>
@@ -151,8 +151,8 @@ public sealed class BoundaryTests
         return [.. ids.Distinct(StringComparer.Ordinal)];
     }
 
-    // The review of #42: no id of the Verify family in the test project's own deps.json, as a library, a
-    // target entry or a dependency of one (by prefix: Argon.*, DiffEngine.* too).
+    // No id of the Verify family in the test project's own deps.json, as a library, a target entry or a dependency of
+    // one (by prefix: Argon.*, DiffEngine.* too).
     [Fact]
     public void OwnDepsJson_NamesNoVerifyArgonOrDiffEngineId()
     {
@@ -199,8 +199,8 @@ public sealed class BoundaryTests
         return [.. ids.Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
-    // The executable side (the core, the layer and the executable uicheck), by the lock files: the review of
-    // #42 asked for the executable too, which this project cannot load.
+    // The executable side (the core, the layer and the executable uicheck), by the lock files: the executable too,
+    // which this project cannot load.
     public static TheoryData<string> ExecutableSideProjects => ["Uicheck.Core", "Uicheck.Acuui", "Uicheck"];
 
     [Theory]

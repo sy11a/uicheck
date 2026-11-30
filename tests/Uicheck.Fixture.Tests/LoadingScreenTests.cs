@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Fixture.Tests;
 
-// The loading screens of #134 and the routes of a site in a virtual directory of #129.
+// The loading screens and the routes of a site in a virtual directory.
 public sealed class LoadingScreenTests : IAsyncLifetime
 {
     private FixtureServer _server = null!;

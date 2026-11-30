@@ -6,7 +6,7 @@ using Uicheck.Core.Run;
 
 namespace Uicheck.Cli;
 
-// The stale check of a run, before anything is built (M3 plan, section 2): the warm host opens
+// The stale check of a run, before anything is built: the warm host opens
 // each target in the fixed session run-check and asks the cache command, tied to the target.
 // A stale screen refuses the whole run unless the operator allows it; a page that left its
 // screen, a login that expired, a busy host or any other answer of the host ends the run.

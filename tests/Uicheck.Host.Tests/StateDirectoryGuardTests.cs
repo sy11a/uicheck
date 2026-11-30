@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The guard on the state directory, in process: symbolic link, mode, owner, root (decision 0002 B4).
+// The guard on the state directory, in process: symbolic link, mode, owner, root.
 public sealed class StateDirectoryGuardTests : IDisposable
 {
     private const UnixFileMode OwnerOnly =
@@ -412,7 +412,7 @@ public sealed class StateDirectoryGuardTests : IDisposable
     }
 
     // The dangling link is refused for the hole it leaves, not for an owner the proof read: the same reason and line
-    // without the proof of the owner, and with a relative target too (#32, review minor 5).
+    // without the proof of the owner, and with a relative target too.
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
@@ -436,7 +436,7 @@ public sealed class StateDirectoryGuardTests : IDisposable
         Assert.False(Directory.Exists(nowhere));
     }
 
-    // ---- a ".." in a link whose parent is a link: the real directory, not the text (#32, review minor 2) ----
+    // ---- a ".." in a link whose parent is a link: the real directory, not the text ----
 
     // lp -> deep/parent, and parent/L -> ../y/z: through lp/L the system reaches deep/y/z, not the y beside lp that
     // the text names. The real y lets others write: refused, while the y the text names is clean.
@@ -494,7 +494,7 @@ public sealed class StateDirectoryGuardTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(realZ, "state")));
     }
 
-    // ---- the real path of a linked ancestor (#32) ----
+    // ---- the real path of a linked ancestor ----
 
     // The target of the link is ours and owner-only, but its parent lets the group or everyone write: the
     // lexical walk never sees that parent, the walk of the real path does.
@@ -714,7 +714,7 @@ public sealed class StateDirectoryGuardTests : IDisposable
         Assert.False(Directory.Exists(real));
     }
 
-    // ---- the old layout: UICHECK_STATE_DIR named the state directory of one site (#32) ----
+    // ---- the old layout: UICHECK_STATE_DIR named the state directory of one site ----
 
     [Fact]
     public void Prepare_ALoginStateRightInTheRoot_IsTheOldLayoutLineAndNothingIsMade()

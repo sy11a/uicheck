@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The value at a path in a JSON: the path is dotted and holds the indexes of the arrays
-/// (decision 0002 B7). The body of a response is read only when a path is asked for.
+/// The value at a path in a JSON: the path is dotted and holds the indexes of the arrays.
+/// The body of a response is read only when a path is asked for.
 /// </summary>
 public static class JsonPath
 {

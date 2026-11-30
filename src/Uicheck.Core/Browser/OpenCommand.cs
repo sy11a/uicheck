@@ -7,8 +7,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The open command: it opens a page of the site and tells what the site answered
-/// (decision 0002 B6).
+/// The open command: it opens a page of the site and tells what the site answered.
 /// </summary>
 public sealed class OpenCommand : BrowserCommand
 {
@@ -60,7 +59,7 @@ public sealed class OpenCommand : BrowserCommand
 
     /// <summary>
     /// Runs the open command on a page without a session: the URL of the target, the goto
-    /// and the answer line (decision 0002 B6, B11). The caller owes the probe of the login
+    /// and the answer line. The caller owes the probe of the login
     /// and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
     /// </summary>
     /// <param name="page">The page the step runs in; null when the browser is gone.</param>
@@ -116,7 +115,7 @@ public sealed class OpenCommand : BrowserCommand
         }
         catch (TimeoutException)
         {
-            // The page did not come in time: the site may be slow, not gone (spec 0003 S1, the
+            // The page did not come in time: the site may be slow, not gone (the
             // answer the login probe gives a navigation that timed out). Only the navigation's
             // own timeout is a site timeout; a read or an act that times out on a loaded page
             // keeps its timeout.

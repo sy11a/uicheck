@@ -4,8 +4,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The registration of the commands of the browser in the host: the commands live in
-/// their own namespace, and the host knows them through the maker of the browser
-/// (decision 0002 B4, B6).
+/// their own namespace, and the host knows them through the maker of the browser.
 /// </summary>
 public static class BrowserRegistration
 {

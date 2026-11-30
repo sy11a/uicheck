@@ -4,7 +4,7 @@ using Uicheck.Core.Plan;
 
 namespace Uicheck.Core.Check;
 
-// The verdict file uicheck-verdict/1 of a check run (docs/cases/0003-feedback-loop, section 2.7):
+// The verdict file uicheck-verdict/1 of a check run:
 // <state>/checks/results/<id>-<ts>.json, made new for the user alone, at most 64 KB. It holds
 // the claim and the premises (their only echo besides the report), the verdict, per attempt the
 // plan's result file with its SHA-256 and its backoff, per judged step want (on a pass too), got
@@ -36,7 +36,7 @@ internal static class VerdictFile
     }
 
     // The name of the verdict file of a check run without its .json: <id>-<ts> (the directory
-    // of its evidence pictures, section 2.9).
+    // of its evidence pictures).
     internal static string Stem(CompiledCheck check) => check.Id + "-" + check.Plan.RunId["r-".Length..];
 
     // The JSON of the verdict, within its cap.
@@ -59,7 +59,7 @@ internal static class VerdictFile
         }
 
         // The steps gone and still over (a page of non-ASCII text escapes to 6 bytes a character):
-        // the lines of the route reads go, then the reads (review 2, finding 9).
+        // the lines of the route reads go, then the reads.
         for (RouteCut cut = RouteCut.Lines; bytes.Length > CheckContract.MaxVerdictBytes && cut <= RouteCut.Reads; cut++)
         {
             bytes = Serialize(check, verdict, attempts, facts, kept, dropped, cut);
@@ -134,7 +134,7 @@ internal static class VerdictFile
         return memory.ToArray();
     }
 
-    // The sessions of an earlier run the sweep before attempt 1 could not end (review 2, finding 10).
+    // The sessions of an earlier run the sweep before attempt 1 could not end.
     private static void Leftovers(Utf8JsonWriter json, CheckVerdict verdict)
     {
         json.WriteStartArray("leftovers");
@@ -322,7 +322,7 @@ internal static class VerdictFile
         NullableString(json, "got", record.Answer is null ? null : PlanResultFile.Cut(record.Answer, PlanContract.MaxAnswerChars));
         json.WriteNumber("ms", record.Ms);
 
-        // How a within_s wait went (objection 19): the sends, the time from the first to the
+        // How a within_s wait went: the sends, the time from the first to the
         // last answer, and whether the wait ran out with the read still missing.
         json.WriteNumber("polls", record.Polls);
         json.WriteNumber("waitedMs", record.Ms);
@@ -369,7 +369,7 @@ internal static class VerdictFile
         json.WriteNumber("within_s", within);
     }
 
-    // The fact index as the run found it before its open line (section 2.6): the time of its
+    // The fact index as the run found it before its open line: the time of its
     // first line, its line count, the lines that did not read, and busy or failed when it could
     // not be read (it does not survive a delete; the report shows its age).
     private static void Index(Utf8JsonWriter json, FactIndex.Lookup facts)
@@ -459,7 +459,7 @@ internal static class VerdictFile
     private static string? Line(StepRecord? record) =>
         record?.Answer is { } answer ? PlanResultFile.Cut(answer, PlanContract.MaxAnswerChars) : null;
 
-    // The evidence shots (section 2.9): for every attempt, every shot of the check in the order of
+    // The evidence shots: for every attempt, every shot of the check in the order of
     // the check: the picture kept with its SHA-256, bytes, size and tokens; or failed with its
     // reason word (not-run when the attempt never took it). Never a basis of the verdict.
     private static void Evidence(Utf8JsonWriter json, CompiledCheck check, IReadOnlyList<CheckAttempt> attempts)

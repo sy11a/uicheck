@@ -8,7 +8,7 @@ namespace Uicheck.Testing;
 
 // The Playwright trace of a parked test, for uicheck run alone: off unless the run names its
 // trace directory in UICHECK_TRACE_DIR. A trace holds what the login state holds, the
-// cookies of the session among it (decision 0002 B4): it lives in the state directory of the
+// cookies of the session among it: it lives in the state directory of the
 // site, belongs to the user alone and is kept only for a test that failed. No line of it holds
 // the directory, the path of the zip or anything of the trace; the zip is never attached to
 // the result of the test. The live trace Playwright writes while it records goes to the

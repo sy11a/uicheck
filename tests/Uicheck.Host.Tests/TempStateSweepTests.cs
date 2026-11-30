@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The sweep of stale uct-* directories (#177): only a directory older than a day with no live host.pid goes.
+// The sweep of stale uct-* directories: only a directory older than a day with no live host.pid goes.
 public sealed class TempStateSweepTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("uicheck-sweep-").FullName;

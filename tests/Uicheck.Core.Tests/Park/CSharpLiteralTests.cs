@@ -6,8 +6,8 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Park;
 
-// The literal of a text of a page: whatever the page holds, the result is ONE regular C# string literal made of
-// plain characters and \uXXXX escapes (decision 0002 B8). The regex and the round trip are the proof.
+// The literal of a text of a page: whatever the page holds, the result is ONE regular C# string literal made of plain
+// characters and \uXXXX escapes. The regex and the round trip are the proof.
 public sealed partial class CSharpLiteralTests
 {
     // The shape of the literal: nothing outside this alphabet, one escape per unit.

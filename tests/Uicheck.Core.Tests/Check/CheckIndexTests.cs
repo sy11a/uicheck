@@ -9,11 +9,10 @@ using static Uicheck.Core.Tests.Check.CheckRunKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The fact index after review 2 (docs/cases/0003-feedback-loop, section 2.6): a roll cut short leaves facts.1.jsonl
-// alone and the next run still finds the latest verdicts and the unclosed open lines (finding 3); stale temp files of a
-// roll go; a verdict word or a file name that is not the contract's is skipped and counted, never shown (finding 6); a
-// close that could not be written says so on stdout, and a close that waited for the lock is no crash (finding 7); an
-// index over twice its cap is moved aside unread (finding 8).
+// The fact index: a roll cut short leaves facts.1.jsonl alone and the next run still finds the latest verdicts and the
+// unclosed open lines; stale temp files of a roll go; a verdict word or a file name that is not the contract's is
+// skipped and counted, never shown; a close that could not be written says so on stdout, and a close that waited for
+// the lock is no crash; an index over twice its cap is moved aside unread.
 public sealed class CheckIndexTests : IDisposable
 {
     private readonly TempDirectory _state = new();
@@ -24,7 +23,7 @@ public sealed class CheckIndexTests : IDisposable
 
     private string Checks => Path.Combine(_state.Path, "checks");
 
-    // ---- finding 3: the roll cut short ----
+    // ---- the roll cut short ----
 
     // facts.jsonl missing, facts.1.jsonl there (a crash between the two renames of an earlier binary): the run still
     // carries follows= of the latest verdict and crashed of the open line no verdict closed; after it both files are
@@ -100,7 +99,7 @@ public sealed class CheckIndexTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(Checks, ".*.tmp"));
     }
 
-    // ---- finding 6: index text that would reach line 1 ----
+    // ---- index text that would reach line 1 ----
 
     // A verdict line whose verdict holds a line feed or is no word of the contract, or whose file is no verdict file name:
     // skipped and counted, no flag, and nothing of it on stdout.
@@ -125,7 +124,7 @@ public sealed class CheckIndexTests : IDisposable
         Assert.Equal(("unverified", "single-route"), (ran.Words.Verdict, ran.Words.Reason));
     }
 
-    // ---- finding 7: the close ----
+    // ---- the close ----
 
     // The lock of the index taken after the open and held through the whole wait of the close: the run keeps its
     // verdict and exit, and its last stdout line says index not closed: busy; the next run then says crashed, as warned.
@@ -201,7 +200,7 @@ public sealed class CheckIndexTests : IDisposable
         Assert.DoesNotContain("crashed", next.Flags, StringComparer.Ordinal);
     }
 
-    // ---- finding 8: an index far over its cap ----
+    // ---- an index far over its cap ----
 
     // An index over twice its cap is moved aside as facts.1.jsonl unread (its bytes as they were) and the index starts
     // with the run's own open line; the lookup says rolled-unread.
@@ -250,7 +249,7 @@ public sealed class CheckIndexTests : IDisposable
         Assert.Equal(["open", "verdict"], (await File.ReadAllLinesAsync(path, TestContext.Current.CancellationToken)).Select(line => Kind(line)), StringComparer.Ordinal);
     }
 
-    // ---- review 3, index residual: what stands at the index path ----
+    // ---- what stands at the index path ----
 
     // A 0-byte facts.jsonl (a roll that kept no line, then a crash) is removed under the lock and reads as absent: no
     // indexError, the run goes on as without an index, and facts.jsonl then holds the run's own open and verdict lines.

@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// The journal half of the M2 exit, in this process: the 7 steps of the lab check through the host park into a
+// The journal half of the park exit check, in this process: the 7 steps of the lab check through the host park into a
 // test with one call per step, in the order of the journal, and the baseline of the marked shot. The child
 // `dotnet test` of that test from the shipped template and package is Uicheck.Host.Tests/ParkExitTests: a
 // process start makes a test large (R-025).

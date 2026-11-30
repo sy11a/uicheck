@@ -7,9 +7,9 @@
     <AssemblyName>uicheck</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- The one native call of the host (setsid) goes through LibraryImport, and the
-         stub of the generator needs it (decision 0002 B1). -->
+         stub of the generator needs it. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- The release zip is win-x64 (decision 0002 B11), the development machine linux-x64:
+    <!-- The release zip is win-x64, the development machine linux-x64:
          the lock file holds both, so the locked restore of either publish succeeds. -->
     <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
   </PropertyGroup>

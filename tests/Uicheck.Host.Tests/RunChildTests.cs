@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The process part of `uicheck run` with the real child (M3): RunExecution with the DotnetProcess of the executable
+// The process part of `uicheck run` with the real child: RunExecution with the DotnetProcess of the executable
 // on the RunScene (the shipped template, the packed Uicheck.Testing, one restore), the parked tests against the lab
 // fixture. Each run builds its copy once, so the runs are few: first the SDK search of this machine against a {}
 // global.json, then one run of three categories (a pass, a fail with the NUnit message, one with no parked test),
@@ -242,7 +242,7 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
         Assert.True(survivors.Count is 0, "left running 2 s after " + label + ":\n" + string.Join('\n', survivors));
     }
 
-    // The answer the next PR gives: exit 1, the failure first with its quoted message and its trace in traces/, then
+    // The answer of the run: exit 1, the failure first with its quoted message and its trace in traces/, then
     // the pass, then NONE; only the failed item names a trace.
     private void AssertAnswer(RunScene scene, string run, RunOutcome outcome)
     {

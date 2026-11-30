@@ -3,8 +3,8 @@ using Microsoft.Playwright;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// One request of the page and its answer: the table of the network of a session
-/// (decision 0002 B7). A request that is still on its way is in the table as well, and
+/// One request of the page and its answer: the table of the network of a session.
+/// A request that is still on its way is in the table as well, and
 /// it waits there for its answer; a request that failed stays in it, without an answer.
 /// The body of the response is read only when a command asks for it.
 /// </summary>

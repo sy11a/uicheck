@@ -4,9 +4,8 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// scripts/parked-template.sh, the one generator of parked-template/ (decision 0002 B11): its arguments, and the
-// properties of the five files that uicheck run (M3) relies on before it builds a parkDir. The script runs as a
-// child process: large (R-025).
+// scripts/parked-template.sh, the one generator of parked-template/: its arguments, and the properties of the five
+// files that uicheck run relies on before it builds a parkDir. The script runs as a child process: large (R-025).
 public sealed partial class ParkedTemplateScriptTests : IDisposable
 {
     private static readonly string[] _pinnedIds =

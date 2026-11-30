@@ -2,9 +2,8 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck check run` through the entry point (docs/cases/0003-feedback-loop, sections 2.2, 2.3, slice S3): its usage
-// errors and every refusal of the check file answer exit 2 with one "check refused: " line and run nothing (the state
-// of the site is not even made).
+// `uicheck check run` through the entry point: its usage errors and every refusal of the check file answer exit 2 with
+// one "check refused: " line and run nothing (the state of the site is not even made).
 [Collection("console")]
 public sealed class CheckCommandTests
 {
@@ -105,8 +104,7 @@ public sealed class CheckCommandTests
         Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
-    // Spec silent; pinned: the session of an attempt is check-<id>-<n> (section 2.3), so a --session of the caller is
-    // refused like plan run's.
+    // The session of an attempt is check-<id>-<n>, so a --session of the caller is refused like plan run's.
     [Theory]
     [InlineData("--session", "x", "check", "run")]
     [InlineData("check", "run", "--session", "x")]
@@ -120,13 +118,13 @@ public sealed class CheckCommandTests
         Assert.False(Directory.Exists(sandbox.StateRoot));
     }
 
-    // Review 2, finding 2: a verify route that compares no answer of the fact (no expectation, or errors or cache alone)
-    // is refused with its line, exit 2, and nothing runs, so a green plan can never read verified-pass on it.
+    // A verify route that compares no answer of the fact (no expectation, or errors or cache alone) is refused with its
+    // line, exit 2, and nothing runs, so a green plan can never read verified-pass on it.
     [Theory]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"get\",\"addr\":\"X\"}")]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"errors\",\"expect\":{\"console\":0}}")]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"cache\",\"expect\":{\"stale\":\"no\"}}")]
-    // Review 3, route residual: an expectation every answer meets compares nothing either.
+    // An expectation every answer meets compares nothing either.
     [InlineData("{\"id\":\"v1\",\"cmd\":\"find\",\"value\":\"Open\",\"expect\":{\"min\":0}}")]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"get\",\"addr\":\"Order.Lines\",\"expect\":{\"min_rows\":0}}")]
     public void CheckRun_ARouteThatComparesNothing_IsRefusedExitTwoAndRunsNothing(string step)

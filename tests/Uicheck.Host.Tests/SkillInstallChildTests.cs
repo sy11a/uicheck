@@ -3,9 +3,9 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// skill install of the built uicheck.dll over a FIFO at the target (decision 0002 B9): statx tells it is no regular
-// file, so it is never opened (an open would wait for a writer) or replaced, even with --force. mkfifo and the tool
-// run as child processes: large (R-025).
+// skill install of the built uicheck.dll over a FIFO at the target: statx tells it is no regular file, so it is never
+// opened (an open would wait for a writer) or replaced, even with --force. mkfifo and the tool run as child processes:
+// large (R-025).
 public sealed class SkillInstallChildTests : IDisposable
 {
     private static readonly TimeSpan _limit = TimeSpan.FromMinutes(1);

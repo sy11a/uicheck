@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Uicheck.Fixture;
 
-// TB301000: a fake Modern UI screen whose actions have the shape of a real Acumatica 2026 R2 screen (issue #137). The
+// TB301000: a fake Modern UI screen whose actions have the shape of a real Acumatica 2026 R2 screen. The
 // wrapper lists the toolbar actions of the screen in "allActions" ({"id":"MainToolbarts_Save","actionName":"Save",
 // "displayName":"Save"}, Save & Close as SaveCloseToList, a child CopyPaste@SaveTemplate of the CopyPaste menu, Hold
 // as putOnHold) and only the actions outside the screen in "actions" (UI Configuration...). The toolbar buttons are

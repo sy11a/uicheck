@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Acuui.Tests;
 
-// The section of the layer in the skill (decision 0002 B9).
+// The section of the layer in the skill.
 public sealed class AcuuiSkillTests
 {
     [Fact]
@@ -26,7 +26,7 @@ public sealed class AcuuiSkillTests
         Assert.Contains(text, new AcuuiLayer().SkillSection, StringComparison.Ordinal);
 
     // A step given to the agent (a plan, a `do`) runs with its address as written; the same bullet that says "never
-    // build its URL" says so (issue #179).
+    // build its URL" says so.
     [Fact]
     public void SkillSection_GivenStepRunsWithItsAddressAsWritten_InTheNeverBuildUrlBullet()
     {
@@ -40,7 +40,7 @@ public sealed class AcuuiSkillTests
         Assert.True(nextBullet < 0 || given < nextBullet);
     }
 
-    // The map bullet says that the spill ends with the net routes of the screen (issue #223).
+    // The map bullet says that the spill ends with the net routes of the screen.
     [Fact]
     public void SkillSection_MapBullet_NamesTheNetRoutes()
     {
@@ -76,7 +76,7 @@ public sealed class AcuuiSkillTests
     }
 
     // The save check names its commands in order, with site-neutral addresses (View.Field from map) and the save
-    // request of the screen, not a fixture route (issue #141).
+    // request of the screen, not a fixture route.
     [Fact]
     public void SkillSection_SevenStepExample_ListsTheSevenCommands()
     {
@@ -93,7 +93,7 @@ public sealed class AcuuiSkillTests
         }
     }
 
-    // The fixture's names and route do not hold on a real site (issue #141).
+    // The fixture's names and route do not hold on a real site.
     [Theory]
     [InlineData("Order.Description")]
     [InlineData("Order.OrderNbr")]
@@ -105,7 +105,7 @@ public sealed class AcuuiSkillTests
     [Fact]
     public void Compose_CoreAndLayerSection_StaysUnderTheSizeLimit()
     {
-        // The composed skill budget: 6,000 chars (operator decision 2026-11-18, issue #139 Q2).
+        // The composed skill budget: 6,000 chars.
         const int limit = 6000;
 
         string text = SkillFile.Compose("1.0.0+0123456789abcdef0123456789abcdef01234567", [new AcuuiLayer().SkillSection]);

@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Uicheck.Fixture;
 
-// Fake Modern UI screens that build themselves after their page loaded, the way a real screen does (issue #134): the
+// Fake Modern UI screens that build themselves after their page loaded, the way a real screen does: the
 // body is a script application (aurelia-app), a splash "Screen is loading..." shows at once, the empty containers of
 // the screen (wg-container) come in the middle of the build and are filled when it ends, and only then the splash
 // goes. The splash is a status named by its text, so a find sees it while it shows. The content is the one of SO301000
@@ -15,7 +15,7 @@ namespace Uicheck.Fixture;
 // - LD303000 is not a script application: a splash that never goes and no container, but its content is there at once.
 //
 // They are served at /screen/<id> with the wrapper at /ui/wrappers/<id>, and in the shapes of a real site in the
-// virtual directory /AcuDemo (issue #129): /AcuDemo/Scripts/Screens/<id>.html, /AcuDemo/(W(<n>))/Scripts/Screens/<id>.html
+// virtual directory /AcuDemo: /AcuDemo/Scripts/Screens/<id>.html, /AcuDemo/(W(<n>))/Scripts/Screens/<id>.html
 // and the wrapper /AcuDemo/ui/wrappers/<id>. VD301000 builds itself like LD301000 and is served in the virtual
 // directory only: its wrapper is not at /ui/wrappers/VD301000.
 internal static partial class LoadingScreen

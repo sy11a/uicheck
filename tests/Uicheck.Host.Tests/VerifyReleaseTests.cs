@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// scripts/verify-release.sh on hand-made releases (decision 0002 B11): a good zip, package and hash file pass;
+// scripts/verify-release.sh on hand-made releases: a good zip, package and hash file pass;
 // each refusal is seen once, with its exact line. The zip holds the real uicheck.dll of this build (the script runs
 // it) and the parked-template/ that scripts/parked-template.sh writes; the package holds the Uicheck.Core.dll and
 // Uicheck.Acuui.dll of the zip. The scripts run as child processes: large (R-025).

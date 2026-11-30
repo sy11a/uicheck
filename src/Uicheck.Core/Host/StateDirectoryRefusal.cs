@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// Why the guard refuses the state directory of a site (decision 0002 B4).
+/// Why the guard refuses the state directory of a site.
 /// </summary>
 public enum StateDirectoryRefusal
 {

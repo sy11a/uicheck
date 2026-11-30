@@ -3,7 +3,7 @@ using Uicheck.Core.Plan;
 
 namespace Uicheck.Core.Check;
 
-// The lock of one check id (review of S3, finding 2): <state>/checks/<id>.run.lock, opened with
+// The lock of one check id: <state>/checks/<id>.run.lock, opened with
 // no sharing for the whole run (the pattern of asks.lock and of the run lock). A second run of
 // the same id finds it held and runs nothing: two runs never share the sessions check-<id>-<n>.
 // The name never meets checks.lock of the fact index: an id holds no dot.

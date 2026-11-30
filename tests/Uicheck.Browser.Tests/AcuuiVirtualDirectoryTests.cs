@@ -4,9 +4,9 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// A site in a virtual directory (#129): its screens are served at <vdir>/Scripts/Screens/<id>.html, also after a
+// A site in a virtual directory: its screens are served at <vdir>/Scripts/Screens/<id>.html, also after a
 // (W(n)) segment, and their wrappers at <vdir>/ui/wrappers/<id>. VD301000 is there only: its wrapper is not at
-// /ui/wrappers/VD301000. The screens of the fixture build themselves after 1.5 s (#134).
+// /ui/wrappers/VD301000. The screens of the fixture build themselves after 1.5 s.
 public sealed class AcuuiVirtualDirectoryTests(AcuuiVirtualDirectoryLab fixture) : IClassFixture<AcuuiVirtualDirectoryLab>
 {
     private readonly LabHost _lab = fixture.Lab;

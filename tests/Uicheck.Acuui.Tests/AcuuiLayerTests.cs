@@ -59,7 +59,7 @@ public sealed class AcuuiLayerTests
 
     private static SiteProfile Profile(string text) => Profile() with { BaseUrl = new Uri(text) };
 
-    // The screen URL is relative to the base: a site in a virtual directory keeps it (#135).
+    // The screen URL is relative to the base: a site in a virtual directory keeps it.
     [Theory]
     [InlineData("http://h/AcuDemo/", "http://h/AcuDemo/Scripts/Screens/SO301000.html")]
     [InlineData("http://h/AcuDemo", "http://h/AcuDemo/Scripts/Screens/SO301000.html")]
@@ -79,7 +79,7 @@ public sealed class AcuuiLayerTests
         Assert.Equal(expected, url?.AbsoluteUri);
     }
 
-    // A URL of the shell opens the screen itself, with the other keys of the query in their order (#130).
+    // A URL of the shell opens the screen itself, with the other keys of the query in their order.
     [Theory]
     [InlineData("http://h/AcuDemo/Main?ScreenId=SO301000", "http://h/AcuDemo/Scripts/Screens/SO301000.html")]
     [InlineData("Main?ScreenId=SO301000", "http://h/AcuDemo/Scripts/Screens/SO301000.html")]

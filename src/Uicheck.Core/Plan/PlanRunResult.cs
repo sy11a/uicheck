@@ -2,7 +2,7 @@ namespace Uicheck.Core.Plan;
 
 /// <summary>
 /// The outcome of a run of a plan: the exit of the run, the records of its steps and its
-/// warnings (section 3, section 5).
+/// warnings.
 /// </summary>
 public sealed class PlanRunResult
 {

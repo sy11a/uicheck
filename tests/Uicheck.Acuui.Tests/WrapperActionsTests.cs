@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Uicheck.Acuui.Tests;
 
-// Issue #137: the actions of a wrapper in the shape of a real Acumatica 2026 R2 screen. The toolbar actions are in
+// The actions of a wrapper in the shape of a real Acumatica 2026 R2 screen. The toolbar actions are in
 // allActions, the actions outside the screen in actions; act takes the action name, then the display name, then the
 // id, and a name matches whole.
 public sealed class WrapperActionsTests

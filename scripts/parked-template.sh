@@ -1,5 +1,5 @@
 #!/bin/sh
-# The one generation of parked-template/, the project of a parkDir (decision 0002 B11):
+# The one generation of parked-template/, the project of a parkDir:
 #
 #   sh scripts/parked-template.sh <v> <out-dir>
 #

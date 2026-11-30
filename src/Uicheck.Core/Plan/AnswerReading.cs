@@ -4,8 +4,8 @@ using Uicheck.Core.Park;
 
 namespace Uicheck.Core.Plan;
 
-// The documented answer lines of the commands, read the way the commands write them (decision
-// Q-B). A reader that meets anything else gives up with null: the text of a page is never
+// The documented answer lines of the commands, read the way the commands write them. A reader
+// that meets anything else gives up with null: the text of a page is never
 // interpreted, only compared.
 internal static class AnswerReading
 {
@@ -133,7 +133,7 @@ internal static class AnswerReading
         return Quote(token, out bool cut) is { } text && !cut ? text : null;
     }
 
-    // The why of an answer that missed its address (section 5): miss, hidden, or null; the rows
+    // The why of an answer that missed its address: miss, hidden, or null; the rows
     // of the reason table.
     internal static string? Miss(string line) => Reason.MissOf(line);
 

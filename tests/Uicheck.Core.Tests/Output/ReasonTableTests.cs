@@ -6,12 +6,11 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Output;
 
-// The reason table (docs/cases/0003-feedback-loop, section 2.1, slice S1): every word of the spec in its class, no word
-// in two classes, one row per table entry (its producer gives its word), and plan run's why words for the answers it
-// named before the table unchanged.
+// The reason table: every reason word in its class, no word in two classes, one row per table entry (its producer gives
+// its word), and plan run's why words for the answers it named before the table unchanged.
 public sealed class ReasonTableTests
 {
-    // The words of section 2.1 and their classes.
+    // The reason words and their classes.
     private static readonly Dictionary<string, ReasonClass> _spec = new(StringComparer.Ordinal)
     {
         ["timeout"] = ReasonClass.EnvTransient,
@@ -40,8 +39,8 @@ public sealed class ReasonTableTests
         ["usage"] = ReasonClass.Caller,
     };
 
-    // The words the table holds beyond section 2.1 (the spec is silent): plan run's "site" of an exit 3, the "stopped"
-    // of a run stopped from outside, the "judge" of an answer the judge could not read. Pinned as the writer chose.
+    // The words the table holds beyond those above: plan run's "site" of an exit 3, the "stopped" of a run stopped from
+    // outside, the "judge" of an answer the judge could not read. Pinned as the table has them.
     private static readonly Dictionary<string, ReasonClass> _beyond = new(StringComparer.Ordinal)
     {
         ["site"] = ReasonClass.EnvTerminal,
@@ -85,8 +84,8 @@ public sealed class ReasonTableTests
         Assert.Null(Reason.ClassOf(word));
     }
 
-    // One row per table entry: its word is a word of the spec (or a pinned one) in the same class, and a line of its
-    // producer gives its word.
+    // One row per table entry: its word is one of the reason words (or a pinned one) in the same class, and a line of
+    // its producer gives its word.
     [Theory]
     [MemberData(nameof(TableRows))]
     public void Table_EachRow_ItsProducerGivesItsWordAndClass(int index)
@@ -141,7 +140,7 @@ public sealed class ReasonTableTests
     public void MissOf_AnAnswer_GivesMissOrHidden(string line, string? word) => Assert.Equal(word, Reason.MissOf(line));
 
     // plan run's printed why= words for the answers it named before the table: unchanged (exit 4 timeout, exit 3 site,
-    // exit 2 usage); an open with a 5xx status stays a pass outside a check (D5), and is site-error inside one.
+    // exit 2 usage); an open with a 5xx status stays a pass outside a check, and is site-error inside one.
     [Theory]
     [InlineData("busy: the host runs another command", 4, "s1 error timeout")]
     [InlineData("screen not ready: SO301000", 4, "s1 error timeout")]

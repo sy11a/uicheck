@@ -6,7 +6,7 @@ using Uicheck.Core.Sites;
 
 namespace Uicheck.Cli;
 
-// The park command: the steps of a journal become a parked test (decision 0002 B8). The
+// The park command: the steps of a journal become a parked test. The
 // command runs in the client itself: no host, no browser.
 internal static class ParkCommand
 {
@@ -36,7 +36,7 @@ internal static class ParkCommand
             Arity = ArgumentArity.ZeroOrMore,
         };
 
-        Command command = new("park") { Description = "Parks the steps of a journal as a test (decision 0002 B8)." };
+        Command command = new("park") { Description = "Parks the steps of a journal as a test." };
         command.Add(journal);
         command.Add(steps);
         command.Add(name);

@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Uicheck.Fixture;
 
 // Deterministic content of the lab page and of the fake Modern UI screens. Shapes only; nothing here is
-// taken from a non-public source (docs/research/r1-modern-ui-build-marker-and-wrappers.md).
+// taken from a non-public source.
 internal static class LabData
 {
     private const int Seed = 20261110;

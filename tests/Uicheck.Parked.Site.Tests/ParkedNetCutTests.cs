@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Parked.Site.Tests;
 
-// Fix #33 in the net helper of a parked test: a request that failed is a match that has its end (the count waits for
+// The net helper of a parked test: a request that failed is a match that has its end (the count waits for
 // it no longer, and it has no status), and the mark of the helper is a cut as the mark of the host is. The net lab of
 // the fixture (/__netpage) fetches a slow route (it answers after FixtureServer.SlowDelay) and a route that cuts its
 // connection.

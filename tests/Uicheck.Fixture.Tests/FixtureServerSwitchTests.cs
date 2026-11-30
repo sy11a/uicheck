@@ -202,7 +202,7 @@ public sealed partial class FixtureServerSwitchTests : IAsyncLifetime
         Assert.Contains("/static/app.b2.js", freshIndex, StringComparison.Ordinal);
     }
 
-    // FlakyHolds (#194): the first request of /__flaky is cut, the next one is held and never answers in a second.
+    // FlakyHolds: the first request of /__flaky is cut, the next one is held and never answers in a second.
     [Fact]
     public async Task FlakyHolds_TheCutRequestThenAHeldOneAsync()
     {

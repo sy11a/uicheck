@@ -6,7 +6,7 @@ namespace Uicheck.Core.Host;
 
 /// <summary>
 /// The paths of the state of one site: the lock of the host, the socket, the log and the
-/// spills of the sessions (decision 0002 B4, B14).
+/// spills of the sessions.
 /// </summary>
 public sealed class HostPaths : IStatePaths
 {
@@ -109,8 +109,7 @@ public sealed class HostPaths : IStatePaths
 
     /// <summary>
     /// The file with the state of the login of the site: the cookies of the user. It is a
-    /// secret of the user alone, and it never reaches an answer, a spill or the log
-    /// (decision 0002 B4).
+    /// secret of the user alone, and it never reaches an answer, a spill or the log.
     /// </summary>
     public string StorageStatePath { get; }
     /// <summary>

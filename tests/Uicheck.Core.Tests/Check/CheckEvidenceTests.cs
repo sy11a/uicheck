@@ -8,11 +8,10 @@ using static Uicheck.Core.Tests.Check.CheckKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The evidence shots of a check (docs/cases/0003-feedback-loop, section 2.9, slice S8): the items of the check document
-// and their refusals, and the shots at run time through scripted hosts: taken after their step whatever its status,
-// "end" after the last main step that ran and before the routes and the cleanup, one picture per attempt at its own path,
-// a failing shot recorded with its word and changing nothing, a shot that is no write, the stdout lines, and a verdict
-// that is the same with and without evidence.
+// The evidence shots of a check: the items of the check document and their refusals, and the shots at run time through
+// scripted hosts: taken after their step whatever its status, "end" after the last main step that ran and before the
+// routes and the cleanup, one picture per attempt at its own path, a failing shot recorded with its word and changing
+// nothing, a shot that is no write, the stdout lines, and a verdict that is the same with and without evidence.
 public sealed class CheckEvidenceTests : IDisposable
 {
     private const string Shot = "shot Order.Status";
@@ -60,7 +59,7 @@ public sealed class CheckEvidenceTests : IDisposable
         _shots.Dispose();
     }
 
-    // ---- the check document (2.9) ----
+    // ---- the check document ----
 
     [Theory]
     [MemberData(nameof(Refused))]
@@ -110,7 +109,7 @@ public sealed class CheckEvidenceTests : IDisposable
         Assert.Empty(Compiled(Doc()).Evidence);
     }
 
-    // ---- at run time (2.9) ----
+    // ---- at run time ----
 
     // A shot is taken after its step whatever the step's status: after a pass and after a value miss alike, in the
     // session of the attempt, right after the step's own request.
@@ -257,8 +256,8 @@ public sealed class CheckEvidenceTests : IDisposable
         Assert.Equal("not-saved", TextOf(Assert.Single(EvidenceOf(ran)), "failed"));
     }
 
-    // Review 2, finding 11: a shot whose send throws (a broken pipe) changes nothing (2.9): after its step or at the
-    // end, with an agreeing route the check is still verified-pass exit 0; the shot is failed not-saved.
+    // A shot whose send throws (a broken pipe) changes nothing: after its step or at the end, with an agreeing route
+    // the check is still verified-pass exit 0; the shot is failed not-saved.
     [Theory]
     [InlineData("s2")]
     [InlineData("end")]
@@ -285,9 +284,9 @@ public sealed class CheckEvidenceTests : IDisposable
         Assert.Equal("evidence e1 failed not-saved", ran.Lines[^1]);
     }
 
-    // Review 2, finding 13: the picture is taken only from under <state>/out/<the attempt's session>, with no link on the
-    // way: a picture elsewhere, in another session's folder, a link to one elsewhere, or a session folder that is a link
-    // is not-saved, nothing is copied, and the verdict is that of the same check with a picture it could keep.
+    // The picture is taken only from under <state>/out/<the attempt's session>, with no link on the way: a picture
+    // elsewhere, in another session's folder, a link to one elsewhere, or a session folder that is a link is not-saved,
+    // nothing is copied, and the verdict is that of the same check with a picture it could keep.
     [Theory]
     [InlineData("outside")]
     [InlineData("other-session")]

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The check of a release (decision 0002 B11), on Linux, with no Windows machine:
+# The check of a release, on Linux, with no Windows machine:
 #
 #   scripts/verify-release.sh <dir>/uicheck-<x.y.z>[-dirty].sha256
 #
 # Nothing of a release is signed: the hash file is the anchor, and the checks after it catch a
 # wrongly built release. The hash file proves that the bytes are whole, not where they come
-# from: whoever can replace the zip beside it can replace the hash file too. Decision 0002 B11
-# leaves signing out, and no second channel publishes the hash: compare the hash file with the
+# from: whoever can replace the zip beside it can replace the hash file too. No second
+# channel publishes the hash: compare the hash file with the
 # one release.sh printed on the machine that built it. The expected template files and pins come from the checkout that runs
 # this script (scripts/parked-template.sh and Directory.Packages.props), not from the release:
 # after a pin bump an older release fails here. Verify a release with the commit it was built

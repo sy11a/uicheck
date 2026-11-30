@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Parked.Tests;
 
-// The trace switch of a parked test (M3), the look at the directory: off unless UICHECK_TRACE_DIR is set; the
+// The trace switch of a parked test, the look at the directory: off unless UICHECK_TRACE_DIR is set; the
 // directory must be fully qualified, exactly <state>/runs/<run name>/traces of the site, owner-only, with no link on
 // the way, else the test fails with exactly "trace dir refused" and no path. The look comes before the context is touched,
 // so these tests run without a browser.

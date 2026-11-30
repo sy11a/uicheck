@@ -123,7 +123,7 @@ public sealed class RunStaleCheckTests
         Assert.Equal(RunFreshness.Unknown, check.Fresh);
     }
 
-    // A page that shows no build (issue #211): unknown, never stale.
+    // A page that shows no build: unknown, never stale.
     [Fact]
     public async Task PageWithoutABuild_RunsWithFreshUnknownAsync()
     {

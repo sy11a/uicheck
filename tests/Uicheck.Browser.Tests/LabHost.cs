@@ -25,7 +25,7 @@ internal sealed class LabHost : IAsyncDisposable
     public HostPaths Paths { get; private set; } = null!;
 
     // The state directory of the site lab: the directory "lab" below a root of its own, the layout of
-    // UICHECK_STATE_DIR (#32), so a child given StateRoot finds this directory again for the site lab.
+    // UICHECK_STATE_DIR, so a child given StateRoot finds this directory again for the site lab.
     public string StatePath => Paths.StateDirectory;
 
     // The root of the state of the sites (what UICHECK_STATE_DIR names): the parent of StatePath.

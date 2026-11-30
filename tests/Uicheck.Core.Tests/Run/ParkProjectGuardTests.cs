@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Run;
 
-// The guard of the test project of a parkDir (M3): a good parkDir passes; each case changes ONE thing in it and the
+// The guard of the test project of a parkDir: a good parkDir passes; each case changes ONE thing in it and the
 // guard refuses with its fixed reason, the usage code, and no value, name or path of the operator. Every changed
 // value or name holds GoodParkDir.Marker, and no refusal may hold it.
 public sealed class ParkProjectGuardTests : IDisposable
@@ -675,8 +675,8 @@ public sealed class ParkProjectGuardTests : IDisposable
     [Fact]
     public void Check_AThirdFolderSourceInsideParkDir_IsRefusedWhenItMapsNothing()
     {
-        // Decision D of the third fix: every folder source maps Uicheck.Testing, a folder source that maps nothing is
-        // refused (it was let through before).
+        // Every folder source maps Uicheck.Testing, a folder source that maps nothing is refused (it was let through
+        // before).
         _park.Write("PlantedMarker/x.txt", "x");
         _park.Replace(Config, "  </packageSources>", "    <add key=\"third\" value=\"PlantedMarker\" />\n  </packageSources>");
 

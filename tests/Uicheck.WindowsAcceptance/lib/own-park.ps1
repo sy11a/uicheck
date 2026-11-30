@@ -1,4 +1,4 @@
-# -Part own, park, run and skill (windows-run.md items 37-73). The lines are copied from windows-run.md and the code:
+# -Part own, park, run and skill (checklist items 37-73). The lines are copied from the checklist and the code:
 # parkDir refusals are `parkDir refused: <reason>: <path>` exit 2 (Uicheck.Core/Park/ParkCommand.cs:77, the reasons
 # ParkDirGuard.cs:24-39); run refusals `test project refused: <reason>` (RunAnswer.cs:145, ProjectReason.cs).
 

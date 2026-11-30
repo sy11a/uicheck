@@ -2,9 +2,9 @@ using Uicheck.Core.Sites;
 
 namespace Uicheck.Cli;
 
-// The file of the sites of the user: sites.json in the config directory of the user
-// (decision 0002 B4). The file may be missing: the commands that need only the state
-// directory of a site work without it.
+// The file of the sites of the user: sites.json in the config directory of the user. The
+// file may be missing: the commands that need only the state directory of a site work
+// without it.
 internal static class SiteConfig
 {
     // The environment variable that holds the config directory of the tool.

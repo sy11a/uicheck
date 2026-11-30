@@ -35,7 +35,7 @@ internal static partial class Program
     // of the failure never reaches the console or the log.
     internal const string HostFailed = "host failed";
 
-    // The layers compiled into the executable; the site profile picks one (decision 0002 B3).
+    // The layers compiled into the executable; the site profile picks one.
     internal static readonly ISiteLayer[] Layers = [new AcuuiLayer()];
 
     private static int Main(string[] args) => Run(args);
@@ -52,7 +52,7 @@ internal static partial class Program
         ParseResult parseResult = StepCommands.Parse(rootCommand, args);
         if (parseResult.Errors.Count > 0)
         {
-            // A wrong command line is a usage error, and it says so on one line (decision 0002 B2).
+            // A wrong command line is a usage error, and it says so on one line.
             Console.Error.WriteLine(parseResult.Errors[0].Message);
             return (int)ExitCode.Usage;
         }
@@ -112,7 +112,7 @@ internal static partial class Program
         }
 
         // A plan run runs outside the pipeline too: a signal interrupts it, and the process
-        // waits for its result file (issue #151).
+        // waits for its result file.
         if (steps.MatchesPlanRun(parseResult))
         {
             return steps.RunPlan(parseResult);
@@ -128,7 +128,7 @@ internal static partial class Program
         return parseResult.Invoke();
     }
 
-    // The state directory of a site (decision 0002 B4): the core resolves it, so that the
+    // The state directory of a site: the core resolves it, so that the
     // parked tests find the same one. Null when the user has no home directory.
     internal static string? StateDirectory(string site) =>
         SitePaths.StateDirectory(UserEnvironment.Instance, site);
@@ -194,13 +194,13 @@ internal static partial class Program
 
         Option<string> session = new("--session")
         {
-            Description = "The session: the isolated context of the host (decision 0002 B14).",
+            Description = "The session: the isolated context of the host.",
             DefaultValueFactory = _ => DefaultSession,
             Recursive = true,
         };
         Option<string> siteOption = new("--site")
         {
-            Description = "The site: the profile the host of the commands belongs to (decision 0002 B4).",
+            Description = "The site: the profile the host of the commands belongs to.",
             DefaultValueFactory = _ => DefaultSite,
             Recursive = true,
         };
@@ -235,7 +235,7 @@ internal static partial class Program
             Recursive = true,
         };
 
-        Command more = new("more") { Description = "Reads back a spilled answer (decision 0002 B2)." };
+        Command more = new("more") { Description = "Reads back a spilled answer." };
         more.Add(sequence);
         more.Add(from);
         more.SetAction(result => RunMore(result, site, session, sequence, from));
@@ -509,7 +509,7 @@ internal static partial class Program
         using CancellationTokenSource shutdown = new();
 
         // A host that a client started has a session of its own: the signals of the
-        // terminal belong to the client, and the host outlives it (decision 0002 B1).
+        // terminal belong to the client, and the host outlives it.
         bool ownSession = detached && TryOwnSession();
 
         // Ctrl+C stops the host the same way the stop command does. A host that a client
@@ -757,7 +757,7 @@ internal static partial class Program
                 BusyWait = TimeSpan.FromMilliseconds(parseResult.GetValue(_busyMilliseconds)),
                 IdleTimeout = IdleTimeout(parseResult, profile),
                 // The core does not ask the process about itself: the layer that owns the
-                // process tells the host whether it runs as root (decision 0002 B4).
+                // process tells the host whether it runs as root.
                 IsPrivileged = Environment.IsPrivilegedProcess,
                 // The core does not ask the process about itself: the layer that owns the
                 // process proves that the state directory belongs to the user.
@@ -826,9 +826,9 @@ internal static partial class Program
         }
     }
 
-    // The call that gives a host a session of its own (decision 0002 B1): the host that a
+    // The call that gives a host a session of its own: the host that a
     // client started then has no terminal, and no signal of the terminal reaches it.
-    // The calls of the proof of the owner of the state directory live here too (B4).
+    // The calls of the proof of the owner of the state directory live here too.
     internal static partial class NativeMethods
     {
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

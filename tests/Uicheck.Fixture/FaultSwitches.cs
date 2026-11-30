@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace Uicheck.Fixture;
 
-// The fault switches of the feedback loop (spec 0003, S2), behind the members of FixtureServer (FixtureServer.Faults)
+// The fault switches of the feedback loop, behind the members of FixtureServer (FixtureServer.Faults)
 // and their control routes (a POST that answers {}). /__reset turns every one off; off, the site serves what it served
 // before.
 // - /__stall?seconds=N: GET /__stall answers its page after N seconds (0: at once).

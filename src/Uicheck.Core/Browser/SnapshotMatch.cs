@@ -2,7 +2,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// One element the page shows: its role, its name, the place it has among the elements
-/// with the same role and name, and the reference the agent may use (decision 0002 B5).
+/// with the same role and name, and the reference the agent may use.
 /// </summary>
 public sealed class SnapshotMatch
 {

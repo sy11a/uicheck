@@ -10,11 +10,11 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The M2 exit (plan, M2): the journal of the 7-step lab check parks into a test that passes on the fixture
-// and fails on a stale bundle and on a broken save. The test runs the way an operator runs it: the
-// Uicheck.Testing package packed by the build and pack commands of scripts/release.sh, a parkDir made from the
-// shipped template outside this repository, and a child `dotnet test` in it. The children run inside the slot
-// of the outer `dotnet test`; none takes a slot of its own. It starts processes, so it is large (R-025).
+// The end-to-end test of park: the journal of the 7-step lab check parks into a test that passes on the fixture and
+// fails on a stale bundle and on a broken save. The test runs the way an operator runs it: the Uicheck.Testing package
+// packed by the build and pack commands of scripts/release.sh, a parkDir made from the shipped template outside this
+// repository, and a child `dotnet test` in it. The children run inside the slot of the outer `dotnet test`; none takes
+// a slot of its own. It starts processes, so it is large (R-025).
 [Collection(ParkedPackage.Collection)]
 public sealed class ParkExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper output) : IClassFixture<LoggedInAcuuiLab>
 {

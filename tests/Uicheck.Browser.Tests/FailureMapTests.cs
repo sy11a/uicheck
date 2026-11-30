@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Fix #33: the words of a failure never say that the page is closed or that the site is not there. The state of the
+// The words of a failure never say that the page is closed or that the site is not there. The state of the
 // browser of the session says it is closed, and only the go-to of an open says that the site is not there. A failure
 // whose text holds "closed" or "net::ERR_" is a plain failure of the command: the page of the session stays, and the
 // driver is asked once whether it still answers. The failures come from the test command __throw of the lab, a command

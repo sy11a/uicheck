@@ -3,9 +3,9 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck plan run` through the entry point (docs/cases/0002-execution-contract): its arguments, the refusals with
-// exit 2 that run nothing, --from without a previous run, --session refused, and a run through a fake host of the site
-// (the real pipe; "open" and "cache" scripted) with its session, its result file, its CTRF report and its exit.
+// `uicheck plan run` through the entry point: its arguments, the refusals with exit 2 that run nothing, --from without
+// a previous run, --session refused, and a run through a fake host of the site (the real pipe; "open" and "cache"
+// scripted) with its session, its result file, its CTRF report and its exit.
 [Collection("console")]
 public sealed class PlanCommandTests
 {
@@ -116,7 +116,7 @@ public sealed class PlanCommandTests
         Assert.Equal(2, code);
     }
 
-    // The skill names plan run, asks and answer (issue #124), so --help lists them like every other command.
+    // The skill names plan run, asks and answer, so --help lists them like every other command.
     [Fact]
     public void Help_ListsPlanAsksAndAnswer()
     {

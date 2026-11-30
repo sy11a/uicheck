@@ -4,8 +4,8 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Sites;
 
-// The ask switch of a site profile (execution contract, section 5.1): "ask": true turns the asks of plan run on; the
-// default is false; any value but true or false is refused.
+// The ask switch of a site profile: "ask": true turns the asks of plan run on; the default is false; any value but true
+// or false is refused.
 public sealed class AskProfileTests : IDisposable
 {
     private readonly TempDirectory _temp = new();

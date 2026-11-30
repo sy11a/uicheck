@@ -24,7 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
-    <!-- The M2 exit test (ParkExitTests): the lab of the layer in this process, then child dotnet processes. -->
+    <!-- ParkExitTests: the lab of the layer in this process, then child dotnet processes. -->
     <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
     <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
   </ItemGroup>

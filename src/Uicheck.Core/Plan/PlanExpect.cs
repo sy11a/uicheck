@@ -1,6 +1,6 @@
 namespace Uicheck.Core.Plan;
 
-// The expectation of a step (section 2): every key is optional; with none the step must answer exit 0.
+// The expectation of a step: every key is optional; with none the step must answer exit 0.
 internal sealed record PlanExpect
 {
     // The expectation of a step that gives none.

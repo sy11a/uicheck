@@ -7,7 +7,7 @@ namespace Uicheck.Core.Host;
 
 /// <summary>
 /// The state directory of a site: it belongs to the user alone, and the host refuses to
-/// run when it does not (decision 0002 B4).
+/// run when it does not.
 /// </summary>
 public static class StateDirectoryGuard
 {

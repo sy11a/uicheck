@@ -8,7 +8,7 @@ using Uicheck.Core.Plan;
 namespace Uicheck.Core.Check;
 
 /// <summary>
-/// The run of a compiled check (docs/cases/0003-feedback-loop, sections 2.3-2.5): attempts
+/// The run of a compiled check: attempts
 /// 1..<c>limits.attempts</c>, each in its own session <c>check-&lt;id&gt;-&lt;n&gt;</c>, ended before its
 /// first step and at its end. The class of the reason of the first non-pass decides, by fixed
 /// rules and no model: env-transient runs the check again after a backoff while the write guard
@@ -63,14 +63,14 @@ public static class CheckController
         // stores them, and the lint takes only a path in its own full form.
         stateDirectory = HostPaths.NormaliseStateDirectory(stateDirectory);
 
-        // One run of a check id at a time: a second one runs nothing (review of S3, finding 2).
+        // One run of a check id at a time: a second one runs nothing.
         using CheckLock? held = CheckLock.TryTake(stateDirectory, check.Id);
         if (held is null)
         {
             return new CheckOutcome((int)ExitCode.Timeout, [CheckContract.BusyHead + check.Id], verdictPath: null);
         }
 
-        // The fact index (section 2.6): every asserted fact looked up and the open line written
+        // The fact index: every asserted fact looked up and the open line written
         // before the first attempt; the verdict lines after the verdict file. Never fatal.
         FactIndex index = new(stateDirectory, time);
         FactIndex.Lookup facts = await index.OpenAsync(check, cancellationToken).ConfigureAwait(false);
@@ -124,7 +124,7 @@ public static class CheckController
 
         internal IReadOnlyList<string> Leftovers => [.. _leftovers];
 
-        // The attempts and the verdict: section 2.3, the write guard of 2.4, the triage of 2.5.
+        // The attempts and the verdict, the write guard and the triage.
         internal async Task<CheckVerdict> DecideAsync(CancellationToken cancellationToken)
         {
             await SweepAsync().ConfigureAwait(false);
@@ -173,8 +173,8 @@ public static class CheckController
         }
 
         // The sessions an earlier run of the id may have left (killed in attempt 2 or 3, or its
-        // last end failed), ended before attempt 1 under the lock of the id (review 2, finding
-        // 10): check-<id>-1-v, then check-<id>-<n> and its -v for n = 2..3. Attempt 1 ends its own
+        // last end failed), ended before attempt 1 under the lock of the id: check-<id>-1-v,
+        // then check-<id>-<n> and its -v for n = 2..3. Attempt 1 ends its own
         // session itself. An end never starts a host; the sessions not ended are recorded.
         private async Task SweepAsync()
         {
@@ -236,7 +236,7 @@ public static class CheckController
             return attempt.Number >= check.Attempts ? new Turn(UsedUp(word, record)) : new Turn(Verdict: null, Backoff(attempt.Number));
         }
 
-        // Triage of a prediction miss up to its rerun (section 2.5): the environment, the second
+        // Triage of a prediction miss up to its rerun: the environment, the second
         // route, then the rerun once when the write guard allows it and an attempt is left. Null
         // when the rerun is to run.
         private CheckVerdict? TriageToRerun(CheckAttempt attempt, StepRecord missed)
@@ -318,8 +318,8 @@ public static class CheckController
                 : null;
         }
 
-        // An attempt whose main steps all passed (section 2.3): with no second route the best is
-        // single-route (D2); a route that answered other than its expectation is routes-differ; a
+        // An attempt whose main steps all passed: with no second route the best is
+        // single-route; a route that answered other than its expectation is routes-differ; a
         // route that could not be read (or did not run) is route-miss; every route agreeing is
         // verified-pass, unless the no-before cap holds the check below it.
         private CheckVerdict AllPass(CheckAttempt attempt)
@@ -440,7 +440,7 @@ public static class CheckController
 
         // What the rerun says of the missed step itself; null when it says nothing of it. Flaky
         // only when the whole rerun passed, stable only when the miss is the rerun's own first
-        // non-pass (review 2, finding 1): a miss after another step failed says nothing of the
+        // non-pass: a miss after another step failed says nothing of the
         // fact. The environment of the rerun is triaged as the failing attempt's was.
         private CheckVerdict? OfTheMiss(CheckAttempt rerun, StepRecord missed, StepRecord? first)
         {
@@ -500,7 +500,7 @@ public static class CheckController
             };
         }
 
-        // The write guard (section 2.4): a rerun is refused when a write step ran in an attempt
+        // The write guard: a rerun is refused when a write step ran in an attempt
         // so far, unless the check says "rerun": "safe" and every cleanup step of that attempt
         // passed. The refusal names the last write and what the last read after it said.
         private CheckVerdict? Guard()
@@ -653,7 +653,7 @@ public static class CheckController
         }
 
         // The evidence shots that follow a record of the main phases (or, with none, the end of
-        // them), in the order of the check (section 2.9). A step that did not run leaves its shots
+        // them), in the order of the check. A step that did not run leaves its shots
         // not-run: the page is not the one after it.
         private async Task ShootAsync(int number, PlanRunner runner, StepRecord? record, List<CheckShot> shots, CancellationToken cancellationToken)
         {
@@ -680,7 +680,7 @@ public static class CheckController
             catch (Exception exception) when (exception is not OutOfMemoryException
                 && !(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
             {
-                // A shot changes nothing of the verdict (section 2.9; review 2, finding 11).
+                // A shot changes nothing of the verdict.
                 return new CheckShot(evidence, number) { Failed = CheckContract.EvidenceNotSaved };
             }
 
@@ -743,7 +743,7 @@ public static class CheckController
 
         // The bytes of the picture a shot wrote: a regular file of at least one byte (a FIFO and a
         // device read as 0) under the out directory of the attempt's session, no link on the way,
-        // within its cap; null otherwise (review 2, finding 13). Copied and hashed, never decoded.
+        // within its cap; null otherwise. Copied and hashed, never decoded.
         private static byte[]? Picture(string path, string outDirectory)
         {
             try
@@ -836,7 +836,7 @@ public static class CheckController
             return time.GetUtcNow().UtcDateTime;
         }
 
-        // Ends the session of the attempt (objection 13): sent again while the host answers busy,
+        // Ends the session of the attempt: sent again while the host answers busy,
         // up to a deadline longer than the longest step; never starts a host. True when the
         // session is gone: the host said "ended", or the host itself is gone (no host, no answer).
         private async Task<bool> EndAsync(IPlanHost host)

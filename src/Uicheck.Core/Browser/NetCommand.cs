@@ -8,7 +8,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The net command: it tells which requests the page made since the mark, and what the
-/// site answered to them (decision 0002 B7). The body of an answer is read only when a
+/// site answered to them. The body of an answer is read only when a
 /// path in it is asked for, and it never reaches the answer itself.
 /// </summary>
 public sealed class NetCommand : BrowserCommand
@@ -79,7 +79,7 @@ public sealed class NetCommand : BrowserCommand
         }
 
         // The count comes first, and the rest of the matches go to a spill when there are
-        // more of them than the writer shows (decision 0002 B2).
+        // more of them than the writer shows.
         string noun = matches.Count is 1 ? "match" : "matches";
         return session.Writer.List("net", noun, items, ExitCode.Ok);
     }
@@ -93,7 +93,7 @@ public sealed class NetCommand : BrowserCommand
     /// The requests of the table that match the glob, in the order of the table: a request
     /// that is still on its way holds the answer until it gets its answer or fails, and
     /// the answer waits until at least <paramref name="minimum"/> matches have their
-    /// answer or failed, up to the wait of the command (decision 0002 B7). A match that is
+    /// answer or failed, up to the wait of the command. A match that is
     /// still on its way when the wait ends is in the list as well, and so is a match that
     /// failed.
     /// </summary>

@@ -6,7 +6,7 @@ using Uicheck.Core.Output;
 
 namespace Uicheck.Cli;
 
-// The do command: several commands of the browser in one call (issue #119). Each step is
+// The do command: several commands of the browser in one call. Each step is
 // one argument that holds a command of the browser with its words, and the steps run in
 // order through the path of a single command.
 internal static class DoCommand
@@ -180,8 +180,7 @@ internal static class DoCommand
 
     // The words of one step, already split: they go through the parser of the command line,
     // so that the host gets the very words the single command would forward. The plan run
-    // checks its steps here too (docs/cases/0002-execution-contract). Returns the reason the
-    // words are refused, or null with the command and the words it forwards.
+    // checks its steps here too. Returns the reason the words are refused, or null with the command and the words it forwards.
     internal static string? ParseWords(
         RootCommand rootCommand,
         Option<string> site,
@@ -202,7 +201,7 @@ internal static class DoCommand
         }
 
         // The site and the session belong to the do command: a step does not name its own.
-        // A word that starts with '@' stays a plain word: no response file is read (#148).
+        // A word that starts with '@' stays a plain word: no response file is read.
         ParseResult parsed = StepCommands.Parse(rootCommand, words);
         if (parsed.Errors.Count > 0 ||
             parsed.Action is HelpAction ||

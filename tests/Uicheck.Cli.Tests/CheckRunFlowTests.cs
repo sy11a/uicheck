@@ -6,11 +6,10 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck check run` end to end (docs/cases/0003-feedback-loop, sections 2.3, 2.7, D2, slice S3): the entry point in
-// this process against a real host of the site lab with the acuui layer (the real pipe, the real commands, a headless
-// Chromium) on the SO301000 page of the fixture, signed in, as the plan run flow tests run. One attempt: a pass is
-// unverified single-route (or no-before under the cap), a miss is unverified untriaged with the plan's own non-pass
-// lines; the verdict file; the session of the attempt stopped.
+// `uicheck check run` end to end: the entry point in this process against a real host of the site lab with the acuui
+// layer (the real pipe, the real commands, a headless Chromium) on the SO301000 page of the fixture, signed in, as the
+// plan run flow tests run. One attempt: a pass is unverified single-route (or no-before under the cap), a miss is
+// unverified untriaged with the plan's own non-pass lines; the verdict file; the session of the attempt stopped.
 [Collection("console")]
 public sealed partial class CheckRunFlowTests : IAsyncLifetime
 {
@@ -38,7 +37,7 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
     private const string FirstStepPlan = PlanHead + "\"id\":\"so-first-plan\",\"steps\":["
         + "{\"id\":\"s1\",\"cmd\":\"get\",\"addr\":\"Order.NoSuchField\",\"expect\":{\"value\":\"x\"}}]}";
 
-    // Two second routes: a field route that agrees, and a net route on a path no response of the page has (S7 runs both).
+    // Two second routes: a field route that agrees, and a net route on a path no response of the page has (both run).
     private const string Routes = ",\"verify\":["
         + "{\"for\":\"s2\",\"kind\":\"field\",\"steps\":[{\"id\":\"v1\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\"}}]},"
         + "{\"for\":\"s3\",\"kind\":\"net\",\"steps\":[{\"id\":\"v2\",\"cmd\":\"net\",\"glob\":\"*SO301000*\",\"path\":\"status\",\"expect\":{\"value\":\"x\"}}]}]";
@@ -60,8 +59,8 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
         _sandbox.Dispose();
     }
 
-    // D2: a pass without a second route is unverified single-route, exit 1; never verified-pass. With routes defined they
-    // run (S7): the net route of Routes reads a path no response of the page has, so the pass is unverified route-miss,
+    // A pass without a second route is unverified single-route, exit 1; never verified-pass. With routes defined they
+    // run: the net route of Routes reads a path no response of the page has, so the pass is unverified route-miss,
     // next=revise, exit 1; still never verified-pass.
     [Theory]
     [InlineData(false)]
@@ -93,9 +92,9 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
         Assert.Matches(LineOne("so-save", "unverified reason=no-before"), Assert.Single(lines));
     }
 
-    // A value miss, the same in the triage rerun, on a step with no premise: verified-mismatch, next=human, attempts=2, no
-    // reason= (section 2.5 step 4); line 1 names the step and its kind, then the non-pass lines of the last attempt exactly
-    // as plan run prints them for the same plan.
+    // A value miss, the same in the triage rerun, on a step with no premise: verified-mismatch, next=human, attempts=2,
+    // no reason=. Line 1 names the step and its kind, then the non-pass lines of the last attempt exactly as plan run
+    // prints them for the same plan.
     [Fact]
     public void CheckRun_ValueMiss_IsAVerifiedMismatchWithThePlansNonPassLines()
     {
@@ -168,7 +167,7 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
         Assert.Equal(
             ("p1", PremiseText, "data", "fixture truth"),
             (premise.GetProperty("id").GetString(), premise.GetProperty("text").GetString(), premise.GetProperty("basis").GetString(), premise.GetProperty("src").GetString()));
-        // The routes run (S7): the field route agrees, the net route has nothing to read (section 2.3, S7).
+        // The routes run: the field route agrees, the net route has nothing to read.
         Assert.Equal(("unverified", "route-miss", "revise"), Words(verdict));
         Assert.Equal(JsonValueKind.Array, root.GetProperty("flags").ValueKind);
         Assert.Empty(root.GetProperty("flags").EnumerateArray());
@@ -186,8 +185,8 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
 
         Assert.Equal(("p1", "data"), (StepOf(verdict, "s2").GetProperty("premise").GetString(), StepOf(verdict, "s2").GetProperty("basis").GetString()));
 
-        // Per judged step want and got (section 2.7), on a pass as on a miss: the got is the tool's answer, page text
-        // quoted; the want is what the step expected.
+        // Per judged step want and got, on a pass as on a miss: the got is the tool's answer, page text quoted; the
+        // want is what the step expected.
         foreach (string judged in (string[])["s2", "s3"])
         {
             JsonElement step = StepOf(verdict, judged);
@@ -197,8 +196,8 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
         }
     }
 
-    // Objection 13: the session of the attempt is stopped, after a pass, a value miss and a failure at the first step;
-    // the host and a session opened before the check stay alive and usable.
+    // The session of the attempt is stopped, after a pass, a value miss and a failure at the first step; the host and a
+    // session opened before the check stay alive and usable.
     [Theory]
     [InlineData("green")]
     [InlineData("miss")]

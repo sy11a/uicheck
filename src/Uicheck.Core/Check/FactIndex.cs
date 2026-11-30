@@ -7,12 +7,12 @@ using Uicheck.Core.Plan;
 
 namespace Uicheck.Core.Check;
 
-// The fact index of a site (docs/cases/0003-feedback-loop, section 2.6): <state>/checks/facts.jsonl,
+// The fact index of a site: <state>/checks/facts.jsonl,
 // append-only, made for the user alone, every read and write under checks/checks.lock (the
 // pattern of asks.lock: opened with no sharing, waiting up to 5 s). A run writes an open line
 // before its attempts and, after its verdict, one verdict line per judged main step of its last
 // attempt (none judged: one closing verdict line with no fact). A fact is keyed by plan text, the
-// screen of the plan's last open before the step, the command and the address text (D9: one field
+// screen of the plan's last open before the step, the command and the address text (one field
 // addressed two ways is two facts). Lines hold plan text alone, never page text. A line that does
 // not read is skipped and counted, never fatal; a lock that stays taken or a disk that fails
 // leaves the index as it is and the run goes on. At 4 MB the index rolls to facts.1.jsonl (one
@@ -40,7 +40,7 @@ internal sealed class FactIndex
     private const string Failed = "failed";
 
     // What the run says when the index was over twice its cap: it was moved aside unread as
-    // facts.1.jsonl and the index starts empty (review 2, finding 8).
+    // facts.1.jsonl and the index starts empty.
     private const string RolledUnread = "rolled-unread";
 
     // The wait for the lock, and the time between two tries. The close waits longer: it is the
@@ -78,7 +78,7 @@ internal sealed class FactIndex
         return facts;
     }
 
-    // Looks up every fact the check asserts, then writes the open line of the run (section 2.6):
+    // Looks up every fact the check asserts, then writes the open line of the run:
     // the flags (crashed first, then per fact in plan order follows=, expect-changed,
     // basis-changed, each once) and the age of the index as it was before the open line.
     internal async Task<Lookup> OpenAsync(CompiledCheck check, CancellationToken cancellationToken)
@@ -332,7 +332,7 @@ internal sealed class FactIndex
     // The lines of the index, read whole under the lock, its stale temp files removed first. A
     // missing index is read from facts.1.jsonl when that is there (a roll cut short by a crash of
     // an earlier binary), else it is empty. An index over twice its cap is moved aside unread as
-    // facts.1.jsonl and the index starts empty (review 2, findings 3 and 8).
+    // facts.1.jsonl and the index starts empty.
     private Contents Read(string directory)
     {
         Sweep(directory);
@@ -365,7 +365,7 @@ internal sealed class FactIndex
     }
 
     // The bytes of a file of the index, looked at and never opened; null when nothing stands
-    // there. Only a regular file is ever read (review 3, finding 3): a link or a directory throws,
+    // there. Only a regular file is ever read: a link or a directory throws,
     // untouched, and the index is failed. An entry that shows no size (an empty file, or a FIFO, a
     // socket or a device: .NET never tells them apart without an open) is unlinked under the lock
     // and reads as absent, so an empty index never fails every run; File.Delete never opens it.
@@ -456,7 +456,7 @@ internal sealed class FactIndex
 
     // A verdict line: its verdict and file, then its fact; a closing line has a null step. The
     // verdict and the file reach line 1 of a later run (follows=, expect-changed after): a verdict
-    // word of the contract and a verdict file name alone are taken (review 2, finding 6).
+    // word of the contract and a verdict file name alone are taken.
     private static Line? Verdict(JsonElement root, Line head)
     {
         if (Text(root, "verdict") is not { } verdict || !StringOrNull(root, "file", out string? file)
@@ -554,7 +554,7 @@ internal sealed class FactIndex
     // The roll of the index: a new file with the kept lines, made for the user alone; a copy of
     // the old file becomes facts.1.jsonl (the generation before goes); then the new file takes
     // the index's name in one rename over it. facts.jsonl is there with its lines at every
-    // instant (review 2, finding 3); a crash leaves at most a temp file, swept under the lock.
+    // instant; a crash leaves at most a temp file, swept under the lock.
     private static void Roll(string directory, Contents contents)
     {
         string path = Path.Combine(directory, FileName);

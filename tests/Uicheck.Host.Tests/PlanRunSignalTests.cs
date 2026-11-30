@@ -7,7 +7,7 @@ using ScriptedHost = Uicheck.Cli.Tests.FakeHost;
 
 namespace Uicheck.Host.Tests;
 
-// `uicheck plan run` stopped by a signal (issue #151): the built uicheck runs as a child process against the scripted host of
+// `uicheck plan run` stopped by a signal: the built uicheck runs as a child process against the scripted host of
 // the CLI tests in this process. Its step s2 is a read with within_s that never matches (the cache stays stale), so the run
 // waits in it; once s2 has asked twice, the test signals the child. The run is interrupted, not ended: s2 is an error
 // "stopped", the rest and the cleanup are skipped and never sent, the warning "interrupted" is there, the result file is

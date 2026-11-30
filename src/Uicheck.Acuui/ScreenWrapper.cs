@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace Uicheck.Acuui;
 
 /// <summary>
-/// The wrapper of a screen of the stand: its containers, fields and actions (research R1
-/// section 2). The response is untrusted: an element whose id is not safe counts as
+/// The wrapper of a screen of the stand: its containers, fields and actions. The
+/// response is untrusted: an element whose id is not safe counts as
 /// missing, so only safe ids ever reach a selector or an answer.
 /// </summary>
 internal sealed class ScreenWrapper

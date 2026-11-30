@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The start of a host with a layer (#34): the layer gets the profile before the first command and may take
+// The start of a host with a layer: the layer gets the profile before the first command and may take
 // only the listed names of the core; a refused layer fails the start with exit 2 and one line.
 [Collection("host")]
 public sealed class HostLayerStartTests
@@ -147,7 +147,7 @@ public sealed class HostLayerStartTests
         Assert.Empty(layer.Given);
     }
 
-    // A site without a profile (#99): a command of the browser answers the line of the setup with exit 3, not 2,
+    // A site without a profile: a command of the browser answers the line of the setup with exit 3, not 2,
     // before its arguments and before any browser comes up.
     [Theory]
     [InlineData("open", "http://127.0.0.1:41234/")]

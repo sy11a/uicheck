@@ -8,7 +8,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Acuui;
 
 /// <summary>
-/// The value element of a field of a screen (issue #143). The id of a field in the wrapper
+/// The value element of a field of a screen. The id of a field in the wrapper
 /// names the element of the control, and on a Modern UI screen that is a wrapper around the
 /// element that holds the value (<c>qp-selector</c>, <c>qp-check-box</c>, a date editor): the
 /// value is in the one form control inside it, an <c>input</c> (not a hidden one), a
@@ -126,8 +126,8 @@ internal static class ScreenField
         """;
 
     // The field of a view: View.Field, by its id, else by its label. The id names the
-    // element of the control: the value is read and written in the value element of it
-    // (issue #143); a shot shows the field as it is.
+    // element of the control: the value is read and written in the value element of it;
+    // a shot shows the field as it is.
     public static async Task<AddressResolution> FieldAsync(
         IPage page,
         string command,
@@ -230,7 +230,7 @@ internal static class ScreenField
             .ConfigureAwait(false);
     }
 
-    // The place of the column of a field in a grid (issue #147). A Modern UI grid has a
+    // The place of the column of a field in a grid. A Modern UI grid has a
     // header table of its own: one th per shown column, the field name in its key, after an
     // optional row selector; the cells of a row follow the same order. A grid without a
     // header table, or whose own header row has no th[key], names its cells by data-field (flat). A grid that is not on the page yet,

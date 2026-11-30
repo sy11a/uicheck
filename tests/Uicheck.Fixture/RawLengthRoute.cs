@@ -37,7 +37,7 @@ internal sealed class RawLengthRoute : IDisposable
     // The bytes of the JSON body of /__huge/tiny, under the cap of a body (8 MiB).
     private const int TinyBodyBytes = 3_000_000;
 
-    // /__huge/tiny (#45): a JSON body of 3 000 000 bytes whose status is "Huge", chunked in chunks of one byte, so the
+    // /__huge/tiny: a JSON body of 3 000 000 bytes whose status is "Huge", chunked in chunks of one byte, so the
     // framing ("1\r\n" + byte + "\r\n") makes it 18 000 005 bytes on the wire, over twice the cap of a body. Built once.
     private static readonly Lazy<byte[]> _tinyChunkedAnswer = new(() => TinyChunkedAnswer());
 

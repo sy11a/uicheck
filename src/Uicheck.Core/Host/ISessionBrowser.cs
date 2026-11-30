@@ -5,7 +5,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// The browser of one session: its own context and its own page (decision 0002 B14). The
+/// The browser of one session: its own context and its own page. The
 /// browser of a session lives in its own namespace, and the session holds it through this
 /// contract.
 /// </summary>
@@ -23,13 +23,12 @@ public interface ISessionBrowser : IDisposable
     IPage? Page { get; }
 
     /// <summary>
-    /// The requests and the responses the page saw since the last mark (decision 0002 B7).
+    /// The requests and the responses the page saw since the last mark.
     /// </summary>
     IReadOnlyList<NetEntry> Net { get; }
 
     /// <summary>
-    /// The errors of the console and the errors of the page since the last mark
-    /// (decision 0002 B7).
+    /// The errors of the console and the errors of the page since the last mark.
     /// </summary>
     IReadOnlyList<ErrorEntry> Errors { get; }
 

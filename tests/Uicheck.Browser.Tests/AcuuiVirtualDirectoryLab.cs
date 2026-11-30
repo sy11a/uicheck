@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// One logged-in lab with the acuui layer whose site is in the virtual directory /AcuDemo/ of the fixture (#129).
+// One logged-in lab with the acuui layer whose site is in the virtual directory /AcuDemo/ of the fixture.
 public sealed class AcuuiVirtualDirectoryLab : IAsyncLifetime
 {
     internal LabHost Lab { get; private set; } = null!;

@@ -4,7 +4,7 @@ using Xunit;
 namespace Uicheck.Parked.Site.Tests;
 
 // The fresh helper of a parked test: the cache command of the host without arguments judges the page, and
-// a page that is not fresh fails the test with the line of the host (decision 0002 B7, B11). The test that
+// a page that is not fresh fails the test with the line of the host. The test that
 // moves the build of the fixture has a lab of its own. The tests with the layer are in
 // ParkedReplayAcuuiTests: the layer of a parked test learns one origin per process.
 [Collection(ParkedSerial.Name)]

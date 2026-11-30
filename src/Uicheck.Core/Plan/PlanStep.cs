@@ -39,7 +39,7 @@ internal sealed class PlanStep
     // Tells whether the step only reads.
     internal bool IsRead => PlanContract.Reads.Contains(Command, StringComparer.Ordinal);
 
-    // Tells whether the step writes (docs/cases/0003-feedback-loop, section 2.4, D8): a set, or
+    // Tells whether the step writes: a set, or
     // an act its author did not mark "effect": "read". Never inferred.
     internal bool IsWrite => Command is "set" || (Command is "act" && Effect is not "read");
 

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Acuui.Tests;
 
-// The answers acuui takes for an ask (execution contract, section 5.1): a View.Field, a View[n].Field, a grid name or
+// The answers acuui takes for an ask: a View.Field, a View[n].Field, a grid name or
 // an action name; anything else is refused with a reason that never holds the address.
 public sealed class AcuuiAnswerTests
 {

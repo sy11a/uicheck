@@ -11,10 +11,10 @@ using static Uicheck.Core.Tests.Check.CheckRunKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The 64 KB cap of the verdict file once the step records are gone (docs/cases/0003-feedback-loop, section 2.7; review
-// 2, finding 9): the JSON writer escapes every non-ASCII character to six bytes, so a Cyrillic page read by eight routes
-// of ten steps passes 64 KB. The lines of the route reads go first, then the reads, and truncated.routes says which;
-// check report still reads the file. Over the cap with every cut made, no file is written and stdout says over-cap.
+// The 64 KB cap of the verdict file once the step records are gone: the JSON writer escapes every non-ASCII character
+// to six bytes, so a Cyrillic page read by eight routes of ten steps passes 64 KB. The lines of the route reads go
+// first, then the reads, and truncated.routes says which; check report still reads the file. Over the cap with every
+// cut made, no file is written and stdout says over-cap.
 public sealed class CheckVerdictCapTests : IDisposable
 {
     // A page value of Cyrillic letters: 80 characters, each \uXXXX in the verdict file.

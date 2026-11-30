@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# The signature gate of the locked packages (decision 0002 B10 and the operator's
-# amendment of 2026-11-11): every locked package except Sy11a.* must carry a trusted
-# signature, and a Microsoft.* or System.* package must also carry a Microsoft author
-# signature. Sy11a.Analyzers is unsigned (NU3004) and comes from the operator's own
+# The signature gate of the locked packages: every locked package except Sy11a.* must carry
+# a trusted signature, and a Microsoft.* or System.* package must also carry a Microsoft
+# author signature. Sy11a.Analyzers is unsigned (NU3004) and comes from the operator's own
 # GitHub Packages feed, so it is skipped.
 #
 # The trusted signers live in scripts/trusted-signers.txt:
@@ -339,7 +338,7 @@ for entry in "${packages[@]}"; do
   lower_id="$(lower "$id")"
   lower_version="$(lower "$version")"
 
-  # Sy11a.* is unsigned and comes from the operator's own feed (the amendment).
+  # Sy11a.* is unsigned and comes from the operator's own feed.
   if [[ "$lower_id" == sy11a.* ]]; then
     skipped=$((skipped + 1))
     continue

@@ -4,7 +4,7 @@ using System.Text;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// The lock of the host: one host per site (decision 0002 B14). The lock is a file that
+/// The lock of the host: one host per site. The lock is a file that
 /// only the host holds open; the operating system frees it when the host dies, so the lock
 /// of a dead host is taken over by the next one.
 /// </summary>

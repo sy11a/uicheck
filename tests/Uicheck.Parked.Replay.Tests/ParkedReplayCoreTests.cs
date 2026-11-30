@@ -7,7 +7,7 @@ using Xunit;
 namespace Uicheck.Parked.Replay.Tests;
 
 // The helpers of a parked test on the lab page: the same answers as the commands of the host, on the same
-// fixture (decision 0002 B11). The helpers run in the NUnit lifecycle of a real page test.
+// fixture. The helpers run in the NUnit lifecycle of a real page test.
 [Collection(ParkedSerial.Name)]
 public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClassFixture<ParkedCoreLab>
 {
@@ -39,8 +39,8 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         Assert.Equal(NoPage, next);
     }
 
-    // #194: the probe page of a lab of its own never comes within the probe time (10 s): the first open fails with the
-    // site timeout of the probe and the origin only, and the page of the test never went to the target.
+    // The probe page of a lab of its own never comes within the probe time (10 s): the first open fails with the site
+    // timeout of the probe and the origin only, and the page of the test never went to the target.
     [Fact]
     public async Task Open_AProbePageThatNeverComes_FailsWithTheSiteTimeoutOfTheProbeAsync()
     {
@@ -244,7 +244,7 @@ public sealed partial class ParkedReplayCoreTests(ParkedCoreLab fixture) : IClas
         Assert.Equal("ref needs a session: e12", await ParkedAssert.FailureAsync(async () => await run.Test.ActAsync("ref:e12")));
     }
 
-    // #105: park replays a ref step with the css address of the locator the journal recorded for it. That address,
+    // Park replays a ref step with the css address of the locator the journal recorded for it. That address,
     // in a parked run without a session, reads the same element as the ref did in the host; the ref itself fails.
     [Fact]
     public async Task ARefStep_ReplayedByTheCssOfItsJournalLocator_GivesTheAnswerOfTheHostAsync()

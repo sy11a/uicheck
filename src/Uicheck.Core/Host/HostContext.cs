@@ -4,8 +4,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// The state of a running host: its process number, its sessions and the request to stop
-/// (decision 0002 B14).
+/// The state of a running host: its process number, its sessions and the request to stop.
 /// </summary>
 public sealed class HostContext
 {

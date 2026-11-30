@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Browser;
 
-// Fix #33: a request that failed is over. It is not pending, and the wait of the net for a count of answers counts it
+// A request that failed is over. It is not pending, and the wait of the net for a count of answers counts it
 // as answered: the wait ends at once instead of running to the end of the wait of the command (5 s). The clock is a
 // virtual one: each read moves it on by a millisecond, and a timer, when the clock fires its timers, moves it on by
 // its time and fires, so the time the clock ran is the time the net waited.

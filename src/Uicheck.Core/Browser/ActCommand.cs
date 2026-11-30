@@ -5,7 +5,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The act command: it acts on an element of the page (decision 0002 B6).
+/// The act command: it acts on an element of the page.
 /// </summary>
 public sealed class ActCommand : ElementCommand
 {
@@ -35,7 +35,7 @@ public sealed class ActCommand : ElementCommand
 
     /// <summary>
     /// Clicks the element of a resolved address and names the address that was clicked: the
-    /// work of the act command, in a session or on the page of a parked test (decision 0002 B11).
+    /// work of the act command, in a session or on the page of a parked test.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <returns>The answer of the act.</returns>

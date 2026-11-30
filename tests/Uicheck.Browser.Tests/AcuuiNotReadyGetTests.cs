@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// A screen that never builds itself (#134), through the resolution of an address: get waits for it as find does.
+// A screen that never builds itself, through the resolution of an address: get waits for it as find does.
 public sealed class AcuuiNotReadyGetTests
 {
     [Fact]

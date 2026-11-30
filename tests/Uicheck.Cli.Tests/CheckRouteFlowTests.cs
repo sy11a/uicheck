@@ -4,11 +4,11 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck check run` end to end with second routes and the fact index (docs/cases/0003-feedback-loop, sections 2.2
-// verify, 2.3, 2.5 step 2, 2.6, slices S6 and S7), against a real host of the site lab with the acuui layer, signed in,
-// as CheckRunFlowTests: an agreeing net, field and reopen route; the selector switch (shown text against the code in the
-// load answer) and a net route that finds nothing to read; the index file, its lines and its keys, plan text only; a
-// crash shown to the next run of its id; a pass after a mismatch with another expectation; eight runs at once.
+// `uicheck check run` end to end with second routes and the fact index, against a real host of the site lab with the
+// acuui layer, signed in, as CheckRunFlowTests: an agreeing net, field and reopen route; the selector switch (shown
+// text against the code in the load answer) and a net route that finds nothing to read; the index file, its lines and
+// its keys, plan text only; a crash shown to the next run of its id; a pass after a mismatch with another expectation;
+// eight runs at once.
 [Collection("console")]
 public sealed partial class CheckRouteFlowTests : IAsyncLifetime
 {
@@ -249,7 +249,7 @@ public sealed partial class CheckRouteFlowTests : IAsyncLifetime
         Assert.Equal("verified-mismatch", verdict.RootElement.GetProperty("expectChangedAfter").GetString());
     }
 
-    // ---- concurrency (2.6, objection 12) ----
+    // ---- concurrency ----
 
     // Eight check runs at once on one site with different ids: eight open lines, and for each id its closing verdict
     // lines; every line valid JSON, none lost or torn.

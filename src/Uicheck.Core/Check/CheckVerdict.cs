@@ -1,6 +1,6 @@
 namespace Uicheck.Core.Check;
 
-// The verdict of a check (section 2.3): the verdict word, its reason (null where the verdict
+// The verdict of a check: the verdict word, its reason (null where the verdict
 // needs none: verified-pass, verified-mismatch, flaky, premise-unconfirmed), the next word, the
 // exit, and the step and its kind that decided it (null when no step did). The notes are what
 // the verdict file adds for the verdicts that have one: the write that stopped a rerun, the two
@@ -10,8 +10,8 @@ internal sealed record CheckVerdict(string Verdict, string? Reason, string Next,
     // The triage steps taken, in order (fixed words: environment, route, rerun, stable).
     internal IReadOnlyList<string> Triage { get; init; } = [];
 
-    // The flags of the fact index (section 2.6): crashed, follows=<verdict>@<file>,
-    // expect-changed, basis-changed. Never a refusal (D3).
+    // The flags of the fact index: crashed, follows=<verdict>@<file>,
+    // expect-changed, basis-changed. Never a refusal.
     internal IReadOnlyList<string> Flags { get; init; } = [];
 
     // The earlier verdict of a fact whose expectation changed; null with none.

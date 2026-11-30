@@ -6,7 +6,7 @@ namespace Uicheck.Core.Tests.Plan;
 
 // The previous run of a plan for --from: the latest result file of the plan id under <state>/plans/results whose run id
 // is whole and whose planSha256 is that of the plan now; links, oversize files, bad JSON, another contract or plan, and a
-// malformed run id are passed over (security review, finding 4).
+// malformed run id are passed over.
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public sealed class PlanResumeTests : IDisposable
 {

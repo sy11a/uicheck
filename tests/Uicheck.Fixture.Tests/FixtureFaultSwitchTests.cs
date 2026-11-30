@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Fixture.Tests;
 
-// The fault switches of the feedback loop (spec 0003, S2): each is on through its member or its control route, does
+// The fault switches of the feedback loop: each is on through its member or its control route, does
 // what it says, and /__reset (ResetSwitchesAsync) turns it off again; off, the pages are the ones of a fresh site.
 public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
 {
@@ -256,7 +256,7 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(off, after);
     }
 
-    // 4b. The clean page (no switch) fetches its load answer on load (the clean-page net route, H3), and that answer
+    // 4b. The clean page (no switch) fetches its load answer on load (the clean-page net route), and that answer
     // carries the code of Ship Via while the page shows its text and code.
     [Fact]
     public async Task CleanPage_FetchesItsLoadAnswerWhichCarriesTheCodeAsync()
@@ -293,7 +293,7 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(off, after);
     }
 
-    // 5b. A field that moved and left a stale copy (spec 0003 S7, a stale first-route read): while on, Ship Via is on
+    // 5b. A field that moved and left a stale copy (a stale first-route read): while on, Ship Via is on
     // Totals as edTotals-ShipVia with UPS-2DAY, and edShipping-ShipVia stays on Shipping with FEDEX-GROUND; set through
     // its route; the wrapper does not move; off, the page of a fresh site.
     [Fact]

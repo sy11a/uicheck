@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Uicheck.Core.Plan;
 
-// The placeholders of a plan (section 2): {name} only from data, plus the built-ins {nonce} and
+// The placeholders of a plan: {name} only from data, plus the built-ins {nonce} and
 // {run}. A value matches [A-Za-z0-9 _.,:/-]{1,64} after substitution. Page text never fills a
 // placeholder: nothing a step answers reaches this class.
 internal static class PlanPlaceholders
@@ -101,7 +101,7 @@ internal static class PlanPlaceholders
         return true;
     }
 
-    // Tells whether the data key looks like a secret (section 7).
+    // Tells whether the data key looks like a secret.
     internal static bool IsSecretLike(string key)
     {
         string lower = key.ToLowerInvariant();

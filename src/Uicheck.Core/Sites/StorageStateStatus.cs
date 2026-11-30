@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Sites;
 
 /// <summary>
-/// The state of the file with the login of a site (decision 0002 B4).
+/// The state of the file with the login of a site.
 /// </summary>
 public enum StorageStateStatus
 {

@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Skill;
 
 /// <summary>
-/// The part of the skill a site layer adds to the skill of the core (decision 0002 B9). A
+/// The part of the skill a site layer adds to the skill of the core. A
 /// layer that has one implements this interface beside its layer contract.
 /// </summary>
 public interface ISkillSection

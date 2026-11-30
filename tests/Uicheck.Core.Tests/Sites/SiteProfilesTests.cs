@@ -7,7 +7,7 @@ using Xunit;
 namespace Uicheck.Core.Tests.Sites;
 
 // The file of the sites: the profiles, the strict reading and the error lines that never
-// echo what the file holds (decision 0002 B4).
+// echo what the file holds.
 public sealed class SiteProfilesTests : IDisposable
 {
     // A value that looks like a secret: no error line may ever carry it.
@@ -119,7 +119,7 @@ public sealed class SiteProfilesTests : IDisposable
 
     // A user or a password in loginUrl, loginProbe.url or build.server, absolute or in a form that only
     // the resolution against the base makes absolute (backslashes after the scheme), is refused before the
-    // origin is looked at, and the line names the field, never the user or the password (#34). The text
+    // origin is looked at, and the line names the field, never the user or the password. The text
     // is JSON as written in the file: the backslashes are escaped.
     [Theory]
     [InlineData("loginUrl", "https://agent@lab.example.com/x")]

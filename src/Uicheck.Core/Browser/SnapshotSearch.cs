@@ -7,8 +7,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The search in the page: the snapshot of the page gives the elements, the table of
-/// the session holds their references, and the selector of an element finds it again
-/// (decision 0002 B5).
+/// the session holds their references, and the selector of an element finds it again.
 /// </summary>
 public static class SnapshotSearch
 {
@@ -86,7 +85,7 @@ public static class SnapshotSearch
 
     /// <summary>
     /// The answer of a find: the count first, then the matches, and the rest of them in
-    /// a spill when there are more than the writer shows (decision 0002 B2, B5).
+    /// a spill when there are more than the writer shows.
     /// </summary>
     /// <param name="session">The session the command runs in: its writer holds the spill.</param>
     /// <param name="text">The text the agent looks for.</param>
@@ -103,7 +102,7 @@ public static class SnapshotSearch
     /// <summary>
     /// The answer of a find with the labeled elements of the layer: the matches of the
     /// snapshot first, with their references, then the labeled elements, each one by the
-    /// address of the layer that names it (issue #143).
+    /// address of the layer that names it.
     /// </summary>
     /// <param name="session">The session the command runs in: its writer holds the spill.</param>
     /// <param name="text">The text the agent looks for.</param>
@@ -188,7 +187,7 @@ public static class SnapshotSearch
     /// <summary>
     /// The answer of a find that matched nothing the page shows: the layer of the site is
     /// asked for the elements that hold the text but are hidden, with the tab that holds
-    /// each one (issue #125); without any, the answer is <c>0 matches</c>. Both are exit 1.
+    /// each one; without any, the answer is <c>0 matches</c>. Both are exit 1.
     /// </summary>
     /// <param name="session">The session the command runs in: its layer and its writer.</param>
     /// <param name="page">The page of the session.</param>

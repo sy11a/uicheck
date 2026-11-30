@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The ask queue as a plan run sees it (execution contract, section 5.1): a step whose address
+/// The ask queue as a plan run sees it: a step whose address
 /// missed files an ask, or finds the one filed before under the same key. The run never waits
 /// for the answer.
 /// </summary>

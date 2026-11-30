@@ -6,7 +6,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Skill;
 
 /// <summary>
-/// The essentials block of the project (issue #124): the few rules an agent needs before it loads
+/// The essentials block of the project: the few rules an agent needs before it loads
 /// the skill, kept in the project's <c>CLAUDE.md</c> or <c>AGENTS.md</c> between two markers. The
 /// text between the markers is ours and is replaced; the text outside them is never touched. The
 /// file is written to a temporary file beside it first and then takes its place, keeping its mode.
@@ -30,8 +30,8 @@ public static class SkillBlock
 
     /// <summary>
     /// The text of the block, with <c>&lt;name&gt;</c> for the name of the site; SETUP.md step 7
-    /// holds the same text as the fallback by hand. Its rules are those of the skill (decision 0002
-    /// B9), said in the fewest words.
+    /// holds the same text as the fallback by hand. Its rules are those of the skill,
+    /// said in the fewest words.
     /// </summary>
     public const string Template =
         "## UI checks (uicheck)\n" +

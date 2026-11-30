@@ -2,10 +2,9 @@ using System.CommandLine;
 
 namespace Uicheck.Cli;
 
-// The commands that run several commands of the browser in one call: do (issue #119), plan run
-// (docs/cases/0002-execution-contract) and check run (docs/cases/0003-feedback-loop). All check
-// their steps with the same parser, and every parse of the command line goes through Parse. The
-// plan run and the check run run outside the pipeline of the command line (issue #151): the
+// The commands that run several commands of the browser in one call: do, plan run and check
+// run. All check their steps with the same parser, and every parse of the command line goes through Parse. The
+// plan run and the check run run outside the pipeline of the command line: the
 // instance keeps them.
 internal sealed class StepCommands
 {
@@ -29,12 +28,12 @@ internal sealed class StepCommands
         PlanCommand.PlanRunCommand planRun = PlanCommand.Add(rootCommand, site, session, browser);
         CheckCommand.CheckRunCommand checkRun = CheckCommand.Add(rootCommand, planRun.Parser);
 
-        // The asks a plan run files, and their answers (contract section 5.1).
+        // The asks a plan run files, and their answers.
         AskCommand.Add(rootCommand, site);
         return new StepCommands(planRun, checkRun);
     }
 
-    // Every parse of the command line, the steps of do and of a plan included (issue #148): a word
+    // Every parse of the command line, the steps of do and of a plan included: a word
     // that starts with '@' is a plain word, never the name of a response file whose content would
     // become words of the command line.
     internal static ParseResult Parse(RootCommand rootCommand, IReadOnlyList<string> words) =>

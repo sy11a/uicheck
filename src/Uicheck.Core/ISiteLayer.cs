@@ -7,7 +7,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core;
 
 /// <summary>
-/// A site layer adds commands, an address resolver and cache hints to the core (decision 0002 B3).
+/// A site layer adds commands, an address resolver and cache hints to the core.
 /// The layers are compiled into the <c>uicheck</c> executable; the site profile picks one.
 /// The commands of a layer come with the host of the site: they are part of the layer
 /// contract of the host, so that the contract of a layer stays free of the host.
@@ -115,7 +115,7 @@ public interface ISiteLayer
     /// <summary>
     /// The elements the page shows whose label holds the text of a find, but whose
     /// accessible name does not: the page does not tie the label to them, so the snapshot of
-    /// the page does not find them (issue #143). A find and a bare-text address count them
+    /// the page does not find them. A find and a bare-text address count them
     /// with the matches of the snapshot, each one by the address of the layer that names it.
     /// A layer that does not know labels of its own keeps the default: none.
     /// </summary>
@@ -128,7 +128,7 @@ public interface ISiteLayer
         Task.FromResult<IReadOnlyList<LabeledMatch>>([]);
 
     /// <summary>
-    /// Tells why an address may not be the answer of an ask (execution contract, section 5.1):
+    /// Tells why an address may not be the answer of an ask:
     /// the command <c>uicheck answer</c> asks after the address passed the plan schema's rule.
     /// A layer that knows the shapes of its addresses refuses the others; a layer that does
     /// not keeps the default: none refused.

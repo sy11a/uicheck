@@ -4,8 +4,8 @@ using System.Text.Json;
 
 namespace Uicheck.Fixture;
 
-// SO301500 "Sales Orders (large)": a fake Modern UI entry screen of the size of a real Acumatica sales order (issue #120).
-// The sizes come from public sources only (the sizing note of the issue, its "Fixture spec"): a summary of 23 visible
+// SO301500 "Sales Orders (large)": a fake Modern UI entry screen of the size of a real Acumatica sales order.
+// The sizes come from public sources only: a summary of 23 visible
 // fields (8 selector, 1 drop-down, 3 date, 3 text, 8 number) in 3 fieldsets 8/8/7 plus 6 hidden ones, 16 tabs all in
 // the DOM with only Details shown, a Details grid of 98 columns (15 shown) and 20 rows, the other tab grids and forms
 // with the column and field counts of the wrapper, a toolbar of 10 buttons plus a More menu of 39 actions, 24 closed

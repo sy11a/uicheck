@@ -5,7 +5,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Park;
 
 /// <summary>
-/// The writer of a parked test (decision 0002 B8): the selected steps of a journal become
+/// The writer of a parked test: the selected steps of a journal become
 /// one helper call each. A pure function: no IO. The text of a journal reaches the source
 /// only as regular literals; the names come from the command line, and the comments hold the
 /// number of the step and a command name of the fixed list.

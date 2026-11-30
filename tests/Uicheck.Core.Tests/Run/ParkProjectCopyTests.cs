@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Run;
 
-// The copy of the checked test project into a new private build folder (M3): exactly the checked files, byte for
+// The copy of the checked test project into a new private build folder: exactly the checked files, byte for
 // byte, at the same relative paths, nothing else; the limits of the guard; the target rules.
 public sealed class ParkProjectCopyTests : IDisposable
 {

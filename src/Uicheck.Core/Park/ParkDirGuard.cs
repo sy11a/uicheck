@@ -8,7 +8,7 @@ namespace Uicheck.Core.Park;
 
 /// <summary>
 /// The directory where the tests of a site are parked: an agent drives the tool that writes
-/// in it, so the guard fails closed (decision 0002 B8). No git process is ever started, so
+/// in it, so the guard fails closed. No git process is ever started, so
 /// nothing can be pushed; nothing here deletes or overwrites a file.
 /// </summary>
 public static partial class ParkDirGuard
@@ -73,7 +73,7 @@ public static partial class ParkDirGuard
     /// <param name="stateDirectory">The state directory of the site.</param>
     /// <param name="owner">
     /// The proof that a directory belongs to the user that runs now, the one the state
-    /// directory takes (decision 0002 B4). Without it the guard falls back on the mode of the
+    /// directory takes. Without it the guard falls back on the mode of the
     /// directory, which only its owner may change, the way the state directory does.
     /// </param>
     /// <returns>The prepared directories, or the reason of the refusal.</returns>

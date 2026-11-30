@@ -7,7 +7,7 @@ namespace Uicheck.Core.Tests.Park;
 
 // The writer of a parked test: a pure function from the steps of a journal to the source of a test. The text of a
 // journal is the text of a page, so every line of the body must be one of the allowed call shapes, and the page may
-// only be inside a literal (decision 0002 B8).
+// only be inside a literal.
 public sealed partial class ParkedTestWriterTests
 {
     // One literal: plain characters and \uXXXX escapes only.
@@ -32,7 +32,7 @@ public sealed partial class ParkedTestWriterTests
         + "|MarkAsync\\(\\)"
         + "); // step [0-9]+ (?:open|set|act|get|net|cache|tree|shot|mark)\\z";
 
-    // The fixed second line of the header (fix item 10): no journal text in it.
+    // The fixed second line of the header: no journal text in it.
     internal const string SecretLine = "// Values typed with set are replayed as recorded: check that none is a secret.";
 
     private const string FreshCache = "build=p\"2025.1\" page=p\"2025.1\" stale=no from_cache=yes transfer=0 delivery=0";
@@ -166,7 +166,7 @@ public sealed partial class ParkedTestWriterTests
         Assert.Equal("await ActAsync(\"a\", \"b\"); // step 3 act", One(Step(3, "act", ["a", "b"])));
     }
 
-    // --- a ref address (#105): the replay has no session, so the locator of the journal stands for the ref ---
+    // --- a ref address: the replay has no session, so the locator of the journal stands for the ref ---
 
     private const string SaveLocator = "role=button[name=\"Save\" s] >> nth=0";
 
@@ -440,8 +440,8 @@ public sealed partial class ParkedTestWriterTests
         Assert.Equal("step 1 has an answer park cannot read", result.Error);
     }
 
-    // Fix #33: a request that failed stays in the net with "failed" in the place of the status: a step that lists one
-    // has no status to assert, and park refuses it as unreadable.
+    // A request that failed stays in the net with "failed" in the place of the status: a step that lists one has no
+    // status to assert, and park refuses it as unreadable.
     [Theory]
     [InlineData("1 match: GET /a failed", null)]
     [InlineData("1 match: GET /a failed n=not-json", "n")]
@@ -575,8 +575,8 @@ public sealed partial class ParkedTestWriterTests
         Assert.Equal(expected, Trimmed(result.Source!));
     }
 
-    // Fix #45 item 2: a mark that a net step of the steps follows is the reset of the net of the test; a mark that
-    // none follows is skipped. The arguments of the mark never reach the call.
+    // A mark that a net step of the steps follows is the reset of the net of the test; a mark that none follows is
+    // skipped. The arguments of the mark never reach the call.
     [Fact]
     public void Write_AMarkThatANetStepFollows_IsMarkAsync_AndOtherMarksAreSkipped()
     {
@@ -622,8 +622,8 @@ public sealed partial class ParkedTestWriterTests
         Assert.Equal(1, result.Skipped);
     }
 
-    // Fix #45 round 2: a cache step whose args are exactly ["clear"] is the reset of the net, as a mark: written as
-    // MarkAsync with the comment cache when a net follows, skipped when none does. No argument text reaches the source.
+    // A cache step whose args are exactly ["clear"] is the reset of the net, as a mark: written as MarkAsync with the
+    // comment cache when a net follows, skipped when none does. No argument text reaches the source.
     [Fact]
     public void Write_ACacheClearThatANetStepFollows_IsMarkAsyncNamedCache_AndOneWithNoNetIsSkipped()
     {
@@ -679,9 +679,9 @@ public sealed partial class ParkedTestWriterTests
         Assert.DoesNotContain("// step 2", result.Source, StringComparison.Ordinal);
     }
 
-    // Fix #45 round 2: the range rule runs in the writer. The constructor with the whole journal applies all of it;
-    // the old constructor takes the steps as the journal, so only the in-range part applies (nothing before the
-    // range: never refused for an open before it).
+    // The range rule runs in the writer. The constructor with the whole journal applies all of it; the old constructor
+    // takes the steps as the journal, so only the in-range part applies (nothing before the range: never refused for an
+    // open before it).
     [Fact]
     public void Write_TheRangeRule_WithTheWholeJournalRefuses_AndWithTheOldConstructorDoesNot()
     {

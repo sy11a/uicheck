@@ -6,7 +6,7 @@ using Xunit;
 namespace Uicheck.Core.Tests.Sites;
 
 // The directories of the user: the answers are the answers of the executable before the code moved to
-// the core (decision 0002 B4). The environment is a fake: no test reads the one of the process.
+// the core. The environment is a fake: no test reads the one of the process.
 public sealed class SitePathsTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
@@ -331,7 +331,7 @@ public sealed class SitePathsTests : IDisposable
         Assert.Equal(SitePaths.SafeName(null!), HostPaths.SafeName(null!));
     }
 
-    // Off Windows the case of a name is kept: the logins saved under a mixed-case name stay where they are (#32).
+    // Off Windows the case of a name is kept: the logins saved under a mixed-case name stay where they are.
     [Theory]
     [InlineData("Prod", "Prod")]
     [InlineData("LAB", "LAB")]
@@ -344,7 +344,7 @@ public sealed class SitePathsTests : IDisposable
         Assert.Equal(expected, HostPaths.SafeName(name));
     }
 
-    // On Windows the name is in lower case: "Prod" and "prod" are one directory there (#32).
+    // On Windows the name is in lower case: "Prod" and "prod" are one directory there.
     [Theory]
     [InlineData("Prod", "prod")]
     [InlineData("My.Site/Main", "my.site-main")]

@@ -10,14 +10,14 @@ using static Uicheck.Core.Tests.Check.CheckRunKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The fact index of check run (docs/cases/0003-feedback-loop, section 2.6, slice S6) on a temporary state directory:
-// its place and mode, its open and verdict lines and their keys, plan text only, {run} and {nonce} kept unexpanded, a
-// line that does not read skipped and counted, its age in the verdict file, the roll at its cap, a lock that stays
-// taken, and many runs appending at once. The cap is 4 MB unless the index is made with another: one roll row writes an
-// index past the product's cap by hand, the small-cap rows roll a few lines through the open and through the close.
+// The fact index of check run on a temporary state directory: its place and mode, its open and verdict lines and their
+// keys, plan text only, {run} and {nonce} kept unexpanded, a line that does not read skipped and counted, its age in
+// the verdict file, the roll at its cap, a lock that stays taken, and many runs appending at once. The cap is 4 MB
+// unless the index is made with another: one roll row writes an index past the product's cap by hand, the small-cap
+// rows roll a few lines through the open and through the close.
 public sealed class FactIndexTests : IDisposable
 {
-    // The cap of the index (section 2.6 names none; the writer's report and the product: 4 MB).
+    // The cap of the index (the product's: 4 MB).
     private const long Cap = 4L * 1024 * 1024;
 
     private readonly TempDirectory _state = new();
@@ -86,8 +86,8 @@ public sealed class FactIndexTests : IDisposable
         lines.ForEach(line => line.Dispose());
     }
 
-    // Section 5: the index holds plan text only. The page shows a marker the plan never names; the verdict file quotes
-    // it, the index never holds it.
+    // The index holds plan text only. The page shows a marker the plan never names; the verdict file quotes it, the
+    // index never holds it.
     [Fact]
     public async Task Lines_NeverHoldPageTextAsync()
     {

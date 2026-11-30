@@ -4,7 +4,7 @@ using Xunit;
 namespace Uicheck.Acuui.Tests;
 
 // The category a parked test gets from the layer: the screen id the test opens, bare or as an http/https URL of a
-// screen, and nothing else (decision 0002 B8).
+// screen, and nothing else.
 public sealed class ParkLayerTests
 {
     private static IParkLayer Layer() => new AcuuiLayer();
@@ -30,7 +30,7 @@ public sealed class ParkLayerTests
     public void Category_AScreenUrl_IsTheScreenId(string target, string screen) =>
         Assert.Equal(screen, Layer().Category(target));
 
-    // The form the layer builds now (#135), a screen id with a query, and the shell (#130).
+    // The form the layer builds now, a screen id with a query, and the shell.
     [Theory]
     [InlineData("http://h/Scripts/Screens/SO301000.html", "SO301000")]
     [InlineData("http://h/AcuDemo/Scripts/Screens/SO301000.html?OrderType=SO", "SO301000")]

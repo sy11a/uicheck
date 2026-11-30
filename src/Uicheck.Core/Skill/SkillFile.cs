@@ -4,7 +4,7 @@ using System.Text;
 namespace Uicheck.Core.Skill;
 
 /// <summary>
-/// The text of the skill (decision 0002 B9): the part of the core, the sections of the
+/// The text of the skill: the part of the core, the sections of the
 /// layers after it, and the version of the tool as the last line, so that the skill and
 /// the tool match.
 /// </summary>

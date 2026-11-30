@@ -8,10 +8,10 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The helpers of the tests of the second routes, the fact index and its flags (docs/cases/0003-feedback-loop, sections
-// 2.2, 2.3, 2.6, slices S6 and S7): a check compiled with a nonce of its own (two runs of one test never share a run id,
-// so their verdict files differ), one run of the controller on scripted hosts and its verdict file, line 1 in its
-// parts (flags and the note of a changed expectation included), and the lines of the fact index.
+// The helpers of the tests of the second routes, the fact index and its flags: a check compiled with a nonce of its own
+// (two runs of one test never share a run id, so their verdict files differ), one run of the controller on scripted
+// hosts and its verdict file, line 1 in its parts (flags and the note of a changed expectation included), and the lines
+// of the fact index.
 internal static partial class CheckRunKit
 {
     // The names of the fact index in <state>/checks.
@@ -30,7 +30,7 @@ internal static partial class CheckRunKit
     internal const string NetOpen = "1 match: GET /api/screen/SO301000/load 200 40 B Document.Status.value=p\"Open\"";
     internal const string NetOther = "1 match: GET /api/screen/SO301000/load 200 40 B Document.Status.value=p\"On Hold\"";
 
-    // Line 1 of a check run (section 2.3), with the note after a pass whose expectation changed and the flags.
+    // Line 1 of a check run, with the note after a pass whose expectation changed and the flags.
     [GeneratedRegex(
         @"^check (?<id>\S+): (?<verdict>[a-z-]+)(?: \((?<after>[^)]*)\))?(?: (?<step>(?!reason=)(?!attempts=)\S+) (?<kind>(?!reason=)(?!attempts=)\S+))?(?: reason=(?<reason>\S+))? attempts=(?<n>\d+) next=(?<next>\S+)(?: flags=(?<flags>\S+))? verdict (?<path>\S+)$",
         RegexOptions.ExplicitCapture,
@@ -82,7 +82,7 @@ internal static partial class CheckRunKit
         return new CheckRan(check, outcome, JsonDocument.Parse(bytes));
     }
 
-    // Line 1 in its parts; the test fails when it does not have the form of section 2.3.
+    // Line 1 in its parts; the test fails when it does not have its form.
     internal static LineParts Parse(string line)
     {
         Match match = LineOne.Match(line);

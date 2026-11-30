@@ -1,4 +1,4 @@
-# Drafted by sy11a-arch init 0.36.0 for S1 (slice 1), then structured by hand.
+# Drafted by sy11a-arch init 0.36.0, then structured by hand.
 version: 1
 layers:
   Uicheck-Core:
@@ -18,7 +18,7 @@ layers:
   global:
     namespaces: ["<global>"]
 rules:
-  # The layer stands on the core, never the other way round (decision 0002 B3).
+  # The layer stands on the core, never the other way round.
   - from: "Uicheck-Acuui"
     to: ["Uicheck-Core"]
     principle: "layer-stands-on-core"
@@ -34,16 +34,16 @@ rules:
   - from: "Uicheck-Acuui"
     to: ["N:Uicheck.Core.Sites"]
     principle: "the-layer-stands-on-the-sites"
-  # The layer answers in the output contract of the core (decision 0002 B2).
+  # The layer answers in the output contract of the core.
   - from: "Uicheck-Acuui"
     to: ["N:Uicheck.Core.Output"]
     principle: "the-layer-answers-in-the-output-contract"
-  # The layer reads the wrappers of the screens of the site, which are JSON (decision 0002 B5).
+  # The layer reads the wrappers of the screens of the site, which are JSON.
   - from: "Uicheck-Acuui"
     to: ["N:System.Text.Json.*"]
     principle: "the-layer-reads-the-wrappers"
   # The map command of the layer writes a long map to the file the output contract
-  # reserves for it (decision 0002 B2).
+  # reserves for it.
   - from: "Uicheck-Acuui"
     to: ["N:System.IO.*"]
     principle: "the-layer-spills-its-map"
@@ -56,12 +56,12 @@ rules:
     to: ["N:System.CommandLine", "N:System.CommandLine.*"]
     principle: "cli-parses-the-command-line"
   # skill install on Linux opens its target once with O_NOFOLLOW and hands the core the
-  # SafeFileHandle of that descriptor (sy11a/sy11a_uicheck#189).
+  # SafeFileHandle of that descriptor.
   - from: "Uicheck-Cli"
     to: ["N:Microsoft.Win32.SafeHandles"]
     principle: "the-skill-opener-hands-a-handle"
   # The core drives the browser: the command line asks the core, and the core owns the
-  # browser of the site (decision 0002 B4).
+  # browser of the site.
   - from: "Uicheck-Core"
     to: ["N:Microsoft.Playwright"]
     principle: "the-core-drives-the-browser"
@@ -107,7 +107,7 @@ rules:
       - "N:Microsoft.Extensions.Logging"
       - "N:Microsoft.Extensions.Primitives"
     principle: "fixture-is-a-local-test-host"
-  # The fixture as a process for outside harnesses (#91): its own stdout and signals, the fixture, and a second
+  # The fixture as a process for outside harnesses: its own stdout and signals, the fixture, and a second
   # Kestrel listener for the control port.
   - from: "Uicheck-FixtureHost"
     to: ["Uicheck-Fixture", "@dotnet-host"]
@@ -126,60 +126,56 @@ rules:
   - from: "global"
     to: ["@dotnet-core"]
     principle: "thin-entry-point"
-  # The output contract writes and reads the spills of the session (decision 0002 B2).
+  # The output contract writes and reads the spills of the session.
   - from: "Uicheck-Core"
     to: ["N:System.IO.*"]
     principle: "the-core-keeps-the-spills"
-  # The host answers every command in the output contract of the core (decision 0002 B2).
+  # The host answers every command in the output contract of the core.
   - from: "Uicheck-Core"
     to: ["N:Uicheck.Core.Output"]
     principle: "the-host-answers-in-the-output-contract"
-  # The host of a site talks to its clients over a pipe and speaks JSON to them
-  # (decision 0002 B1, B14).
+  # The host of a site talks to its clients over a pipe and speaks JSON to them.
   - from: "Uicheck-Core"
     to: ["N:System.Text.Json.*"]
     principle: "the-host-speaks-json-to-its-clients"
-  # The name of the pipe on Windows carries the hash of the state directory
-  # (decision 0002 B14).
+  # The name of the pipe on Windows carries the hash of the state directory.
   - from: "Uicheck-Core"
     to: ["N:System.Security.Cryptography.*"]
     principle: "the-host-names-its-pipe-after-its-state"
   # On Windows the login state of a site gets a protected DACL that grants only the
-  # current user, with the in-box ACL types (#32).
+  # current user, with the in-box ACL types.
   - from: "Uicheck-Core"
     to: ["N:System.Security.AccessControl", "N:System.Security.Principal", "N:System.Runtime.Versioning"]
     principle: "the-login-state-is-the-users-only"
-  # The frames of the wire are little-endian (decision 0002 B1).
+  # The frames of the wire are little-endian.
   - from: "Uicheck-Core"
     to: ["N:System.Buffers.Binary"]
     principle: "the-host-speaks-little-endian-frames"
-  # The text of the skill is embedded in the assemblies of the core and the layers
-  # (decision 0002 B9).
+  # The text of the skill is embedded in the assemblies of the core and the layers.
   - from: "Uicheck-Core"
     to: ["N:System.Reflection"]
     principle: "the-skill-is-embedded"
   # skill install and the block read their target through the one handle the opener hands
-  # them, and own it (sy11a/sy11a_uicheck#189).
+  # them, and own it.
   - from: "Uicheck-Core"
     to: ["N:Microsoft.Win32.SafeHandles"]
     principle: "the-skill-opener-hands-a-handle"
-  # The channel of the host is a socket; a broken one ends the host
-  # (decision 0002 B1, B14).
+  # The channel of the host is a socket; a broken one ends the host.
   - from: "Uicheck-Core"
     to: ["N:System.Net.Sockets"]
     principle: "the-host-talks-over-a-socket"
   # A run of the parked tests reads the test results file of the test runner, which is XML,
-  # with the reader of the runtime: no DTD, no resolver (M3).
+  # with the reader of the runtime: no DTD, no resolver.
   - from: "Uicheck-Core"
     to: ["N:System.Xml"]
     principle: "the-run-reads-the-test-results"
   # A run runs the tests the park wrote: it reads their categories and names the way the
-  # park checks them (M3).
+  # park checks them.
   - from: "Uicheck-Core"
     to: ["N:Uicheck.Core.Park"]
     principle: "the-run-runs-the-parked-tests"
   # A check runs a compiled plan: the feedback loop stands on the plan runner, never the other
-  # way round (sy11a/sy11a_uicheck#202).
+  # way round.
   - from: "Uicheck-Core"
     to: ["N:Uicheck.Core.Plan"]
     principle: "the-check-runs-the-plan"
@@ -194,8 +190,8 @@ rules:
     to: ["@dotnet-host"]
     principle: "one-process-host-io"
   # A parked test replays its steps with the page work of the core and of the layers
-  # compiled into the executable, never through the executable itself (decision 0002 B11).
-  # One form (#45): the namespaces it uses, by name, not the whole layers.
+  # compiled into the executable, never through the executable itself.
+  # One form: the namespaces it uses, by name, not the whole layers.
   - from: "Uicheck-Testing"
     to:
       - "N:Uicheck.Core"
@@ -207,7 +203,7 @@ rules:
       - "N:Uicheck.Acuui"
     principle: "parked-tests-share-the-page-work"
   # The baseline helpers compare pictures as diff-shot does and write the received files
-  # as park writes its files (decision 0002 B11).
+  # as park writes its files.
   - from: "Uicheck-Testing"
     to: ["N:Uicheck.Core.Shots", "N:Uicheck.Core.Park"]
     principle: "parked-tests-share-the-page-work"
@@ -216,7 +212,7 @@ rules:
     to: ["N:Microsoft.Playwright", "N:NUnit.Framework"]
     principle: "parked-tests-run-in-nunit"
   # The template of a parkDir (tests/Uicheck.Parked.Template): the tests uicheck park writes
-  # stand on Uicheck.Testing and NUnit only (decision 0002 B8, B11).
+  # stand on Uicheck.Testing and NUnit only.
   - from: "Uicheck-Parked"
     to: ["Uicheck-Testing", "N:NUnit.Framework", "@dotnet-core"]
     principle: "parked-tests-run-in-nunit"

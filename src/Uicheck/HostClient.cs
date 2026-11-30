@@ -7,8 +7,7 @@ using Uicheck.Core.Output;
 
 namespace Uicheck.Cli;
 
-// The client of the host: it talks to the pipe of the site and sends one request
-// (decision 0002 B1).
+// The client of the host: it talks to the pipe of the site and sends one request.
 internal sealed class HostClient
 {
     // The name of the command that stops the host.

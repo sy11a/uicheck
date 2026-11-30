@@ -9,7 +9,7 @@ using Xunit;
 namespace Uicheck.Core.Tests.Run;
 
 // The reader of the test results file, on hand-written documents of the shape the trx logger writes. No real file of
-// the logger is available to the small tier: the exit test of M3 produces one.
+// the logger is available to the small tier: the exit test of the run produces one.
 public sealed class TrxReaderTests
 {
     private const string Ns = TrxText.Ns;

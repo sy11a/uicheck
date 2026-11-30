@@ -6,7 +6,7 @@ using Uicheck.Core.Park;
 namespace Uicheck.Core.Run;
 
 /// <summary>
-/// The answers of <c>uicheck run</c>, each one line (decision 0002 B2): the usage lines, the
+/// The answers of <c>uicheck run</c>, each one line: the usage lines, the
 /// stale refusal, the failed build, the run without results, the timeout and the result of the
 /// tests. Only counts, categories, checked names, durations, the quoted first line of a
 /// message, a relative place in a parked file and the paths of the log and of the traces reach
@@ -301,7 +301,7 @@ public static class RunAnswer
     }
 
     /// <summary>
-    /// The result of the tests, as a list (decision 0002 B2): the summary, then one item per
+    /// The result of the tests, as a list: the summary, then one item per
     /// test, the failures first and then the order of the run (a category without a test is
     /// one <c>NONE &lt;c&gt;</c> item in its place). The top items show, the rest spill, one line
     /// per item. Exit 0 when every test passed, 1 otherwise; when no category has a test, the

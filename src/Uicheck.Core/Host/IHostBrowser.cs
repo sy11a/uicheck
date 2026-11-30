@@ -3,8 +3,8 @@ using Microsoft.Playwright;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// The browser of the host: one Chromium for all the sessions of a site (decision 0002
-/// B1, B14). The browser of the host lives in its own namespace, and the host holds it
+/// The browser of the host: one Chromium for all the sessions of a site. The
+/// browser of the host lives in its own namespace, and the host holds it
 /// through this contract.
 /// </summary>
 [CLSCompliant(false)]

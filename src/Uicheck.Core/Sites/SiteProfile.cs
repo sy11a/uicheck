@@ -2,7 +2,7 @@ namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// A site: where it is, which layer reads it, which browser opens it, how one signs in
-/// to it and how long its host stays up without a request (decision 0002 B4).
+/// to it and how long its host stays up without a request.
 /// </summary>
 public sealed record SiteProfile
 {
@@ -54,13 +54,13 @@ public sealed record SiteProfile
     /// <summary>
     /// The directory where the tests of the site are parked: a rooted path without control
     /// characters. Null when the profile does not name one. The reader does not look
-    /// whether it exists: the guard of the park does (decision 0002 B8).
+    /// whether it exists: the guard of the park does.
     /// </summary>
     public string? ParkDir { get; init; }
 
     /// <summary>
-    /// Tells whether a plan run of the site files an ask for a step whose address missed
-    /// (execution contract, section 5.1). False when the profile does not say.
+    /// Tells whether a plan run of the site files an ask for a step whose address missed.
+    /// False when the profile does not say.
     /// </summary>
     public bool Ask { get; init; }
 }

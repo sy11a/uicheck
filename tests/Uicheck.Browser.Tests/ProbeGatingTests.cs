@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Login probe gating (decision 0002 B4).
+// Login probe gating.
 public sealed class ProbeGatingTests
 {
     [Fact]

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #137: act on the actions of a screen. TB301000 of the fixture has the shape of a real Acumatica screen (the
+// Act on the actions of a screen. TB301000 of the fixture has the shape of a real Acumatica screen (the
 // toolbar actions in allActions, icon buttons [data-cmd="<actionName>"] without a name, no element with the id of an
 // action, a hidden copy of Save before the visible one); each click posts to a route of its own, which the fixture
 // records. SO301000 keeps the old shape: its Save is the element #save.

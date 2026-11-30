@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Uicheck.Fixture;
 
-// FV301000 (issue #143): a fake Modern UI screen whose form fields have the shape of a real one. The id of a field in
+// FV301000: a fake Modern UI screen whose form fields have the shape of a real one. The id of a field in
 // the wrapper names a wrapper div around the control, not the control: the value is in the one form control inside it
 // (a qp-selector input that shows the displayed text, a qp-check-box checkbox, a date editor input next to its
 // button). The visible label of such a field names the wrapper div in its for, and a div is not labelable: the control

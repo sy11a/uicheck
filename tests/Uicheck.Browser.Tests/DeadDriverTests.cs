@@ -183,7 +183,7 @@ public sealed class DeadDriverTests
 
     // The unexplained failure is a real failure of Playwright in a command: on /__trap the tag of #crashed is read by a
     // getter of the page that throws (its words decide nothing, FailureMapTests). A selector the browser refuses is
-    // explained (issue #138) and never asks the driver: SelectorErrorTests.
+    // explained and never asks the driver: SelectorErrorTests.
     [Theory]
     [InlineData("/__trap", "css:#plain", "get", "css:#crashed")]
     [InlineData("/", "css:#desc", "set", "css:#status", "x")]

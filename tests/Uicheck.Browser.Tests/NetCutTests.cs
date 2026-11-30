@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Fix #33 for the net of the host: a request that failed stays in the table as failed, and a mark is a cut (a request
+// For the net of the host: a request that failed stays in the table as failed, and a mark is a cut (a request
 // that started before it never comes back to the table, even when it answers after it). The net lab of the fixture
 // (/__netpage) fetches a slow route, a route that cuts its connection, a route the page aborts and a port that refuses.
 public sealed class NetCutTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>

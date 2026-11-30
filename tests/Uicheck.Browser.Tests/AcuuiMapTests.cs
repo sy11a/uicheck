@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// map: the views, fields and actions of a screen (decision 0002 B5).
+// map: the views, fields and actions of a screen.
 public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixture<LoggedInAcuuiLab>
 {
     private readonly LabHost _lab = fixture.Lab;
@@ -52,7 +52,7 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
             int.Parse(name[..name.IndexOf('-', StringComparison.Ordinal)], CultureInfo.InvariantCulture));
 
         string[] lines = (await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)).Split('\n');
-        // 23 fields, the actions line, then the three net routes (issue #223).
+        // 23 fields, the actions line, then the three net routes.
         Assert.Equal(27, lines.Length);
         Assert.Equal("actions: Save", lines[^4]);
         Assert.Contains(lines, line => line.StartsWith("Doc.F01 edDoc-F01 p\"Field 01\"", StringComparison.Ordinal));
@@ -66,7 +66,7 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
         Assert.Contains("actions: Save", more.Line, StringComparison.Ordinal);
     }
 
-    // The spill ends with the net routes of the screen on the site, after the actions line (issue #223). The lab site
+    // The spill ends with the net routes of the screen on the site, after the actions line. The lab site
     // is at the root of its origin: the base of the glob is empty.
     [Fact]
     public async Task Map_ASpill_EndsWithTheNetRoutesAfterTheActionsAsync()
@@ -98,7 +98,7 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
         Assert.DoesNotContain("spilled", reply.Line, StringComparison.Ordinal);
     }
 
-    // A map of 20 or fewer lines answers the summary alone: no spill, no route (issue #223).
+    // A map of 20 or fewer lines answers the summary alone: no spill, no route.
     [Fact]
     public async Task Map_ASmallMap_AnswersTheSummaryWithoutRoutesAsync()
     {

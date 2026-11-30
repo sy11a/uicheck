@@ -6,10 +6,10 @@ using Xunit;
 
 namespace Uicheck.Cli.Fault.Tests;
 
-// The write guard of `uicheck check run` end to end (docs/cases/0003-feedback-loop, section 2.4, slice S4), against a
-// real host of the site lab with the acuui layer, signed in: the save of TB301000 lands with its answer cut, then the
-// site stalls, and the open of the stall waits out its navigation timeout of 30 s. Both rows assert on the one run of
-// CutSaveRun (the same check; the watcher of the first row only counts), so the stall is waited out once.
+// The write guard of `uicheck check run` end to end, against a real host of the site lab with the acuui layer,
+// signed in: the save of TB301000 lands with its answer cut, then the site stalls, and the open of the stall waits out
+// its navigation timeout of 30 s. Both rows assert on the one run of CutSaveRun (the same check; the watcher of the
+// first row only counts), so the stall is waited out once.
 public sealed partial class CheckRunCutSaveFlowTests(CutSaveRun run) : IClassFixture<CutSaveRun>
 {
     private const string SavePath = CutSaveRun.SavePath;
@@ -31,7 +31,7 @@ public sealed partial class CheckRunCutSaveFlowTests(CutSaveRun run) : IClassFix
         Assert.Equal(1, ResultCount());
     }
 
-    // The same run, as S4 states it: the tool sends no second save, no second click and no rerun. Every save request
+    // The write guard in the same run: the tool sends no second save, no second click and no rerun. Every save request
     // that reaches the fixture carries the first click of one page load (x-click "<page>.1"), and the verdict holds one
     // attempt. The number of those requests is not the tool's: Chromium sends a POST again, with the same click, when
     // the keep-alive connection it reused is cut before any answer byte.

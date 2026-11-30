@@ -4,11 +4,10 @@ using Uicheck.Core.Plan;
 
 namespace Uicheck.Core.Check;
 
-// One run of a second route in an attempt (docs/cases/0003-feedback-loop, sections 2.2, 2.5 step
-// 2): the route, the records of its steps (a reopen's first open included), the session it ran
-// in, and what it says of its fact. A route that could not be read is a miss, never a mismatch:
-// a step that answered with no matching request, an address that missed, any reason that is no
-// prediction, a step that did not run.
+// One run of a second route in an attempt: the route, the records of its steps (a reopen's first
+// open included), the session it ran in, and what it says of its fact. A route that could not be
+// read is a miss, never a mismatch: a step that answered with no matching request, an address that
+// missed, any reason that is no prediction, a step that did not run.
 internal sealed class CheckRouteRun
 {
     internal CheckRouteRun(CheckRoute route, IReadOnlyList<StepRecord> records, string session)

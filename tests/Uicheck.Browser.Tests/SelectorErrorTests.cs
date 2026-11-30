@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #138: a selector the browser refuses to parse is the address of the agent, exit 2 "bad selector: <addr>",
+// A selector the browser refuses to parse is the address of the agent, exit 2 "bad selector: <addr>",
 // never exit 3 (the site, the login or the browser) and never a failure that asks the driver. A css: list takes one
 // prefix for the whole list; a prefix per item gets a hint.
 public sealed class SelectorErrorTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>
@@ -22,7 +22,7 @@ public sealed class SelectorErrorTests(LoggedInLab fixture) : IClassFixture<Logg
     private static string[] Command(string command, string address) =>
         command is "set" ? [command, address, "x"] : [command, address];
 
-    // The case of the issue: the toolbar of the lab page by a list with one prefix.
+    // The reported case: the toolbar of the lab page by a list with one prefix.
     [Theory]
     [InlineData("tree")]
     [InlineData("get")]

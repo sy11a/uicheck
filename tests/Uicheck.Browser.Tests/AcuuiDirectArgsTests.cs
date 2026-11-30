@@ -7,7 +7,7 @@ using Xunit;
 namespace Uicheck.Browser.Tests;
 
 // The direct answer of the layer (the rows of a grid view) answers the address alone: a second argument is
-// the usage line of the command, exit 2, and the address is not read another way (#34). The word screen of
+// the usage line of the command, exit 2, and the address is not read another way. The word screen of
 // the fixture shows the word Details once next to the grid of that view: the core would find it.
 public sealed class AcuuiDirectArgsTests(LoggedInAcuuiLab fixture) : IClassFixture<LoggedInAcuuiLab>
 {

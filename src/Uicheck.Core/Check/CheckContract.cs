@@ -6,7 +6,7 @@ namespace Uicheck.Core.Check;
 
 /// <summary>
 /// The constants of the check document <c>uicheck-check/1</c> and of its verdict
-/// <c>uicheck-verdict/1</c> (docs/cases/0003-feedback-loop, sections 2.2, 2.3, 2.7): the names of
+/// <c>uicheck-verdict/1</c>: the names of
 /// the contracts, the words of the verdicts and the caps. A check is a plan with its claim, its
 /// premises and its second routes: it lives with the plan it runs.
 /// </summary>
@@ -40,7 +40,7 @@ public static class CheckContract
     // The prefix of the session of an attempt: check-<id>-<n>.
     internal const string SessionPrefix = "check-";
 
-    // The caps of the texts of a check (claim and premise text as section 2.2, src as spec 0002).
+    // The caps of the texts of a check.
     internal const int MaxClaimChars = 200;
     internal const int MaxPremiseTextChars = 200;
     internal const int MaxSrcChars = 160;
@@ -52,7 +52,7 @@ public static class CheckContract
     internal const int MaxRoutes = 8;
     internal const int MaxRouteSteps = 10;
 
-    // The attempts and the backoff of a check: their ranges and their defaults (D6).
+    // The attempts and the backoff of a check: their ranges and their defaults.
     internal const int MinAttempts = 1;
     internal const int MaxAttempts = 3;
     internal const int DefaultAttempts = 3;
@@ -63,7 +63,7 @@ public static class CheckContract
     // The most characters of the first line of the stdout.
     internal const int MaxLineChars = 200;
 
-    // The verdicts (section 2.3).
+    // The verdicts.
     internal const string VerifiedPass = "verified-pass";
     internal const string VerifiedMismatch = "verified-mismatch";
     internal const string PremiseUnconfirmed = "premise-unconfirmed";
@@ -84,7 +84,7 @@ public static class CheckContract
     internal const string RoutesDiffer = "routes-differ";
     internal const string RouteMiss = "route-miss";
 
-    // The kinds of a verify route (section 2.2).
+    // The kinds of a verify route.
     internal const string RouteNet = "net";
     internal const string RouteField = "field";
     internal const string RouteReopen = "reopen";
@@ -102,13 +102,13 @@ public static class CheckContract
     // The time of the steps of one route, in seconds (the cleanup's own time).
     internal const int RouteSeconds = PlanContract.CleanupSeconds;
 
-    // The flags of the fact index (section 2.6).
+    // The flags of the fact index.
     internal const string FlagCrashed = "crashed";
     internal const string FlagFollows = "follows=";
     internal const string FlagExpectChanged = "expect-changed";
     internal const string FlagBasisChanged = "basis-changed";
 
-    // The next words (section 2.3).
+    // The next words.
     internal const string NextDone = "done";
     internal const string NextHuman = "human";
     internal const string NextWait = "wait";
@@ -116,13 +116,13 @@ public static class CheckContract
     internal const string NextAnswer = "answer:";
     internal const string NextObserve = "observe:";
 
-    // The triage steps (section 2.5), as the verdict file lists them.
+    // The triage steps, as the verdict file lists them.
     internal const string TriageEnvironment = "environment";
     internal const string TriageRoute = "route";
     internal const string TriageRerun = "rerun";
     internal const string TriageStable = "stable";
 
-    // The line of a check id another run holds (review of S3, finding 2): exit 4.
+    // The line of a check id another run holds: exit 4.
     internal const string BusyHead = "check busy: ";
 
     // The line of a run whose verdict lines did not reach the fact index: busy or failed.
@@ -131,7 +131,7 @@ public static class CheckContract
     // The line of a verdict file still over its cap with every cut made: it is not written.
     internal const string VerdictOverCap = "verdict file not written: over-cap";
 
-    // The evidence shots of a check (section 2.9): at most 8, each the shot of one element after
+    // The evidence shots of a check: at most 8, each the shot of one element after
     // a main step (or at the end of the main phases), never a basis of the verdict.
     internal const int MaxEvidence = 8;
     internal const string EvidenceEnd = "end";
@@ -147,7 +147,7 @@ public static class CheckContract
     // The head of the stdout line of a shot of the last attempt.
     internal const string EvidenceHead = "evidence ";
 
-    // The most characters of the block of check report (section 2.7).
+    // The most characters of the block of check report.
     internal const int MaxReportChars = 2000;
 
     // The fixed lines of check report and of its lint.
@@ -163,7 +163,7 @@ public static class CheckContract
     internal const string LintClean = "lint clean";
     internal const string LintFindings = "lint findings=";
 
-    // The verdict words and the next words, in the order the skill lists them (S9).
+    // The verdict words and the next words, in the order the skill lists them.
     internal static readonly string[] Verdicts =
         [VerifiedPass, VerifiedMismatch, PremiseUnconfirmed, Flaky, Unverified, Blocked];
 

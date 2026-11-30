@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Uicheck.Fixture.Tests;
 
-// GR301000 (issue #147): a fake Modern UI screen whose grid has the markup of the stock qp-grid template.
+// GR301000: a fake Modern UI screen whose grid has the markup of the stock qp-grid template.
 public sealed partial class GridScreenTests : IAsyncLifetime
 {
     private FixtureServer _server = null!;

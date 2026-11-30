@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #126: get <grid> counts only the data rows of the grid's own table. TS301000 of the fixture has the shapes of a
+// get <grid> counts only the data rows of the grid's own table. TS301000 of the fixture has the shapes of a
 // real screen: Transactions (tab Details, open) is a Modern UI grid (table.grid-content-table, rows tr[data-index])
 // with buffers, a new row, a row template and a footer table besides its 10 data rows; Lines is the generic shape (a
 // group row of th, a nested grid, a tfoot row besides its 4 data rows); Packages is on the closed tab Shipping, Taxes

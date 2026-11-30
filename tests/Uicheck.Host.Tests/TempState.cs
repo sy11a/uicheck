@@ -12,7 +12,7 @@ internal sealed class TempState : IDisposable
 {
     private static readonly TimeSpan _staleAfter = TimeSpan.FromDays(1);
 
-    // Dirs a test process killed before dispose left behind (#177): swept once per test process.
+    // Dirs a test process killed before dispose left behind: swept once per test process.
     private static readonly Lazy<bool> _swept = new(
         () =>
         {

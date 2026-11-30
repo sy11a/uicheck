@@ -2,7 +2,7 @@ namespace Uicheck.Testing;
 
 /// <summary>
 /// One listed match of a net step as the journal held it: the method, the status and, when
-/// the step asked for a JSON path, the value token of the answer (decision 0002 B11).
+/// the step asked for a JSON path, the value token of the answer.
 /// </summary>
 public sealed class NetExpect
 {

@@ -188,7 +188,7 @@ public sealed class PageTextTests
         Assert.EndsWith("…", shown, StringComparison.Ordinal);
     }
 
-    // ---- the cut between the text elements (fix #33) ----
+    // ---- the cut between the text elements ----
 
     // e and a combining acute accent: one text element of two characters.
     private const string Acute = "e\u0301";
@@ -273,7 +273,7 @@ public sealed class PageTextTests
         }
     }
 
-    // ---- the quote of a value of the agent (fix #33) ----
+    // ---- the quote of a value of the agent ----
 
     [Theory]
     [InlineData("", "\"\"")]

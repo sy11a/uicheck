@@ -3,7 +3,7 @@ using Uicheck.Core.Host;
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The host a plan runs through (decision Q-A): the executable sends each step to the host of the
+/// The host a plan runs through: the executable sends each step to the host of the
 /// site, with the answer captured instead of printed. The core never starts a process.
 /// </summary>
 public interface IPlanHost

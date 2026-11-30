@@ -3,8 +3,7 @@ namespace Uicheck.Core.Park;
 /// <summary>
 /// The answer of the guard on the directory of the park: the two directories it prepared
 /// and the kind of the repository it lies in, or the reason it was refused. The reason is a
-/// fixed short phrase: it never carries the text of a journal or of a page (decision 0002
-/// B8).
+/// fixed short phrase: it never carries the text of a journal or of a page.
 /// </summary>
 public sealed record ParkDirCheck
 {

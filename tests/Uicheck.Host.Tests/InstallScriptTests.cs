@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// scripts/install.sh against its header (issue #90): the arguments, the refusals of the prerequisites before any
+// scripts/install.sh against its header: the arguments, the refusals of the prerequisites before any
 // restore, the pre-check of Sy11a.Analyzers, the two failures of the restore, the version, the links of a whole run
 // and its re-run, a skill that is not ours, and a missing HOME. The checkout is a temporary git repository that holds a
 // copy of the script and the few files it reads (Uicheck.slnx, global.json, Directory.Packages.props, nuget.config),
@@ -356,7 +356,7 @@ public sealed class InstallScriptTests : IDisposable
         Assert.False(File.Exists(_dotnetCalls));
     }
 
-    // --park-dir (issue #103): after the package, one restore of Parked.csproj with the config of the park and a
+    // --park-dir: after the package, one restore of Parked.csproj with the config of the park and a
     // fresh empty global packages folder under the prefix writes packages.lock.json; obj/ and the packages folder are
     // gone after it, and the run guard of uicheck no longer misses the lock.
     [Fact]

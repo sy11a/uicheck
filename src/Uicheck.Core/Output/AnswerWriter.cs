@@ -5,7 +5,7 @@ namespace Uicheck.Core.Output;
 
 /// <summary>
 /// Writes the answers of the commands: one line, never longer than the cap, and spilled
-/// to the out directory when the answer does not fit (decision 0002 B2).
+/// to the out directory when the answer does not fit.
 /// </summary>
 public sealed class AnswerWriter
 {

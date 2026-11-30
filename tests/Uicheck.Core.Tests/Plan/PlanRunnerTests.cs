@@ -5,9 +5,9 @@ using static Uicheck.Core.Tests.Plan.PlanKit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The run of a compiled plan (section 5) through a scripted host: the order of the phases, stop and continue, the
-// 3-error breaker, the stop at exit 3, the run time and cleanup's own, within_s, a browser restart, a refused step,
-// the severity of the run's exit and the warnings of evidence and cleanup.
+// The run of a compiled plan through a scripted host: the order of the phases, stop and continue, the 3-error breaker,
+// the stop at exit 3, the run time and cleanup's own, within_s, a browser restart, a refused step, the severity of the
+// run's exit and the warnings of evidence and cleanup.
 public sealed class PlanRunnerTests
 {
     private const string Open = "{\"id\":\"s1\",\"cmd\":\"open\",\"addr\":\"SO301000\"}";
@@ -355,8 +355,7 @@ public sealed class PlanRunnerTests
     }
 
     // A page value whose number overflows decimal is a fail of its step; the run goes on to evidence and ends with an
-    // exit, never with an exception (security review, finding 1). No step passed and nothing was written: the cleanup is
-    // skipped, why no-pass (D4).
+    // exit, never with an exception. No step passed and nothing was written: the cleanup is skipped, why no-pass.
     [Fact]
     public async Task Run_NumberThatOverflows_FailsTheStepAndTheRunEndsAsync()
     {
@@ -372,7 +371,7 @@ public sealed class PlanRunnerTests
     }
 
     // Any exception out of the judgement of an answer becomes an error record of its step; the run still ends. The read
-    // was no write and nothing passed: the cleanup is skipped, why no-pass (D4).
+    // was no write and nothing passed: the cleanup is skipped, why no-pass.
     [Fact]
     public async Task Run_JudgementThatThrows_IsAnErrorRecordAndTheRunEndsAsync()
     {

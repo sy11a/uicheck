@@ -7,9 +7,9 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Park;
 
-// The park command (decision 0002 B8): the selected steps of a journal become a parked test in parked/pending/ of the
-// directory of the park. Everything is checked before anything is written, and the only new files are the test and
-// the baselines, under parked/pending/.
+// The park command: the selected steps of a journal become a parked test in parked/pending/ of the directory of the
+// park. Everything is checked before anything is written, and the only new files are the test and the baselines, under
+// parked/pending/.
 public sealed partial class ParkCommandTests : IDisposable
 {
     private static readonly UTF8Encoding _strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -123,7 +123,7 @@ public sealed partial class ParkCommandTests : IDisposable
         Assert.EndsWith("// step 3 act", body[1], StringComparison.Ordinal);
     }
 
-    // --- a net step and the open before the range (fix #45 item 2) ---
+    // --- a net step and the open before the range ---
 
     // The net of the host held the requests since the open of step 1; the test would count those since its own first
     // open. Fails on 848a290 (Ok).
@@ -217,7 +217,7 @@ public sealed partial class ParkCommandTests : IDisposable
         Assert.Equal("step 4 net needs the steps since the last mark", Run(_world.Arguments(steps: "4-6")).Line);
     }
 
-    // --- a cache clear in the range (fix #45 round 2, item 1): the reset of the net, as a mark ---
+    // --- a cache clear in the range: the reset of the net, as a mark ---
 
     // open, act, cache clear, act, net: the cache clear is replayed as the reset of the net; its comment names cache
     // and no argument of the step reaches the source. Fails on 7165f5c (skipped, no MarkAsync).

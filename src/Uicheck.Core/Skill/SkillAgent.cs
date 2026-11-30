@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Skill;
 
 /// <summary>
-/// The agent a skill is installed for (decision 0002 B9).
+/// The agent a skill is installed for.
 /// </summary>
 public enum SkillAgent
 {

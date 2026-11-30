@@ -3,7 +3,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// A command the host runs (decision 0002 B6). The table of the host grows with the
+/// A command the host runs. The table of the host grows with the
 /// commands of the site layers.
 /// </summary>
 public interface IHostCommand

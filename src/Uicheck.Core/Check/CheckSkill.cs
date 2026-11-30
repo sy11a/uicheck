@@ -3,7 +3,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Check;
 
 /// <summary>
-/// The orchestrator section of the core skill (docs/cases/0003-feedback-loop, slice S9), made from
+/// The orchestrator section of the core skill, made from
 /// the constants of the check: the verdict words, what each next word asks of the orchestrator,
 /// and the fixed rules. The core <c>SKILL.md</c> holds this text word for word; a test compares them.
 /// </summary>

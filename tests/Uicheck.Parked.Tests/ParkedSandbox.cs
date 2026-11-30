@@ -31,7 +31,7 @@ internal sealed class ParkedSandbox : IDisposable
 
     public string Config { get; }
 
-    // The root of the state of the sites (UICHECK_STATE_DIR, #32).
+    // The root of the state of the sites (UICHECK_STATE_DIR).
     public string StateRoot { get; }
 
     // The state directory of the site lab: the directory of its name below the root.

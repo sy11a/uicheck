@@ -1,7 +1,7 @@
 using Microsoft.Playwright;
 
 // The error page and the one retry of a navigation are shared by the commands of the browser
-// and the login probe (#194): they live with the sites, which every namespace of the core may use.
+// and the login probe: they live with the sites, which every namespace of the core may use.
 namespace Uicheck.Core.Sites;
 
 /// <summary>
@@ -63,7 +63,7 @@ internal static class ErrorPageCommit
     /// that just started (or a loaded host) fails its first connections: refused, dropped,
     /// reset. The failure of the second try is the failure of the navigation. An aborted
     /// navigation keeps its own way, a timeout is no failed connection, and a page that
-    /// closed has nothing to go to: each of them goes on at once (#162, #184, #194).
+    /// closed has nothing to go to: each of them goes on at once.
     /// </summary>
     /// <typeparam name="T">The result of the navigation.</typeparam>
     /// <param name="page">The page that navigates.</param>

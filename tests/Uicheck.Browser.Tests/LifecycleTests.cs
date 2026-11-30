@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// The browser dies: the next command starts it again (decision 0002 B1, B14).
+// The browser dies: the next command starts it again.
 public sealed class LifecycleTests
 {
     [Fact]

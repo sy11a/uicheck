@@ -599,7 +599,7 @@ public sealed class RunDirectoryTests
         public override DateTimeOffset GetUtcNow() => now.ToUniversalTime();
     }
 
-    // ---- the name of a trace and the place of the trace directory (M3, the trace switch) ----
+    // ---- the name of a trace and the place of the trace directory (the trace switch) ----
 
     [Theory]
     [InlineData("A", "AAsync", "A.AAsync.zip")]

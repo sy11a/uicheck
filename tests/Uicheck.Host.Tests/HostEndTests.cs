@@ -9,10 +9,10 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The end command of the host (docs/cases/0003-feedback-loop, section 2.3, objection 13, slice S3): it ends the session of
-// its request alone; the host and its other sessions go on; the next request of the name gets a fresh session, also one
-// that waited in the queue behind the end; the cap of the sessions counts the ended one as free. In process, no browser:
-// the state of a session is its mark count, and a session's browser is a stand-in that notes its close.
+// The end command of the host: it ends the session of its request alone; the host and its other sessions go on; the
+// next request of the name gets a fresh session, also one that waited in the queue behind the end; the cap of the
+// sessions counts the ended one as free. In process, no browser: the state of a session is its mark count, and a
+// session's browser is a stand-in that notes its close.
 [Collection("host")]
 public sealed partial class HostEndTests
 {

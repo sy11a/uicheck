@@ -5,7 +5,7 @@ using Uicheck.Core.Sites;
 
 namespace Uicheck.Browser.Tests;
 
-// A layer that knows nothing and keeps every default of ISiteLayer, ReadyAsync among them (#134).
+// A layer that knows nothing and keeps every default of ISiteLayer, ReadyAsync among them.
 internal sealed class DefaultReadyLayer : ISiteLayer
 {
     public string Name => "default-ready";

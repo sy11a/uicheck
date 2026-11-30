@@ -7,9 +7,9 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The orchestrator section of the core skill (docs/cases/0003-feedback-loop, sections 2.9, slice S9): the section of the
-// core SKILL.md is the one made from the constants; it holds every verdict word and every next word of the constants
-// (enumerated, not listed here), what each next word asks, the five rules and the usage of check run and check report.
+// The orchestrator section of the core skill: the section of the core SKILL.md is the one made from the constants; it
+// holds every verdict word and every next word of the constants (enumerated, not listed here), what each next word
+// asks, the five rules and the usage of check run and check report.
 // The size budget rows of the composed skill are SkillFileTests and SkillCommandTests.
 public sealed partial class CheckSkillTests
 {
@@ -61,7 +61,7 @@ public sealed partial class CheckSkillTests
         Assert.All(CheckContract.NextWords, word => Assert.Matches(Regex.Escape(word) + ": [a-z][^;.:]+[;.]", text));
     }
 
-    // The five rules of S9 and 2.9.
+    // The five rules.
     [Theory]
     [InlineData("A guess is observed first.")]
     [InlineData("Never edit an expectation after a miss: write a new premise.")]

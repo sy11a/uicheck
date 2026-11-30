@@ -3,8 +3,7 @@ using Uicheck.Core.Output;
 
 namespace Uicheck.Core.Host;
 
-// The ping command: it tells that the host runs, and how long it has been up
-// (decision 0002 B1).
+// The ping command: it tells that the host runs, and how long it has been up.
 internal sealed class PingCommand : IHostCommand
 {
     /// <inheritdoc/>

@@ -3,7 +3,7 @@ using Uicheck.Core.Output;
 
 namespace Uicheck.Core.Host;
 
-// The queue of the host: one command at a time (decision 0002 B14). A command that waits
+// The queue of the host: one command at a time. A command that waits
 // too long answers that the host is busy.
 internal sealed class HostQueue : IDisposable
 {

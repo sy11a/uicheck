@@ -8,8 +8,8 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Acuui;
 
 /// <summary>
-/// The map command: the views, fields and actions of a screen, from its wrapper
-/// (decision 0002 B5). The summary is the answer; a long map spills to the out directory,
+/// The map command: the views, fields and actions of a screen, from its wrapper. The summary
+/// is the answer; a long map spills to the out directory,
 /// followed by the <c>net</c> routes of the screen.
 /// </summary>
 internal sealed class AcuuiMapCommand : Uicheck.Core.Browser.BrowserCommand

@@ -4,9 +4,8 @@ using static Uicheck.Core.Tests.Check.CheckKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The rules of a check beyond its schema (docs/cases/0003-feedback-loop, sections 2.2, 2.4, D8, slice S3): each breach
-// refuses the whole check with one "check refused: " line; the before-read rule refuses nothing, it caps the best verdict
-// at no-before, and "before": "none" lifts the cap.
+// The rules of a check beyond its schema: each breach refuses the whole check with one "check refused: " line; the
+// before-read rule refuses nothing, it caps the best verdict at no-before, and "before": "none" lifts the cap.
 public sealed class CheckValidatorTests
 {
     private const string P1 = "\"premises\":[{\"id\":\"p1\",\"text\":\"t\",\"basis\":\"code\",\"src\":\"\"}]";
@@ -68,8 +67,8 @@ public sealed class CheckValidatorTests
         Assert.Equal("check refused: verify 1: step v2 is not a read (get net errors find cache)", Refusal(json));
     }
 
-    // Review 2, finding 2: a route whose steps hold no expectation (any exit 0 agrees), only an exit, or compare only
-    // errors or cache says nothing of the fact: refused with its line, so it can never stand for a verified-pass.
+    // A route whose steps hold no expectation (any exit 0 agrees), only an exit, or compare only errors or cache says
+    // nothing of the fact: refused with its line, so it can never stand for a verified-pass.
     [Theory]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"get\",\"addr\":\"X\"}")]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"exit\":0}}")]
@@ -84,8 +83,8 @@ public sealed class CheckValidatorTests
         Assert.Equal("check refused: verify 1: no step compares an answer of the fact (errors and cache do not count)", Refusal(json));
     }
 
-    // Review 3, route residual: an expectation every answer meets (a find of at least 0 matches, a get of at least 0 rows)
-    // compares nothing: alone on its route it is refused with the same line, exit 2 (a refusal of the check file).
+    // An expectation every answer meets (a find of at least 0 matches, a get of at least 0 rows) compares nothing:
+    // alone on its route it is refused with the same line, exit 2 (a refusal of the check file).
     [Theory]
     [InlineData(FindMinZero)]
     [InlineData(GetMinRowsZero)]
@@ -230,7 +229,7 @@ public sealed class CheckValidatorTests
         Assert.Null(check.CapStep);
     }
 
-    // D8: an act marked "effect": "read" changes nothing on the server: no write, no before-read needed.
+    // An act marked "effect": "read" changes nothing on the server: no write, no before-read needed.
     [Fact]
     public void Cap_ActMarkedEffectReadBetween_IsNoWriteAndNeedsNoBeforeRead()
     {
@@ -240,7 +239,7 @@ public sealed class CheckValidatorTests
         Assert.Null(check.Cap);
     }
 
-    // D8: the effect is never inferred: the same act unmarked is a write.
+    // The effect is never inferred: the same act unmarked is a write.
     [Fact]
     public void Cap_UnmarkedActBetween_IsAWrite()
     {
@@ -254,8 +253,8 @@ public sealed class CheckValidatorTests
     [Fact]
     public void Cap_PlanWithNoWrite_IsNone() => Assert.Null(Compiled(Doc()).Cap);
 
-    // Spec silent; pinned: the wait of an expectation is not part of the fact it states, so two reads that differ only
-    // in within_s state the same fact and the earlier one is no before-read.
+    // Pinned: the wait of an expectation is not part of the fact it states, so two reads that differ only in within_s
+    // state the same fact and the earlier one is no before-read.
     [Fact]
     public void Cap_EarlierReadDifferingOnlyInItsWait_IsNoBefore()
     {

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #33: a browser that cannot be launched. The profile names a channel of Chromium that Playwright does not know:
+// A browser that cannot be launched. The profile names a channel of Chromium that Playwright does not know:
 // the launch of the real host browser fails, with no seam in the product.
 public sealed class LaunchFailureTests
 {

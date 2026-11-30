@@ -7,8 +7,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The base of the commands that work on one element of the page: they resolve the
-/// address of the element, wait for it, and then do their work on it (decision 0002 B5,
-/// B6).
+/// address of the element, wait for it, and then do their work on it.
 /// </summary>
 public abstract class ElementCommand : BrowserCommand
 {
@@ -75,7 +74,7 @@ public abstract class ElementCommand : BrowserCommand
     /// <summary>
     /// Runs the work of an element command on a page without a session: the address is
     /// resolved and waited for, the work runs on the first element, and the answer says
-    /// how many there were. A parked test replays its steps this way (decision 0002 B11).
+    /// how many there were. A parked test replays its steps this way.
     /// The caller owes the probe of the login and the map of the exceptions that
     /// <see cref="BrowserCommand"/> gives the host.
     /// </summary>

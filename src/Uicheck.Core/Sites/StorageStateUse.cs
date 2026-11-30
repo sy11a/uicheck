@@ -2,7 +2,7 @@ namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// The state of the login of a site, read for use: the file with the cookies of the user,
-/// or the reason why it may not be used (decision 0002 B4).
+/// or the reason why it may not be used.
 /// </summary>
 public sealed record StorageStateUse
 {

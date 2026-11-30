@@ -5,7 +5,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The get command: it reads the value of an element of the page (decision 0002 B6).
+/// The get command: it reads the value of an element of the page.
 /// </summary>
 public sealed class GetCommand : ElementCommand
 {
@@ -35,7 +35,7 @@ public sealed class GetCommand : ElementCommand
 
     /// <summary>
     /// Reads the element of a resolved address: its value, quoted as text of the page. The
-    /// work of the get command, in a session or on the page of a parked test (decision 0002 B11).
+    /// work of the get command, in a session or on the page of a parked test.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <returns>The answer of the get.</returns>

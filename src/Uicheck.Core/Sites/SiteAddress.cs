@@ -3,8 +3,8 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Sites;
 
 /// <summary>
-/// The address of a site: the part of its URL that may reach an answer (decision 0002
-/// B4). The rest of a URL may carry tokens, and it never leaves the process.
+/// The address of a site: the part of its URL that may reach an answer.
+/// The rest of a URL may carry tokens, and it never leaves the process.
 /// </summary>
 internal static class SiteAddress
 {
@@ -46,7 +46,7 @@ internal static class SiteAddress
 
     /// <summary>
     /// The answer of a site whose page did not come in time: the name of the host, and
-    /// nothing else. A slow site may answer the next try (#194).
+    /// nothing else. A slow site may answer the next try.
     /// </summary>
     /// <param name="uri">The URL of the site.</param>
     /// <returns>The answer of the caller.</returns>

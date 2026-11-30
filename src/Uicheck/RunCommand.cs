@@ -9,8 +9,8 @@ using Uicheck.Core.Sites;
 
 namespace Uicheck.Cli;
 
-// The run command: the parked tests of the screens, or of all of them, after the stale check
-// (M3). It runs outside the pipeline of the command line, as the host does: the pipeline takes
+// The run command: the parked tests of the screens, or of all of them, after the stale check.
+// It runs outside the pipeline of the command line, as the host does: the pipeline takes
 // the signals of the terminal itself and ends the process two seconds after them, and a run
 // must kill its tests and delete its transient folders before the process leaves.
 internal sealed class RunCommand
@@ -66,7 +66,7 @@ internal sealed class RunCommand
             DefaultValueFactory = _ => RunExecution.DefaultTimeoutSeconds,
         };
 
-        Command command = new("run") { Description = "Runs the parked tests of screens after the stale check (M3)." };
+        Command command = new("run") { Description = "Runs the parked tests of screens after the stale check." };
         command.Add(screens);
         command.Add(all);
         command.Add(allowStale);

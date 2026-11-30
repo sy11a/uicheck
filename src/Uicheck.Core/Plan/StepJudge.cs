@@ -4,9 +4,9 @@ using Uicheck.Core.Park;
 
 namespace Uicheck.Core.Plan;
 
-// The comparison of the answer of a step with its expectation (section 2, section 5): exit 3 and
+// The comparison of the answer of a step with its expectation: exit 3 and
 // 4 that the step did not expect are errors; any other difference is a fail, named by its why.
-// Every why is a word of the reason table (docs/cases/0003-feedback-loop, section 2.1); inside a
+// Every why is a word of the reason table; inside a
 // check the rows that hold there alone apply too (an open with a server error, a busy host, a
 // lost login, an ambiguous address), and plan run keeps the words it printed before.
 internal static class StepJudge
@@ -46,7 +46,7 @@ internal static class StepJudge
             : StepVerdict.Fail(AnswerReading.Miss(line) ?? Reason.Exit, "exit 0");
     }
 
-    // D5: inside a check, an open answered with a status 500-599 is the site's error, unless the
+    // Inside a check, an open answered with a status 500-599 is the site's error, unless the
     // step expects a status. Plain open and plan run keep exit 0.
     private static bool IsSiteError(PlanStep step, int code, string line, bool inCheck)
     {
@@ -67,7 +67,7 @@ internal static class StepJudge
         };
     }
 
-    // What a step wants, for the verdict file of a check (section 2.7): the want of its
+    // What a step wants, for the verdict file of a check: the want of its
     // expectation also when it passed; null for a step that expects nothing of its answer.
     internal static string? Want(PlanStep step)
     {
@@ -127,7 +127,7 @@ internal static class StepJudge
         };
     }
 
-    // An open that expects a status (D5): the status its answer names is that one.
+    // An open that expects a status: the status its answer names is that one.
     private static StepVerdict Open(PlanExpect expect, string line)
     {
         return expect.Status is not { } status || Reason.OpenStatus(line) == status

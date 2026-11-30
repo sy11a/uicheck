@@ -1,6 +1,6 @@
 # Windows acceptance harness
 
-This harness runs the 40 items of `docs/cases/0001-uicheck/windows-run.md` that the test suite does not cover. It is
+This harness runs the 40 items of uicheck's Windows checklist that the test suite does not cover. It is
 meant for a Windows 11 machine with Windows PowerShell 5.1, `dotnet` (default `C:\dotnet`, or `DOTNET_ROOT`), and a
 checkout of this repository that has been restored and built once (the harness builds the fixture host and packs
 `Uicheck.Testing` from it, with `--no-restore` when the project is restored already).

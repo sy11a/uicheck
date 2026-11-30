@@ -6,7 +6,7 @@ namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// The login of a site: the browser that the operator signs in by hand, and the check of
-/// a login that is already there (decision 0002 B4).
+/// a login that is already there.
 /// </summary>
 public static class SiteLogin
 {

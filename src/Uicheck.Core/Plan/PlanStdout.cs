@@ -5,7 +5,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The stdout of a run (section 3), TAP14-shaped: the summary line (at most 200 characters), then
+/// The stdout of a run, TAP14-shaped: the summary line (at most 200 characters), then
 /// one line per failed or errored step of pre and steps (at most 300 characters each, at most 5),
 /// then <c>+N more: &lt;path&gt;</c>; the whole capped by <c>limits.out_chars</c>.
 /// </summary>

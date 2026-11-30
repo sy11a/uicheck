@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Browser;
 
-// Issue #138: the failures that say the browser refused to parse a selector. Only a failure of Playwright that is not a
+// The failures that say the browser refused to parse a selector. Only a failure of Playwright that is not a
 // timeout counts; the exceptions of Playwright are made by name (this tier names no Playwright symbol).
 public sealed class SelectorErrorTests
 {

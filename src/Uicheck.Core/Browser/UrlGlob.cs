@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The glob of a path: it matches the path of a URL (decision 0002 B7). A star is a run
+/// The glob of a path: it matches the path of a URL. A star is a run
 /// without a slash, two stars are any run, and a question mark is one character. A glob
 /// that starts with a slash matches the whole path; a glob that starts with another
 /// thing matches anywhere in the path.

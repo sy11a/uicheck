@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// The layer has the site of the profile from the start of the host (#34): a get of a layer address,
+// The layer has the site of the profile from the start of the host: a get of a layer address,
 // the cache and the build marker answer through the layer before any open or map of the host.
 public sealed partial class AcuuiSiteStartTests
 {

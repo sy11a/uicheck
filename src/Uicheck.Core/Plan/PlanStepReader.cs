@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Uicheck.Core.Plan;
 
-// The reading of one step of a plan and of its expectation (section 2): the command must be on
+// The reading of one step of a plan and of its expectation: the command must be on
 // the allow-list, the step holds exactly the fields its command takes, and the expectation only
 // the keys that apply to its command.
 internal static class PlanStepReader
@@ -11,8 +11,8 @@ internal static class PlanStepReader
     private static readonly string[] _stepKeys =
         ["id", "cmd", "addr", "value", "glob", "path", "expect", "src", "keep", "intent"];
 
-    // The keys a step of the plan of a check may hold besides (docs/cases/0003-feedback-loop,
-    // section 2.2): the premise it rests on, and the effect of an act. A plan run refuses both.
+    // The keys a step of the plan of a check may hold besides: the premise it rests on, and the
+    // effect of an act. A plan run refuses both.
     private static readonly string[] _checkStepKeys = [.. _stepKeys, "premise", "effect"];
 
     // The keys of an expectation, for every command and for each command.
@@ -182,7 +182,7 @@ internal static class PlanStepReader
     // The rules of an expectation that hold for one command alone.
     private static void CheckOfCommand(PlanExpect read, PlanStep step, string where)
     {
-        // An open names the status of its page from 400 on only (D5: the status it expects is
+        // An open names the status of its page from 400 on only (the status it expects is
         // a page the site answers with an error).
         if (step.Command is "open" && read.Status is < 400)
         {

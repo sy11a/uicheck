@@ -7,7 +7,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Host;
 
 // The dispatcher of the host: it reads a request, runs the command in the queue of the
-// host and writes the answer back (decision 0002 B1, B2, B14).
+// host and writes the answer back.
 internal sealed class HostDispatcher
 {
     // The number of characters of the name of a command the host does not know that go

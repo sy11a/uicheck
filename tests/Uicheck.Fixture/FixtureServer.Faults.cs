@@ -1,6 +1,6 @@
 namespace Uicheck.Fixture;
 
-// The fault switches of the feedback loop (spec 0003, S2) as members; FaultSwitches holds them and serves their control
+// The fault switches of the feedback loop as members; FaultSwitches holds them and serves their control
 // routes. ResetSwitchesAsync (POST /__reset) turns every one off.
 public sealed partial class FixtureServer
 {

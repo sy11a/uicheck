@@ -3,7 +3,7 @@ using Uicheck.Core.Host;
 
 namespace Uicheck.Cli;
 
-// The owner of the state directory (decision 0002 B4): only the owner of a directory may
+// The owner of the state directory: only the owner of a directory may
 // change it, so the owner of the directory is the user that runs now. The core does not
 // ask the process about itself: the layer that owns the process reads the owner and
 // gives it to the guard.

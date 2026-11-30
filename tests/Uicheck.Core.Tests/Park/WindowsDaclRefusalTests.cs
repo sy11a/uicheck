@@ -5,10 +5,9 @@ using Entry = (string Sid, int Rights, bool IsInherited, bool InheritOnly, bool 
 
 namespace Uicheck.Core.Tests.Park;
 
-// The decision of the rule of a directory of the park on Windows (#74), on plain values: it needs no Windows type, so
-// it runs here. The owner must be the user (on an ancestor also LocalSystem, Administrators or TrustedInstaller), and
-// no allow entry may grant a right of the scope to an account that is neither the user, nor LocalSystem, nor
-// Administrators.
+// The decision of the rule of a directory of the park on Windows, on plain values: it needs no Windows type, so it runs
+// here. The owner must be the user (on an ancestor also LocalSystem, Administrators or TrustedInstaller), and no allow
+// entry may grant a right of the scope to an account that is neither the user, nor LocalSystem, nor Administrators.
 public sealed class WindowsDaclRefusalTests
 {
     private const string User = "S-1-5-21-1000000000-2000000000-3000000000-1001";

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// #194: the login probe tells a site that did not answer in time (site timeout, exit 4) from a failed connection, which
+// The login probe tells a site that did not answer in time (site timeout, exit 4) from a failed connection, which
 // goes once more after 2 s (site unavailable, exit 3, when the second try fails too). The probe runs here as
 // `uicheck login <site> --check` runs it (SiteLogin.CheckAsync), on the login state of the lab and a probe URL of the
 // row, with a short probe time. Counted in the requests of the probe page the fixture saw: the browser of the check is

@@ -6,8 +6,8 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The browser of the host: one Chromium for all the sessions of a site (decision 0002
-/// B1, B14). It starts when the first command of the browser asks for it, and it is
+/// The browser of the host: one Chromium for all the sessions of a site. It
+/// starts when the first command of the browser asks for it, and it is
 /// launched again when it dies.
 /// </summary>
 /// <remarks>

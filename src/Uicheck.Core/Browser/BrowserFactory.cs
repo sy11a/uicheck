@@ -6,7 +6,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The maker of the browser of the host: it gives the browser of the host and the
-/// commands of it (decision 0002 B4, B6). The layer that owns the process asks for it
+/// commands of it. The layer that owns the process asks for it
 /// and the host takes it from its options: nothing registers itself behind the back of
 /// the host.
 /// </summary>

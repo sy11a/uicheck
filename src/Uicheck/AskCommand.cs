@@ -7,7 +7,7 @@ using Uicheck.Core.Sites;
 
 namespace Uicheck.Cli;
 
-// The commands of the ask queue (docs/cases/0002-execution-contract, section 5.1): asks lists the
+// The commands of the ask queue: asks lists the
 // open asks of a site, answer answers one with an entry file, declines it (--none) or cancels it
 // (--cancel). One line each; the text of a file or a page never comes back on the console.
 internal static class AskCommand

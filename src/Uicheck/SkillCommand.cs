@@ -8,8 +8,8 @@ using Uicheck.Core.Skill;
 
 namespace Uicheck.Cli;
 
-// The skill command: it installs the skill of the tool where an agent finds it
-// (decision 0002 B9). The command runs in the client itself: it does not use the host.
+// The skill command: it installs the skill of the tool where an agent finds it.
+// The command runs in the client itself: it does not use the host.
 internal static class SkillCommand
 {
     // The line of an install command line that names no agent.
@@ -66,7 +66,7 @@ internal static class SkillCommand
         });
         install.SetAction(result => Run(result, new(claude, openCode, directory, force, block, site)));
 
-        Command skill = new("skill") { Description = "The skill of the tool for an agent (decision 0002 B9)." };
+        Command skill = new("skill") { Description = "The skill of the tool for an agent." };
         skill.Add(install);
         rootCommand.Add(skill);
     }

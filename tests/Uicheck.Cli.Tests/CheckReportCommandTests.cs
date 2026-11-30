@@ -2,9 +2,9 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// The evidence items and `uicheck check report` through the entry point, with no site behind it (docs/cases/0003-feedback-
-// loop, sections 2.7, 2.9, slice S8): a refused evidence item is exit 2 with its one line and runs nothing; check report's
-// fixed lines and exit codes, and --site naming the state directory it reads.
+// The evidence items and `uicheck check report` through the entry point, with no site behind it: a refused evidence
+// item is exit 2 with its one line and runs nothing; check report's fixed lines and exit codes, and --site naming the
+// state directory it reads.
 [Collection("console")]
 public sealed class CheckReportCommandTests
 {

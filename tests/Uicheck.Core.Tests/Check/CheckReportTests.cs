@@ -12,11 +12,11 @@ using static Uicheck.Core.Tests.Check.CheckKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// check report and its lint (docs/cases/0003-feedback-loop, sections 2.7, 2.9, slice S8) on verdict files written by
-// check runs through scripted hosts whose requests are journaled as the host journals them: the block per verdict kind
-// (times, hashes, nonces and temp paths masked), page text that stays quoted, the 2,000-character cap with its cuts, the
-// latest verdict of an id, the fixed lines, and the lint of the result files, the pictures, the check file and the
-// journal (review finding 8: an earlier run's identical journal line never satisfies a later run).
+// check report and its lint on verdict files written by check runs through scripted hosts whose requests are journaled
+// as the host journals them: the block per verdict kind (times, hashes, nonces and temp paths masked), page text that
+// stays quoted, the 2,000-character cap with its cuts, the latest verdict of an id, the fixed lines, and the lint of
+// the result files, the pictures, the check file and the journal (an earlier run's identical journal line never
+// satisfies a later run).
 public sealed partial class CheckReportTests : IDisposable
 {
     private const string Claim = "Remove Hold moves an SO from On Hold to Open";
@@ -36,7 +36,7 @@ public sealed partial class CheckReportTests : IDisposable
         _shots.Dispose();
     }
 
-    // ---- the block (2.7) ----
+    // ---- the block ----
 
     // The block per verdict kind: the verdict line (line 1 of the run without its path), claim, premises with basis and
     // src, predicted vs seen per judged step, how verified, attempts with reasons, evidence paths, unknown, paths.
@@ -136,8 +136,8 @@ public sealed partial class CheckReportTests : IDisposable
         }
     }
 
-    // Review 2, finding 12: want is the agent's own text and is quoted as such: a want of x seen=p"Open" stays inside its
-    // quotes, so the item line has one seen= of its own, the page's, after it.
+    // Want is the agent's own text and is quoted as such: a want of x seen=p"Open" stays inside its quotes, so the item
+    // line has one seen= of its own, the page's, after it.
     [Fact]
     public async Task Report_AWantThatReadsLikeASeenValue_StaysQuotedAsync()
     {
@@ -266,7 +266,7 @@ public sealed partial class CheckReportTests : IDisposable
         Assert.Equal((1, "verdict not readable: " + Path.GetFileName(ran.VerdictPath)), (report.Exit, Assert.Single(report.Lines)));
     }
 
-    // ---- the lint (2.7, 2.9) ----
+    // ---- the lint ----
 
     // A clean run: the block, then lint clean, exit 0; no finding and no journal-missing.
     [Fact]
@@ -347,9 +347,8 @@ public sealed partial class CheckReportTests : IDisposable
         Assert.Equal(["journal-missing s2 attempt=1"], report.Lines.Where(line => line.StartsWith("journal-missing ", StringComparison.Ordinal)), StringComparer.Ordinal);
     }
 
-    // Review finding 8: the same check run twice (one session name, one journal file); the second run's journal line of
-    // s2 removed while the first run's identical line stays: journal-missing for the second run, never satisfied by the
-    // earlier line.
+    // The same check run twice (one session name, one journal file); the second run's journal line of s2 removed while
+    // the first run's identical line stays: journal-missing for the second run, never satisfied by the earlier line.
     [Fact]
     public async Task Lint_TheSecondRunsLineRemoved_IsNeverSatisfiedByTheFirstRunsLineAsync()
     {

@@ -4,8 +4,8 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The comparison of an answer with its expectation (section 2, Q-B: the documented answer lines): every expectation
-// kind on its answer shape, the miss and hidden answers, and the exits 2, 3 and 4 the step did not expect.
+// The comparison of an answer with its expectation, on the documented answer lines: every expectation kind on its
+// answer shape, the miss and hidden answers, and the exits 2, 3 and 4 the step did not expect.
 public sealed class StepJudgeTests
 {
     [Theory]
@@ -105,7 +105,7 @@ public sealed class StepJudgeTests
     }
 
     // A page value outside decimal's range, or whose difference with the expectation overflows decimal, is a non-pass
-    // of the step, never an exception out of the judge (security review, finding 1).
+    // of the step, never an exception out of the judge.
     [Theory]
     [InlineData("p\"-79,228,162,514,264,337,593,543,950,335\"", "79228162514264337593543950335", "1")]
     [InlineData("p\"79228162514264337593543950335\"", "-79228162514264337593543950335", "1")]
@@ -254,7 +254,7 @@ public sealed class StepJudgeTests
     public void Judge_ComparingExpectationOnAnErrorExit_IsTheError(int code, string status, string why) =>
         Assert.Equal((status, why, null), Verdict(Get(new PlanExpect { Value = "Open" }), code, "p\"Open\""));
 
-    // D5: an open that names a status passes on the answer of that status only; another status or none fails as value,
+    // An open that names a status passes on the answer of that status only; another status or none fails as value,
     // want "status N".
     [Theory]
     [InlineData(500, "opened http://h/SO301000 status=500", "pass", null, null)]

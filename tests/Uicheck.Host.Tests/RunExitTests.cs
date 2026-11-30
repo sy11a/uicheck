@@ -8,13 +8,14 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// The M3 exit (plan, section 7): the journal of the 7-step lab check through the host, `uicheck park`, the accept of the
-// operator, then `uicheck run --screens SO301000` through the REAL executable (dotnet uicheck.dll) on a parkDir made from
-// the shipped template with the Uicheck.Testing package just packed and one restore (RunExitScene). The stale check of the
-// run talks to the host of the lab (this process). Four runs: healthy (a pending file that does not compile stays out), a
-// stale shell (refused before a build), a broken save (a FAIL with its trace), and a SIGTERM while a parked test waits
-// (the stopped line, nothing left running, the transient folders gone). Only three of them build. The children run
-// inside the slot of the outer `dotnet test`; none takes a slot of its own. It starts processes, so it is large (R-025).
+// The end-to-end test of `uicheck run`: the journal of the 7-step lab check through the host, `uicheck park`, the
+// accept of the operator, then `uicheck run --screens SO301000` through the REAL executable (dotnet uicheck.dll) on a
+// parkDir made from the shipped template with the Uicheck.Testing package just packed and one restore (RunExitScene).
+// The stale check of the run talks to the host of the lab (this process). Four runs: healthy (a pending file that does
+// not compile stays out), a stale shell (refused before a build), a broken save (a FAIL with its trace), and a SIGTERM
+// while a parked test waits (the stopped line, nothing left running, the transient folders gone). Only three of them
+// build. The children run inside the slot of the outer `dotnet test`; none takes a slot of its own. It starts
+// processes, so it is large (R-025).
 [Collection(ParkedPackage.Collection)]
 public sealed partial class RunExitTests(LoggedInAcuuiLab fixture, ITestOutputHelper output) : IClassFixture<LoggedInAcuuiLab>
 {

@@ -3,7 +3,7 @@ using Xunit;
 namespace Uicheck.Parked.Tests;
 
 // The get helper of a parked test takes the direct answer of the layer for the address alone; a second
-// argument fails the step with the usage line of the get command of the host, and nothing is read (#34).
+// argument fails the step with the usage line of the get command of the host, and nothing is read.
 // The word screen of the fixture shows the word Details once next to the grid of that view: the core
 // would find it, so a failure proves the address is not read another way.
 [Collection(ParkedSerial.Name)]

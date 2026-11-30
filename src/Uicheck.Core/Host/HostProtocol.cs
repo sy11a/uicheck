@@ -6,7 +6,7 @@ namespace Uicheck.Core.Host;
 
 /// <summary>
 /// The wire of the host: one request per connection, a length and the JSON of the request,
-/// the same for the reply (decision 0002 B1).
+/// the same for the reply.
 /// </summary>
 public static class HostProtocol
 {

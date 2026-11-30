@@ -2,7 +2,7 @@ namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// The answer of the reader of the file of the sites: the profiles of the sites, or the
-/// one line that says why the file did not load (decision 0002 B4).
+/// one line that says why the file did not load.
 /// </summary>
 public sealed record SiteProfilesResult
 {

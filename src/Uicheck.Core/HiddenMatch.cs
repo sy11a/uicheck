@@ -3,7 +3,7 @@ namespace Uicheck.Core;
 /// <summary>
 /// An element of the page whose name holds the text of a find but that the page does not
 /// show: the layer of the site names it, and the tab that holds it, so that the agent opens
-/// the right tab in one step instead of guessing (issue #125). The page is never changed to
+/// the right tab in one step instead of guessing. The page is never changed to
 /// find it.
 /// </summary>
 /// <param name="Name">The name of the element: text of the page.</param>

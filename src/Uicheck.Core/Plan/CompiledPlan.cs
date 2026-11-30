@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// A plan that passed the validation (section 2): every step is checked, every placeholder is
+/// A plan that passed the validation: every step is checked, every placeholder is
 /// filled in, and the words of every step passed the parser of the command line. Nothing ran yet.
 /// </summary>
 public sealed class CompiledPlan
@@ -31,7 +31,7 @@ public sealed class CompiledPlan
     internal string? SessionName { get; init; }
 
     // Tells whether the plan runs inside a check: the rows of the reason table that hold there
-    // alone apply (docs/cases/0003-feedback-loop, section 2.1).
+    // alone apply.
     internal bool InCheck => SessionName is not null;
 
     /// <summary>

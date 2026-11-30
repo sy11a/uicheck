@@ -11,8 +11,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// Queue, concurrency, lock, idle timeout, state directory, log and socket path of the host,
-// in process (decision 0002 B1, B14).
+// Queue, concurrency, lock, idle timeout, state directory, log and socket path of the host, in process.
 [Collection("host")]
 public sealed partial class HostLifecycleTests
 {
@@ -302,7 +301,7 @@ public sealed partial class HostLifecycleTests
         Assert.False(Directory.Exists(path));
     }
 
-    // #25: a host that cannot write host.pid is a host the clients cannot find: it does not start (exit 3, a fixed
+    // A host that cannot write host.pid is a host the clients cannot find: it does not start (exit 3, a fixed
     // line), opens no socket, and gives the lock back, so a host starts once the obstacle is gone. The obstacle is
     // honest: host.pid is a directory, or a file the user may not write.
     [Theory]
@@ -356,7 +355,7 @@ public sealed partial class HostLifecycleTests
             await File.ReadAllTextAsync(state.Paths.PidPath, TestContext.Current.CancellationToken));
     }
 
-    // #25: stop closes the browser while host.pid is still there and the host still holds the lock; host.pid and the
+    // Stop closes the browser while host.pid is still there and the host still holds the lock; host.pid and the
     // socket are gone once the host left (the socket file goes already with the channel: the pipe API takes it away
     // when its last instance closes). The browser is closed once, the dispose of the server after the run included.
     // A browser whose close throws keeps the stop clean: "stopped", exit 0, the files gone, the lock free.

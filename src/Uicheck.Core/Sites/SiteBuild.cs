@@ -2,7 +2,7 @@ namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// The build of a site: how its version is told in the page, where the server keeps it
-/// and which bundle of the page carries it (decision 0002 B7).
+/// and which bundle of the page carries it.
 /// </summary>
 public sealed record SiteBuild
 {

@@ -224,7 +224,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
         Assert.Matches(BundleSrc, page);
     }
 
-    // The screen itself, as the acuui layer opens it (#135): the same page as /screen/<id>, with any query.
+    // The screen itself, as the acuui layer opens it: the same page as /screen/<id>, with any query.
     [Theory]
     [InlineData("SO301000", "")]
     [InlineData("AR301000", "?OrderType=SO&OrderNbr=SO003105")]

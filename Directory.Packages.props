@@ -16,13 +16,13 @@
     <PackageVersion Include="Sy11a.Analyzers" Version="[0.44.0]" />
     <PackageVersion Include="Microsoft.Playwright" Version="[1.64.1]" />
     <PackageVersion Include="System.CommandLine" Version="[2.0.15]" />
-    <!-- For Uicheck.Testing, the base of the parked tests (decision 0002 B10, B11).
+    <!-- For Uicheck.Testing, the base of the parked tests.
          Microsoft.Playwright.NUnit moves in lockstep with Microsoft.Playwright. -->
     <PackageVersion Include="Microsoft.Playwright.NUnit" Version="[1.64.1]" />
     <PackageVersion Include="NUnit" Version="[4.6.1]" />
     <PackageVersion Include="NUnit3TestAdapter" Version="[6.3.1]" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="[18.12.0]" />
-    <!-- For the test projects (decision 0002 B12: xUnit v3). -->
+    <!-- For the test projects (xUnit v3). -->
     <PackageVersion Include="xunit.v3" Version="[4.0.3]" />
     <PackageVersion Include="coverlet.MTP" Version="[10.1.0]" />
   </ItemGroup>

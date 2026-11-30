@@ -7,10 +7,10 @@ using static Uicheck.Core.Tests.Check.CheckRunKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The sweep before attempt 1 (review 2, finding 10): an earlier run killed in attempt 2, or whose last end failed, left
-// check-<id>-2 or check-<id>-1-v with its signed-in context; the next run ends every such session before its first
-// attempt, also when it then passes in attempt 1 and never names them again. A session that would not end is named in
-// the verdict file's leftovers and changes nothing else.
+// The sweep before attempt 1: an earlier run killed in attempt 2, or whose last end failed, left check-<id>-2 or
+// check-<id>-1-v with its signed-in context; the next run ends every such session before its first attempt, also when
+// it then passes in attempt 1 and never names them again. A session that would not end is named in the verdict file's
+// leftovers and changes nothing else.
 public sealed class CheckSweepTests : IDisposable
 {
     private const string Busy = "busy: the host runs another command";

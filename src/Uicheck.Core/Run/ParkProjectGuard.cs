@@ -17,7 +17,7 @@ namespace Uicheck.Core.Run;
 /// build is the copy, which takes only these files, so no other file of the directory of the
 /// park and nothing of its parents reaches the build; the guard still refuses the files
 /// MSBuild, NuGet, the SDK or a test runner read on their own, as the loud sign of a tampered
-/// directory. It is a guard rail, not a sandbox (decision 0002 B9: the agent never edits the
+/// directory. It is a guard rail, not a sandbox (the agent never edits the
 /// directory of the park). A refusal is a fixed short phrase: it never echoes the text, the
 /// name or the path of a file of the operator.
 /// </summary>

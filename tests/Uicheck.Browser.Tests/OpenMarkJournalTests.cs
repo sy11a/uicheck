@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// open, mark and the journal of the host, against the fixture (decision 0002 B6, B8).
+// open, mark and the journal of the host, against the fixture.
 public sealed partial class OpenMarkJournalTests : IClassFixture<LoggedInLab>
 {
     private readonly LabHost _lab;

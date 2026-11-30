@@ -3,9 +3,9 @@ using static Uicheck.Core.Tests.Plan.PlanKit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// A plain plan uicheck-plan/1 is unchanged by the check document (docs/cases/0003-feedback-loop, section 2.2, slice S3):
-// "premise" and "effect" are keys of a step of a check's plan alone; in a plan run they stay unknown keys. These rows use
-// only the plan compiler as it was before S3 and pass on the base commit too.
+// A plain plan uicheck-plan/1 is unchanged by the check document: "premise" and "effect" are keys of a step of a
+// check's plan alone; in a plan run they stay unknown keys. These rows use only the plan compiler, so they hold with or
+// without the check document.
 public sealed class PlanCheckKeysTests
 {
     [Theory]

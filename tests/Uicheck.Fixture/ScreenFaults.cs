@@ -1,6 +1,6 @@
 namespace Uicheck.Fixture;
 
-// The fault switches of the side screens at the time of one request (spec 0003, S2). None is the state of a fresh
+// The fault switches of the side screens at the time of one request. None is the state of a fresh
 // site: every screen serves the page it served before the switches existed.
 // - SelectorShowsDescription (FV301000): the selector Ship Via shows the description only; the load answer the page
 //   fetches on every load carries the code.

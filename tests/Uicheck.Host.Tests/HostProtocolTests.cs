@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Uicheck.Host.Tests;
 
-// Framing and dispatch of the host, in process (decision 0002 B1, B14).
+// Framing and dispatch of the host, in process.
 [Collection("host")]
 public sealed partial class HostProtocolTests
 {
@@ -176,7 +176,7 @@ public sealed partial class HostProtocolTests
         Assert.EndsWith("sessions=32", first.Line, StringComparison.Ordinal);
     }
 
-    // #25: session names do not tell the case apart: "A" and "a" are one session (one mark counter, one journal
+    // Session names do not tell the case apart: "A" and "a" are one session (one mark counter, one journal
     // file, named as the session was first spelt) and count once toward the cap of 32.
     [Fact]
     public async Task SessionNames_DifferingOnlyInCase_AreOneSession_OneJournal_CountedOnceAsync()

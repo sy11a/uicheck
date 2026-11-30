@@ -6,7 +6,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The errors command: it tells the errors of the console and the errors of the page
-/// since the mark (decision 0002 B7).
+/// since the mark.
 /// </summary>
 public sealed class ErrorsCommand : BrowserCommand
 {

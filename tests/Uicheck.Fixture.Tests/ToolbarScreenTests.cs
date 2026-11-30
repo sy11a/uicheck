@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Fixture.Tests;
 
-// TB301000 (issue #137): a fake Modern UI screen whose actions have the shape of a real Acumatica 2026 R2 screen.
+// TB301000: a fake Modern UI screen whose actions have the shape of a real Acumatica 2026 R2 screen.
 public sealed class ToolbarScreenTests : IAsyncLifetime
 {
     private FixtureServer _server = null!;

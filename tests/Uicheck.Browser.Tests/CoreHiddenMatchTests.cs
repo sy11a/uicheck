@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #125 in the core: without a layer, or with a layer that keeps the default of HiddenAsync, a find or a
+// In the core: without a layer, or with a layer that keeps the default of HiddenAsync, a find or a
 // plain-text address that matches nothing shown is the plain "0 matches" it always was, hidden fields or not.
 public sealed class CoreHiddenMatchTests
 {

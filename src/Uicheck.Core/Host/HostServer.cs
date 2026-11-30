@@ -6,7 +6,7 @@ namespace Uicheck.Core.Host;
 
 /// <summary>
 /// The host of a site: it holds the lock, the pipe and the sessions, and it leaves when it
-/// is told to or when it stays idle too long (decision 0002 B1, B14).
+/// is told to or when it stays idle too long.
 /// </summary>
 public sealed class HostServer : IDisposable
 {
@@ -17,7 +17,7 @@ public sealed class HostServer : IDisposable
     private static readonly TimeSpan _idleCheck = TimeSpan.FromMilliseconds(500);
 
     // The names a command of a layer may take although the core may know them: the map of
-    // the site (decision 0002 B6). Any other name the core knows stays the command of the
+    // the site. Any other name the core knows stays the command of the
     // core, and a layer that takes one fails the start of the host.
     private static readonly string[] _layerNames = ["map"];
 

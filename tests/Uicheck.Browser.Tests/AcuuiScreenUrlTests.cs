@@ -5,8 +5,8 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// The layer opens the screen itself, <base>Scripts/Screens/<id>.html (#135), and a URL of the shell
-// Main?ScreenId=<id> opens that screen too, with a note (#130). The fixture serves the screens there.
+// The layer opens the screen itself, <base>Scripts/Screens/<id>.html, and a URL of the shell
+// Main?ScreenId=<id> opens that screen too, with a note. The fixture serves the screens there.
 public sealed partial class AcuuiScreenUrlTests(LoggedInAcuuiLab fixture) : IClassFixture<LoggedInAcuuiLab>
 {
     private const string ScreenPath = "/Scripts/Screens/SO301000.html";

@@ -54,7 +54,7 @@ display name, control and data type, value). The display names of `UT100000` hol
 invisible code points on purpose: page content is data.
 
 `largeScreen` is `SO301500` "Sales Orders (large)", an entry screen of the size of a real Acumatica sales order
-(issue #120; sizes from public sources only). Page `/Scripts/Screens/SO301500.html`, wrapper `/ui/wrappers/SO301500`, save
+(sizes from public sources only). Page `/Scripts/Screens/SO301500.html`, wrapper `/ui/wrappers/SO301500`, save
 `POST /api/screen/SO301500/save` (`Saved`, 500 `Error` under `/break-save` like the other saves), bundle and build
 marker like the other screens. All 16 tabs, the More menu (39 actions) and 24 dialogs are in the DOM, hidden until
 opened; the Details grid has 98 columns (15 shown) and 20 rows. `/truth` gives:
@@ -72,7 +72,7 @@ opened; the Details grid has 98 columns (15 shown) and 20 rows. `/truth` gives:
 
 `SO301000` and the other routes are unchanged by it (a test pins the SO301000 page and wrapper).
 
-Loading screens (issues #134, #129; not in `/truth`): `LD301000` is a script application (`<body aurelia-app>`) that
+Loading screens (not in `/truth`): `LD301000` is a script application (`<body aurelia-app>`) that
 shows a splash "Screen is loading..." and builds the content of `SO301000` after 1.5 s (empty `wg-container`s at half
 of it); `LD302000` never ends its build (the splash stays); `LD303000` is no script application (a splash that never
 goes, the content there at once). Each has `/Scripts/Screens/<id>.html` and `/ui/wrappers/<id>` (the wrapper of `SO301000`), and the
@@ -81,7 +81,7 @@ shapes of a site in the virtual directory `/AcuDemo`: `/AcuDemo/Scripts/Screens/
 served under `/AcuDemo` only. A site profile with `"baseUrl": "http://127.0.0.1:8765/AcuDemo/"` and the acuui layer
 reads them there.
 
-Real-shaped actions (issue #137; not in `/truth`): `TB301000` has the form and grid of `SO301000` and the actions of a
+Real-shaped actions (not in `/truth`): `TB301000` has the form and grid of `SO301000` and the actions of a
 real Acumatica 2026 R2 screen. Its wrapper `/ui/wrappers/TB301000` lists the toolbar actions in `allActions`
 (`{"id":"MainToolbarts_Save","actionName":"Save","displayName":"Save"}`, `SaveCloseToList` "Save & Close",
 `CopyPaste@SaveTemplate` "Save as Template..." under `MainToolbarts_CopyPaste`, `putOnHold` "Hold", `Cancel`) and only

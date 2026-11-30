@@ -7,7 +7,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The shot command: it takes the picture of one element of the page and says what the
-/// picture costs (decision 0002 B6, B9).
+/// picture costs.
 /// </summary>
 public sealed class ShotCommand : ElementCommand
 {

@@ -4,7 +4,7 @@ using Entry = (string Sid, int Rights, bool IsInherited, bool InheritOnly, bool 
 
 namespace Uicheck.Core.Tests.Sites;
 
-// The neutral answer of the rule of the owner and the DACL on Windows (#74), on plain values: a foreign owner, a grant
+// The neutral answer of the rule of the owner and the DACL on Windows, on plain values: a foreign owner, a grant
 // to another account, or nothing. The full table of the rights is in the tests of the line of the park
 // (WindowsDaclRefusalTests); here a few rows per scope, where the neutral answer tells what the line does not (on an
 // ancestor both answers are one line). The readers of the raw ACL, the file handle and the owner run only on Windows.

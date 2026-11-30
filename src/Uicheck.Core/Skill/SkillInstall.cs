@@ -7,7 +7,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Skill;
 
 /// <summary>
-/// Installs the skill where an agent finds it (decision 0002 B9). The file goes to a
+/// Installs the skill where an agent finds it. The file goes to a
 /// temporary file beside the target first and then takes the place of the target, so that
 /// a link at the target is replaced, never followed. A link at a parent folder (such as
 /// <c>skills/</c> or <c>uicheck/</c>) is followed: its reach is the target and the temporary

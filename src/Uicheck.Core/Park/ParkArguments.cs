@@ -23,8 +23,8 @@ public sealed class ParkArguments
     public required string StateDirectory { get; init; }
 
     /// <summary>
-    /// The proof that a directory of the park belongs to the user that runs now (decision
-    /// 0002 B4); null leaves the guard to the mode of the directory. The layer that owns the
+    /// The proof that a directory of the park belongs to the user that runs now; null
+    /// leaves the guard to the mode of the directory. The layer that owns the
     /// process gives it: the core does not ask the process about itself.
     /// </summary>
     [CLSCompliant(false)]

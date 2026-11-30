@@ -112,7 +112,7 @@ internal static class Truth
         };
     }
 
-    // The page of a screen as the acuui layer opens it (#135); the old /screen/<id> serves the same page.
+    // The page of a screen as the acuui layer opens it; the old /screen/<id> serves the same page.
     private static string ScreenPage(string id) => "/Scripts/Screens/" + id + ".html";
 
     private static object Screen(ScreenDef screen)

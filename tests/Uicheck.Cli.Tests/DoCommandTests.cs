@@ -2,8 +2,8 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck do` (issue #119): the split of a step, and the checks of every step before the first one runs. A refused do
-// starts no host: it never reaches the state directory, so the root of the state is not even made.
+// `uicheck do`: the split of a step, and the checks of every step before the first one runs. A refused do starts no
+// host: it never reaches the state directory, so the root of the state is not even made.
 [Collection("console")]
 public sealed class DoCommandTests
 {

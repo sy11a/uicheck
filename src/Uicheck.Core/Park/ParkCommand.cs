@@ -5,7 +5,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Park;
 
 /// <summary>
-/// The park command (decision 0002 B8): the selected steps of a journal become a parked
+/// The park command: the selected steps of a journal become a parked
 /// test in <c>parked/pending/</c> of the directory of the park. Everything is checked before
 /// anything is written; one test file and the baselines of the marked shots are the only
 /// files it writes, each made new.

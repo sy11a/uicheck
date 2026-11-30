@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Uicheck.Acuui.Tests;
 
-// Issue #127: the shell globs or splits an argument with a space or [ ] * ? & ; unless it is quoted, so the skill says
+// The shell globs or splits an argument with a space or [ ] * ? & ; unless it is quoted, so the skill says
 // to single-quote such an argument and every example does. The code spans of SKILL.md and SKILL.acuui.md are scanned:
 // a span that starts with a command, or an address of the core (role:, css:, testid:), is an example. An optional part
 // of a syntax line ("[--depth n]", "[json path]": a bracket after a space with no quote inside) and a placeholder

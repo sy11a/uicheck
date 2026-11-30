@@ -4,7 +4,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// Tells a selector the browser refuses to parse apart from a site or a browser that is not
-/// there (issue #138): a refused selector is the address of the agent, exit 2, never exit 3.
+/// there: a refused selector is the address of the agent, exit 2, never exit 3.
 /// </summary>
 internal static class SelectorError
 {

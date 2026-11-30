@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Output;
 
 /// <summary>
-/// One row of the reason table (docs/cases/0003-feedback-loop, section 2.1): the producer (an
+/// One row of the reason table: the producer (an
 /// answer prefix or suffix and the exit it comes with, or a producer of the judge and the runner),
 /// the reason word and its class. A row that is <see cref="CheckOnly"/> names its word inside a
 /// check alone: plan run keeps the word it printed before for that answer.

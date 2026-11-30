@@ -77,7 +77,7 @@ public sealed class ScreenAddressTests
     public void ScreenFromUrl_Null_IsNull()
         => Assert.Null(ScreenAddress.ScreenFromUrl(url: null));
 
-    // The shapes a real site serves a screen in (#129): below a virtual directory, the screen
+    // The shapes a real site serves a screen in: below a virtual directory, the screen
     // file itself (with or without a (W(n)) segment), and the shell with a ScreenId query.
     [Theory]
     [InlineData("http://h:1/AcuDemo/screen/SO301000", "SO301000")]
@@ -130,7 +130,7 @@ public sealed class ScreenAddressTests
     public void ScreenFromUrl_OtherPaths_AreNull(string page)
         => Assert.Null(ScreenAddress.ScreenFromUrl(new Uri(page)));
 
-    // The wrappers of a screen live below the root of the application of the site (#129).
+    // The wrappers of a screen live below the root of the application of the site.
     [Theory]
     [InlineData("http://h:1/", "http://h:1/ui/wrappers/SO301000")]
     [InlineData("http://h:1", "http://h:1/ui/wrappers/SO301000")]
@@ -172,7 +172,7 @@ public sealed class ScreenAddressTests
         _ = Assert.Throws<ArgumentNullException>(() => ScreenAddress.WrapperUrl(new Uri("http://h:1/"), screen: null!));
     }
 
-    // The screen itself lives below the root of the site, where the wrappers are (#135).
+    // The screen itself lives below the root of the site, where the wrappers are.
     [Theory]
     [InlineData("http://h:1/", "", "http://h:1/Scripts/Screens/SO301000.html")]
     [InlineData("http://h:1/AcuDemo/", "", "http://h:1/AcuDemo/Scripts/Screens/SO301000.html")]

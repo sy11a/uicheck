@@ -6,7 +6,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The find command: it finds the elements of the page whose name holds a text, and it
-/// gives them the references the agent may use (decision 0002 B5, B6).
+/// gives them the references the agent may use.
 /// </summary>
 public sealed class FindCommand : BrowserCommand
 {

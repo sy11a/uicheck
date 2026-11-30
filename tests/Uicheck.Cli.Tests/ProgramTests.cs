@@ -363,7 +363,7 @@ public sealed class ProgramTests
         Assert.Equal("state directory is not owner-only: " + sandbox.StatePath, output.Trim());
     }
 
-    // UICHECK_STATE_DIR is a root (#32): the state of the default site is the directory "default" below it.
+    // UICHECK_STATE_DIR is a root: the state of the default site is the directory "default" below it.
     [Fact]
     public void Run_MoreReadsTheSpillOfTheDirectoryOfTheSiteBelowTheRoot()
     {
@@ -378,7 +378,7 @@ public sealed class ProgramTests
         Assert.Equal([sandbox.StatePath], Directory.GetFileSystemEntries(sandbox.StateRoot));
     }
 
-    // Two sites under one UICHECK_STATE_DIR: two directories, and each reads only its own spills (#32).
+    // Two sites under one UICHECK_STATE_DIR: two directories, and each reads only its own spills.
     [Fact]
     public void Run_TwoSitesUnderOneRoot_EachReadsItsOwnDirectory()
     {

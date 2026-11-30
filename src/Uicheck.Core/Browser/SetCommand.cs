@@ -4,7 +4,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The set command: it writes the value of an element of the page (decision 0002 B6).
+/// The set command: it writes the value of an element of the page.
 /// </summary>
 public sealed class SetCommand : ElementCommand
 {
@@ -50,7 +50,7 @@ public sealed class SetCommand : ElementCommand
 
     /// <summary>
     /// Writes the value into the element of a resolved address and says what was written: the
-    /// work of the set command, in a session or on the page of a parked test (decision 0002 B11).
+    /// work of the set command, in a session or on the page of a parked test.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <param name="args">The arguments of the command: the address, then the value.</param>

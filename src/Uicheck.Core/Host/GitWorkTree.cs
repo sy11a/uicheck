@@ -3,7 +3,7 @@ namespace Uicheck.Core.Host;
 /// <summary>
 /// The git work tree a path lies in: the walk goes up from the path to the root of it, and
 /// the first directory with the entry of a git work tree in it ends the walk. No git process
-/// is ever started (decision 0002 B4, B8).
+/// is ever started.
 /// </summary>
 public static class GitWorkTree
 {

@@ -7,10 +7,9 @@ using Uicheck.Core.Plan;
 namespace Uicheck.Core.Check;
 
 /// <summary>
-/// The strict reading of a check file <c>uicheck-check/1</c> (docs/cases/0003-feedback-loop,
-/// section 2.2): an unknown key, a duplicate key, a wrong type, a text over its cap or a file over
-/// 64 KB refuses the whole check, before anything runs. The plan inside is a whole
-/// <c>uicheck-plan/1</c> object, compiled by the plan compiler for the session of the first
+/// The strict reading of a check file <c>uicheck-check/1</c>: an unknown key, a duplicate key, a wrong
+/// type, a text over its cap or a file over 64 KB refuses the whole check, before anything runs.
+/// The plan inside is a whole <c>uicheck-plan/1</c> object, compiled by the plan compiler for the session of the first
 /// attempt; its steps may hold <c>premise</c> and <c>effect</c>. Then the validator.
 /// </summary>
 public static class CheckJson
@@ -275,7 +274,7 @@ public static class CheckJson
     }
 
     // The verify routes of the check: their steps read by the reader of a plan step, with no
-    // premise and no effect, then bound with the placeholders of the plan (S7 runs them).
+    // premise and no effect, then bound with the placeholders of the plan.
     private static List<CheckRoute> Routes(JsonElement root)
     {
         List<CheckRoute> routes = [];
@@ -314,7 +313,7 @@ public static class CheckJson
         return routes;
     }
 
-    // The evidence shots of the check (section 2.9): at most 8, each exactly id, after and addr.
+    // The evidence shots of the check: at most 8, each exactly id, after and addr.
     // The id names a file: letters, digits, '_' and '-' alone. The shot is a plan step of the
     // evidence phase (never judged as a main step, never a write).
     private static List<CheckEvidence> Evidence(JsonElement root)

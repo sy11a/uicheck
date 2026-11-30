@@ -4,7 +4,7 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The run of a compiled plan (section 5): pre, steps, evidence, cleanup, through the commands of
+/// The run of a compiled plan: pre, steps, evidence, cleanup, through the commands of
 /// the host, with no model in the loop. A read may retry through <c>within_s</c>; nothing else
 /// retries. <c>on_fail</c> stop ends the main phases at the first non-pass, continue goes on until
 /// 3 errors; exit 3 stops everything and skips cleanup; evidence and cleanup failures are warnings.
@@ -35,7 +35,7 @@ public sealed class PlanRunner
 
     /// <summary>
     /// Runs the plan. A step of pre or steps whose final verdict is a miss or a hidden address
-    /// files an ask in the queue, when there is one (section 5.1); the run never waits for it.
+    /// files an ask in the queue, when there is one; the run never waits for it.
     /// </summary>
     /// <param name="plan">The compiled plan.</param>
     /// <param name="host">The commands of the host.</param>
@@ -51,11 +51,11 @@ public sealed class PlanRunner
     }
 
     // Runs the plan; afterMain, when given, runs in the session of the plan right after the main
-    // phases, before the evidence and the cleanup (the second routes of a check, section 2.2 of
-    // docs/cases/0003-feedback-loop: the marks and the requests of the main phases are there).
+    // phases, before the evidence and the cleanup (the second routes of a check: the marks and
+    // the requests of the main phases are there).
     // afterStep, when given, runs in the session right after each record of pre and steps is
     // judged, whatever its status, and once more with no record when the main phases are over,
-    // before afterMain (the evidence shots of a check, section 2.9). Neither adds a record.
+    // before afterMain (the evidence shots of a check). Neither adds a record.
     internal static async Task<PlanRunResult> RunAsync(
         CompiledPlan plan,
         IPlanHost host,
@@ -81,7 +81,7 @@ public sealed class PlanRunner
 
         await runner.SideAsync(plan.Evidence, start + runner._pausedTicks, plan.RunTime, cancellationToken).ConfigureAwait(false);
 
-        // D4: when no step of pre and steps passed and no write of theirs was sent, nothing ran
+        // When no step of pre and steps passed and no write of theirs was sent, nothing ran
         // that the cleanup would undo. A write that was sent and then failed, timed out or had
         // its answer cut may have landed: the cleanup runs. A site that went away skips it as
         // before ("stopped").
@@ -118,7 +118,7 @@ public sealed class PlanRunner
 
             if (stop is not null)
             {
-                // The steps the run time left out weigh as a timeout of the run (section 4).
+                // The steps the run time left out weigh as a timeout of the run.
                 StepRecord skipped = new()
                 {
                     Step = step,
@@ -171,7 +171,7 @@ public sealed class PlanRunner
         }
     }
 
-    // The ask of a main step whose final verdict missed its address (section 5.1): filed, or
+    // The ask of a main step whose final verdict missed its address: filed, or
     // found filed before under the same key, once per step; the record ends its line with what
     // the queue did. Evidence and cleanup never ask, and a run with the asks off asks nothing. The
     // wait for the lock of the queue never runs past the deadline of the step; with no time left,
@@ -264,8 +264,7 @@ public sealed class PlanRunner
     // and steps, up to its '?'; empty when there is none. Plan text, never page text.
     private string Screen(PlanStep step) => ScreenOf(_plan, step);
 
-    // The screen of a step of a plan (the ask key and the fact key, section 5.1 and section 2.6 of
-    // docs/cases/0003-feedback-loop).
+    // The screen of a step of a plan (the ask key and the fact key).
     internal static string ScreenOf(CompiledPlan plan, PlanStep step)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -457,7 +456,7 @@ public sealed class PlanRunner
     }
 
     // The answer as the stdout and the result file keep it: the answer of a set whose address looks
-    // like a secret keeps only the address, never the value (section 7).
+    // like a secret keeps only the address, never the value.
     private static string Redacted(PlanStep step, string line)
     {
         return step.Command is "set" && step.Addr is { } addr && PlanPlaceholders.IsSecretLike(addr)

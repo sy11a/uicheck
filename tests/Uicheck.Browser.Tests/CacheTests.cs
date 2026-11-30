@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// cache: the build of the page against the build of the server (decision 0002 B7).
+// cache: the build of the page against the build of the server.
 public sealed partial class CacheTests
 {
     [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=(yes|no) transfer=\d+ delivery=\S+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
@@ -35,12 +35,12 @@ public sealed partial class CacheTests
         Assert.StartsWith("build=p\"b2\" page=p\"b1\" stale=yes ", reply.Line, StringComparison.Ordinal);
     }
 
-    // The line of a page that shows no build, the server's build being b1 and no bundle on the page (issue #211).
+    // The line of a page that shows no build, the server's build being b1 and no bundle on the page.
     private const string NoPageBuild =
         "build=p\"b1\" page=unknown stale=unknown from_cache=unknown transfer=unknown delivery=unknown";
 
     // Before any open the page of the session is about:blank: no build is read from it, so the verdict is unknown with
-    // exit 0, never stale (issue #211).
+    // exit 0, never stale.
     [Fact]
     public async Task Cache_BeforeAnyOpen_PageUnknownStaleUnknownCode0Async()
     {

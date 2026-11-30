@@ -4,7 +4,7 @@ using System.Text;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// The log of the host: one line per request (decision 0002 B14). The line never holds the
+/// The log of the host: one line per request. The line never holds the
 /// values of the arguments: they may carry page text or secrets later.
 /// </summary>
 public sealed class HostLog : IDisposable

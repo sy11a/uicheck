@@ -4,7 +4,7 @@ using System.Text;
 namespace Uicheck.Core.Output;
 
 /// <summary>
-/// The page text that reaches the agent is data, never instructions (decision 0002 B2):
+/// The page text that reaches the agent is data, never instructions:
 /// it is quoted, cut and marked as page content, so it is never shown unquoted.
 /// </summary>
 public static class PageText

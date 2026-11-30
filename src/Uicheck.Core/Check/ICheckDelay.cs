@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Check;
 
 /// <summary>
-/// The waits of a check run (docs/cases/0003-feedback-loop, section 2.3): the backoff before an
+/// The waits of a check run: the backoff before an
 /// attempt and the pause between two ends of a busy host. A test gives its own and never sleeps.
 /// </summary>
 public interface ICheckDelay

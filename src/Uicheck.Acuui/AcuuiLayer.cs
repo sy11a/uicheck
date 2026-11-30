@@ -16,12 +16,11 @@ using Uicheck.Core.Skill;
 namespace Uicheck.Acuui;
 
 /// <summary>
-/// The layer of the Acumatica Modern UI stand: it adds the screen knowledge to the core
-/// (decision 0002 B3).
+/// The layer of the Acumatica Modern UI stand: it adds the screen knowledge to the core.
 /// </summary>
 public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 {
-    // The section of the layer in the skill (decision 0002 B9).
+    // The section of the layer in the skill.
     private static readonly string _skillSection =
         SkillFile.Resource(typeof(AcuuiLayer), "Uicheck.Acuui.SKILL.md");
 
@@ -745,7 +744,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         }
     }
 
-    // The address of the element: the first one when there are more (decision 0002 B5).
+    // The address of the element: the first one when there are more.
     internal static AddressResolution Ok(ILocator locator, string logical, string concrete, int count)
     {
         return new()

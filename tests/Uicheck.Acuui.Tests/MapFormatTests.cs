@@ -114,7 +114,7 @@ public sealed class MapFormatTests
         Assert.Equal("S: 1 views, 1 fields; top: Good(1)", MapFormat.Summary("S", wrapper));
     }
 
-    // The net routes that end the spill of a map (issue #223).
+    // The net routes that end the spill of a map.
     [Fact]
     public void Routes_ASiteInAVirtualDirectory_GivesTheThreeLines()
     {

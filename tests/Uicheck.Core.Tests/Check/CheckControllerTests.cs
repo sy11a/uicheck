@@ -8,10 +8,9 @@ using static Uicheck.Core.Tests.Check.CheckKit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The controller of check run (docs/cases/0003-feedback-loop, sections 2.3-2.5, slices S4 and S5) through scripted
-// hosts, one per session, a clock that moves only by its waits and a delay that never sleeps: the attempts and their
-// backoff with a fixed jitter, the end of every attempt's session, the write guard, the triage of a prediction miss,
-// the exit codes and line 1, and the lock of a check id.
+// The controller of check run through scripted hosts, one per session, a clock that moves only by its waits and a delay
+// that never sleeps: the attempts and their backoff with a fixed jitter, the end of every attempt's session, the write
+// guard, the triage of a prediction miss, the exit codes and line 1, and the lock of a check id.
 public sealed partial class CheckControllerTests : IDisposable
 {
     private const string OpenOk = "opened http://h/SO301000 title=p\"Sales Orders\" build=p\"b1\"";
@@ -32,7 +31,7 @@ public sealed partial class CheckControllerTests : IDisposable
 
     public void Dispose() => _state.Dispose();
 
-    // ---- attempts and backoff (2.3, D6) ----
+    // ---- attempts and backoff ----
 
     // A stall in attempt 1: attempt 2 runs in its own session after backoff_s * 2^0 plus the jitter, and passes.
     [Theory]
@@ -90,7 +89,7 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.Equal(("unverified", "site-down", "wait"), Words(ran));
     }
 
-    // An open answered 500 is env-transient inside a check (D5): attempt 2 runs and passes.
+    // An open answered 500 is env-transient inside a check: attempt 2 runs and passes.
     [Fact]
     public async Task Attempts_OpenAnswered500Once_RunsAgainAsync()
     {
@@ -146,7 +145,7 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
     }
 
-    // The ask declined: next=revise (2.3).
+    // The ask declined: next=revise.
     [Fact]
     public async Task Attempts_GroundingMissWhoseAskWasDeclined_IsNextReviseAsync()
     {
@@ -200,7 +199,7 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.False(Attempts(ran)[0].GetProperty("started").GetBoolean());
     }
 
-    // ---- write guard (2.4, D8) ----
+    // ---- write guard ----
 
     // A save sent, then a stall: the rerun is refused; unverified write-ran, next=human, exit 1, naming the save.
     [Fact]
@@ -295,7 +294,7 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.Equal(rerun ? "single-route" : "write-ran", Words(ran).Reason);
     }
 
-    // ---- triage (2.5) ----
+    // ---- triage ----
 
     // Step 1, environment: a cache that says stale, errors the plan did not expect, a build other than the check's.
     [Fact]
@@ -311,7 +310,7 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
     }
 
-    // A cache of a page that shows no build (issue #211) is no stale environment: the triage goes on to the mismatch.
+    // A cache of a page that shows no build is no stale environment: the triage goes on to the mismatch.
     [Fact]
     public async Task Triage_ACacheThatSaysUnknown_IsNotStaleAsync()
     {
@@ -494,12 +493,12 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.DoesNotContain("verified-mismatch", ran.First, StringComparison.Ordinal);
     }
 
-    // ---- exit codes and line 1 (2.3) ----
+    // ---- exit codes and line 1 ----
 
-    // 0 verified-pass (not reachable before S7); 3 blocked on env-terminal; 4 unverified on an env-transient reason; 2 only
-    // a refused check file, so a usage answer at run time is unverified usage exit 1 (review 2, finding 5); 1 everything
-    // else. Line 1 within 200 characters with an id of 48;
-    // reason= left out exactly for verified-mismatch, flaky and premise-unconfirmed (and verified-pass).
+    // 0 verified-pass (not reachable without a second route); 3 blocked on env-terminal; 4 unverified on an
+    // env-transient reason; 2 only a refused check file, so a usage answer at run time is unverified usage exit 1; 1
+    // everything else. Line 1 within 200 characters with an id of 48; reason= left out exactly for verified-mismatch,
+    // flaky and premise-unconfirmed (and verified-pass).
     [Theory]
     [InlineData("pass", "unverified", "single-route", "human", 1)]
     [InlineData("site-down", "unverified", "site-down", "wait", 4)]

@@ -9,7 +9,7 @@ namespace Uicheck.Core.Sites;
 /// <summary>
 /// The file with the state of the login of a site: the cookies of the user. It is a
 /// secret: it belongs to the user alone, and it never reaches an answer, a spill or the
-/// log of the host (decision 0002 B4).
+/// log of the host.
 /// </summary>
 public static partial class StorageState
 {

@@ -162,7 +162,7 @@ function Build-Ctl {
 # The processes of a run by role. The run starts `dotnet test Parked.csproj` (RunArguments.cs:62-96; the template is
 # NUnit3TestAdapter on Microsoft.NET.Test.Sdk, IsTestingPlatformApplication=false), and the tests run inside a
 # dotnet.exe: `dotnet exec --runtimeconfig Parked.runtimeconfig.json --depsfile Parked.deps.json ... testhost.dll`
-# (VSTest) or `dotnet exec Parked.dll` (Microsoft.Testing.Platform); the second VM round saw no separate test exe. So
+# (VSTest) or `dotnet exec Parked.dll` (Microsoft.Testing.Platform); a Windows run saw no separate test exe. So
 # the test process is matched by its command line, or as the dotnet.exe that started Playwright's node; a Parked.exe
 # or testhost.exe counts too. "dotnet" is every other dotnet.exe (the CLI, MSBuild, vstest.console). Playwright's
 # headless Chromium is chrome-headless-shell.exe.

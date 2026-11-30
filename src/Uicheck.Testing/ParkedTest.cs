@@ -14,7 +14,7 @@ namespace Uicheck.Testing;
 
 /// <summary>
 /// The base of a parked test: a check the agent parked turns into an NUnit test that drives
-/// the page of a site through Playwright (decision 0002 B11). Each helper replays one step
+/// the page of a site through Playwright. Each helper replays one step
 /// of the journal with the same work and the same answer line as the command of the host;
 /// a step whose command would not exit 0 fails the test with that line.
 /// </summary>
@@ -54,9 +54,9 @@ public abstract class ParkedTest : PageTest
 
     /// <summary>
     /// The options of the context of the test: the state of the login of the site, read at
-    /// run time from the state directory of the user and never written anywhere else
-    /// (decision 0002 B4). Video and HAR stay off; tracing is off unless <c>uicheck run</c>
-    /// names its trace directory in <c>UICHECK_TRACE_DIR</c> (see <see cref="TraceSetUpAsync"/>).
+    /// run time from the state directory of the user and never written anywhere else.
+    /// Video and HAR stay off; tracing is off unless <c>uicheck run</c> names its trace directory
+    /// in <c>UICHECK_TRACE_DIR</c> (see <see cref="TraceSetUpAsync"/>).
     /// </summary>
     /// <returns>The options of the context.</returns>
     public override BrowserNewContextOptions ContextOptions()
@@ -157,7 +157,7 @@ public abstract class ParkedTest : PageTest
     /// a device name of Windows (<c>CON</c>, <c>PRN</c>, <c>AUX</c>, <c>NUL</c>,
     /// <c>COM1</c>-<c>COM9</c>, <c>LPT1</c>-<c>LPT9</c>, in any case). The live trace in
     /// <c>&lt;run&gt;/live</c> is not taken away by the stop, nor by Playwright: a discarded
-    /// trace deletes nothing. <c>uicheck run</c> keeps this contract for it (decision 0002 B4):
+    /// trace deletes nothing. <c>uicheck run</c> keeps this contract for it:
     /// it makes a fresh run directory below the state directory of the site, for the user
     /// alone (0700), and sets <c>UICHECK_TRACE_DIR=&lt;run&gt;/traces</c>, never
     /// <c>&lt;state&gt;/traces</c> (any other trace directory fails the test with

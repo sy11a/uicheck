@@ -5,7 +5,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The build of a site as the page tells it: the marker of the profile says where the
-/// page keeps it, a JS expression or a meta tag (decision 0002 B7).
+/// page keeps it, a JS expression or a meta tag.
 /// </summary>
 public static class BuildMarker
 {

@@ -87,7 +87,7 @@ public sealed class NotReopenedTests
         Assert.DoesNotContain(Said, read.Line, StringComparison.Ordinal);
     }
 
-    // The defect fixed in #47: after a navigation that failed while the site was down, Chromium committed its error page
+    // A fixed defect: after a navigation that failed while the site was down, Chromium committed its error page
     // a moment later and interrupted the next open ("command failed: open").
     [Fact]
     public async Task PlainOpen_FailedWhileTheSiteWasDown_TheOpenOfTheRootOnceItIsBackAnswersOpenedAsync()
@@ -157,7 +157,7 @@ public sealed class NotReopenedTests
         await MissedClearAsync(lab);
         await lab.SiteBackAsync();
 
-        // the open from the error page the missed reload left (the defect fixed in #47 made it "command failed: open")
+        // the open from the error page the missed reload left (the fixed defect made it "command failed: open")
         HostReply open = await lab.AskAsync("h", Open, Home);
         HostReply after = await lab.AskAsync("h", "get", "css:#signed-in");
 

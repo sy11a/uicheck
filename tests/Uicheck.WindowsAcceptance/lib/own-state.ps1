@@ -1,5 +1,5 @@
-# -Part own, the browsers, the state directory and the host (windows-run.md items 1-36). Each Item<n> returns an
-# outcome; the expected lines are copied from windows-run.md and the code it cites; "(inferred)" marks what the
+# -Part own, the browsers, the state directory and the host (checklist items 1-36). Each Item<n> returns an
+# outcome; the expected lines are copied from the checklist and the code it cites; "(inferred)" marks what the
 # checklist itself marks so.
 
 # 1. `uicheck install-browsers 1>out.txt 2>err.txt` -> out.txt holds only `browsers installed: chromium`; the progress

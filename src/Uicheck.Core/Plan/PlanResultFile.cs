@@ -8,7 +8,7 @@ using Uicheck.Core.Park;
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The result file <c>uicheck-result/1</c> of a run (section 3): <c>&lt;state&gt;/plans/results/&lt;id&gt;-&lt;ts&gt;.json</c>,
+/// The result file <c>uicheck-result/1</c> of a run: <c>&lt;state&gt;/plans/results/&lt;id&gt;-&lt;ts&gt;.json</c>,
 /// made new for the user alone, at most 64 KB. A passing step keeps only its id, status and time
 /// unless it asks to keep its answer or is evidence; when the cap is reached, trailing passing
 /// records go first, then skipped ones, then the rest, in step order, and the file says how many.
@@ -58,7 +58,7 @@ public static class PlanResultFile
 
     // Writes a new file of the user alone, <state>/<area>/results/[<folder>/]<name>, never over
     // another; the folder is made for the user alone (0700) like the others (the evidence
-    // pictures of a check run, docs/cases/0003-feedback-loop section 2.9).
+    // pictures of a check run).
     internal static string? WriteNew(
         string stateDirectory, string area, string? folder, string name, byte[] bytes, string label, out string? path)
     {
@@ -277,7 +277,7 @@ public static class PlanResultFile
         }
     }
 
-    // The text cut to its cap with …(+N) (section 3).
+    // The text cut to its cap with …(+N).
     internal static string Cut(string text, int max)
     {
         if (text.Length <= max)

@@ -8,9 +8,9 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck do` end to end (issue #119): the entry point in this process against a real host of the site lab in this
-// process (the real pipe, the real commands of the browser, a headless Chromium), on the lab page of the fixture, signed
-// in. The answers of a do are compared with the answers of the same single commands in a session of their own.
+// `uicheck do` end to end: the entry point in this process against a real host of the site lab in this process (the
+// real pipe, the real commands of the browser, a headless Chromium), on the lab page of the fixture, signed in. The
+// answers of a do are compared with the answers of the same single commands in a session of their own.
 [Collection("console")]
 public sealed class DoCommandFlowTests : IAsyncLifetime
 {

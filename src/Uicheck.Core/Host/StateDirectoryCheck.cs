@@ -4,7 +4,7 @@ namespace Uicheck.Core.Host;
 
 /// <summary>
 /// The answer of the guard on the state directory: the directory is ready, or the line the
-/// caller prints when the host does not run on it (decision 0002 B4).
+/// caller prints when the host does not run on it.
 /// </summary>
 public sealed record StateDirectoryCheck
 {
@@ -33,7 +33,7 @@ public sealed record StateDirectoryCheck
     /// <summary>
     /// The exit code the caller gives when the directory is refused: the usage code for a
     /// state directory inside a git work tree, and the unavailable code for the other
-    /// refusals (decision 0002 B4).
+    /// refusals.
     /// </summary>
     public ExitCode Code { get; }
 

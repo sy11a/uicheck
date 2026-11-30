@@ -6,9 +6,9 @@ using static Uicheck.Core.Tests.Plan.PlanKit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The asks of a plan run (execution contract, section 5.1): a step of pre or steps whose final verdict is miss or hidden
-// asks the queue once, after its within_s retries, with the screen of the plan's last open before it; evidence,
-// cleanup and other non-passes never ask; the stdout line ends with what the queue did and the result file names it.
+// The asks of a plan run: a step of pre or steps whose final verdict is miss or hidden asks the queue once, after its
+// within_s retries, with the screen of the plan's last open before it; evidence, cleanup and other non-passes never
+// ask; the stdout line ends with what the queue did and the result file names it.
 public sealed class AskRunnerTests
 {
     private const string Path = "/state/lab/plans/results/p1-20260101-120000000-abc123.json";

@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Output;
 
 /// <summary>
-/// The class of a reason word (docs/cases/0003-feedback-loop, section 2.1): what <c>check run</c>
+/// The class of a reason word: what <c>check run</c>
 /// does with a non-pass of that word.
 /// </summary>
 public enum ReasonClass

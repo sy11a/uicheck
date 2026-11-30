@@ -2,7 +2,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// One line of an aria snapshot of the page: the role of the element, the name it shows
-/// and the place it has in the tree (decision 0002 B5).
+/// and the place it has in the tree.
 /// </summary>
 public sealed class SnapshotLine
 {

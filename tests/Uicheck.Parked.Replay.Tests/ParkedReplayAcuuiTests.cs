@@ -6,7 +6,7 @@ using Xunit;
 namespace Uicheck.Parked.Replay.Tests;
 
 // The helpers of a parked test on a screen of the layer: the addresses of the layer give the same answer
-// lines as the commands of the host (decision 0002 B11).
+// lines as the commands of the host.
 [Collection(ParkedSerial.Name)]
 public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixture<ParkedAcuuiLab>
 {

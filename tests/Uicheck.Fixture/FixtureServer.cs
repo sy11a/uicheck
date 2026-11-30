@@ -31,7 +31,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private const string LoginCookie = "lab_session";
 
     // The buttons of /__bigpage: 8 MiB + 1 is over the cap of a body, 8 MiB - 1 just under it, 17 000 000 over twice
-    // the cap (the memory guard of a body without a length, #45). The page reads the whole body, or the browser stops
+    // the cap (the memory guard of a body without a length). The page reads the whole body, or the browser stops
     // the download of a body nobody reads and the request never ends.
     private const string BigPage =
         "<!doctype html><html><head><title>big lab</title></head><body><h1>big lab</h1>" +
@@ -169,7 +169,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     /// <summary>
     /// When true, the requests of /__flaky after the cut ones are held as /__hold holds them (no answer for a minute,
     /// until the client goes away) instead of answered: a site whose first connection drops and whose next page does
-    /// not come in time (#194). False unless a test sets it.
+    /// not come in time. False unless a test sets it.
     /// </summary>
     public bool FlakyHolds { get; set; }
 
@@ -224,7 +224,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 return;
             }
 
-            // A screen itself, the URL the acuui layer opens (#135): /Scripts/Screens/<id>.html serves what
+            // A screen itself, the URL the acuui layer opens: /Scripts/Screens/<id>.html serves what
             // /screen/<id> serves, its query kept. RequestedPaths holds the path as it came.
             ScreenPagePath(context);
 

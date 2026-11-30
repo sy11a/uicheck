@@ -7,8 +7,8 @@ using static Uicheck.Core.Tests.Plan.PlanKit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The result file uicheck-result/1 (section 3): <state>/plans/results/<id>-<ts>-<nonce>.json, made new for the user
-// alone under directories of the user alone, never through a link, at most 64 KB with its records cut in a fixed order.
+// The result file uicheck-result/1: <state>/plans/results/<id>-<ts>-<nonce>.json, made new for the user alone under
+// directories of the user alone, never through a link, at most 64 KB with its records cut in a fixed order.
 // The modes are Unix permissions: their tests are skipped on Windows.
 public sealed class PlanResultFileTests : IDisposable
 {
@@ -274,7 +274,7 @@ public sealed class PlanResultFileTests : IDisposable
         Assert.DoesNotContain("s38", ids, StringComparer.Ordinal);
     }
 
-    // A set of an address that looks like a secret never writes its value to the file (security review, finding 5).
+    // A set of an address that looks like a secret never writes its value to the file.
     [Fact]
     public async Task Bytes_SetOfASecretLikeAddress_HoldsNoValueAsync()
     {

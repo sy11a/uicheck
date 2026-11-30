@@ -2,8 +2,7 @@ namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// The probe that tells whether the login of a site is alive: the page that shows the
-/// menu of the user and the element of it that is there only for a user that is signed in
-/// (decision 0002 B4).
+/// menu of the user and the element of it that is there only for a user that is signed in.
 /// </summary>
 public sealed record SiteLoginProbe
 {

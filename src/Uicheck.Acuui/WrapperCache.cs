@@ -1,7 +1,7 @@
 namespace Uicheck.Acuui;
 
 /// <summary>
-/// The wrappers of the screens, in memory, for the life of the host (decision 0002 B5):
+/// The wrappers of the screens, in memory, for the life of the host:
 /// one entry per origin and screen, replaced when the build changes; a failed fetch and a
 /// fetch without a known build are not kept.
 /// </summary>

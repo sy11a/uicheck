@@ -1,8 +1,8 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  The Windows acceptance harness of uicheck: the 40 items of docs/cases/0001-uicheck/windows-run.md the test suite
-  does not cover. See README.md beside this file.
+  The Windows acceptance harness of uicheck: the 40 items of the Windows checklist the test suite does not cover.
+  See README.md beside this file.
 .PARAMETER Uicheck
   The path of uicheck.exe.
 .PARAMETER Work

@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Browser;
 
-// Issue #143: the labeled fields a layer gives reach a find only with a label that is not empty and an address that is
+// The labeled fields a layer gives reach a find only with a label that is not empty and an address that is
 // a word of the layer (a letter, then letters, digits, _, -, . and @, at most 128 characters); without a layer, for an
 // empty text, or with a layer that keeps the default, there are none. The page is never touched here.
 public sealed class LabeledMatchFilterTests

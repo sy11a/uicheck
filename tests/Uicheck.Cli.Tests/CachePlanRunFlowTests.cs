@@ -9,9 +9,9 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `cache` around `uicheck plan run` end to end (issue #211): the entry point in this process against a real host of the
-// site lab in this process (the real pipe, the real commands of the browser, a headless Chromium), signed in, with the
-// build settings of the lab page (its bundle sets window.__BUILD__, the server tells its build at /__build). A page that
+// `cache` around `uicheck plan run` end to end: the entry point in this process against a real host of the site lab in
+// this process (the real pipe, the real commands of the browser, a headless Chromium), signed in, with the build
+// settings of the lab page (its bundle sets window.__BUILD__, the server tells its build at /__build). A page that
 // shows no build (about:blank before any open) is judged unknown with exit 0, never stale.
 [Collection("console")]
 public sealed partial class CachePlanRunFlowTests : IAsyncLifetime

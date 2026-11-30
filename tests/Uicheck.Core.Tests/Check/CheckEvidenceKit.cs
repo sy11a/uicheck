@@ -10,10 +10,9 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Check;
 
-// The helpers of the evidence and report tests (docs/cases/0003-feedback-loop, sections 2.7, 2.9): a check compiled at a
-// time of its own (so two runs of one check get two verdict names), a run of it through scripted hosts whose every request
-// is also written to the journal of its session as the real host writes it, the pictures a fake shot answers with, and
-// the evidence items of a check document.
+// The helpers of the evidence and report tests: a check compiled at a time of its own (so two runs of one check get two
+// verdict names), a run of it through scripted hosts whose every request is also written to the journal of its session
+// as the real host writes it, the pictures a fake shot answers with, and the evidence items of a check document.
 internal static class CheckEvidenceKit
 {
     internal const string OpenOk = "opened http://h/SO301000 title=p\"Sales Orders\" build=p\"b1\"";
@@ -44,7 +43,7 @@ internal static class CheckEvidenceKit
     internal static string ShotLine(string picture) => picture + " 160x22 tokens=6";
 
     // The out folder of the session of an attempt, where the host's shot writes its picture: <state>/out/check-<id>-<n>.
-    // A picture anywhere else is never taken (review 2, finding 13).
+    // A picture anywhere else is never taken.
     internal static string OutOf(string state, int attempt = 1, string id = "c1") =>
         Path.Combine(state, "out", HostPaths.SafeName(CheckContract.Session(id, attempt)));
 

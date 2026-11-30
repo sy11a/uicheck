@@ -5,9 +5,9 @@ using static Uicheck.Core.Tests.Plan.PlanKit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The cleanup rule (docs/cases/0003-feedback-loop, section 2.1 and D4, as corrected): cleanup is skipped, why no-pass,
-// only when no step of pre and steps passed AND no write step (a set, or an act not marked "effect": "read") was sent. A
-// write that was sent and failed may have landed: the cleanup runs. A step that passed: the cleanup runs.
+// The cleanup rule: cleanup is skipped, why no-pass, only when no step of pre and steps passed AND no write step (a
+// set, or an act not marked "effect": "read") was sent. A write that was sent and failed may have landed: the cleanup
+// runs. A step that passed: the cleanup runs.
 public sealed class PlanCleanupRuleTests
 {
     private const string CleanupCancel = ",\"cleanup\":[{\"id\":\"c1\",\"cmd\":\"act\",\"addr\":\"Cancel\"}]";

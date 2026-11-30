@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Uicheck.Core.Output;
 
 /// <summary>
-/// The reason vocabulary (docs/cases/0003-feedback-loop, section 2.1): one table from producer to
+/// The reason vocabulary: one table from producer to
 /// reason word and class. The judge and the runner take their <c>why</c> from it; <c>check run</c>
 /// takes its action from the class. Words that existed before the table keep their spelling.
 /// </summary>
@@ -49,7 +49,7 @@ public static class Reason
     // The word of words the host refused (caller).
     internal const string Usage = "usage";
 
-    // The why of a cleanup step skipped because no step of pre and steps passed (D4); never the
+    // The why of a cleanup step skipped because no step of pre and steps passed; never the
     // reason of a verdict.
     internal const string NoPass = "no-pass";
 
@@ -150,7 +150,7 @@ public static class Reason
     }
 
     /// <summary>
-    /// The name of a class as the spec writes it.
+    /// The name of a class as it is written: lower case, its words joined by a hyphen.
     /// </summary>
     /// <param name="reasonClass">The class.</param>
     /// <returns>env-transient, env-terminal, grounding, prediction or caller.</returns>

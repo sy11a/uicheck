@@ -6,7 +6,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Cli;
 
 // The login command: the operator signs in to a site by hand, and the state of the login
-// is saved for the commands that come after (decision 0002 B4). The command runs in the
+// is saved for the commands that come after. The command runs in the
 // client itself: it does not use the host.
 internal static class LoginCommand
 {
@@ -45,7 +45,7 @@ internal static class LoginCommand
 
         Command command = new("login")
         {
-            Description = "Signs in to a site by hand and saves the state of the login (decision 0002 B4).",
+            Description = "Signs in to a site by hand and saves the state of the login.",
         };
         command.Add(site);
         command.Add(timeout);

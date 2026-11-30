@@ -6,9 +6,8 @@ using Uicheck.Core.Plan;
 
 namespace Uicheck.Cli;
 
-// The plan command: plan run <file> [--from <stepId>] [--site <name>] [--ctrf <path>]
-// (docs/cases/0002-execution-contract, decision Q-A). The plan is data: it is validated whole by
-// the core, its steps pass the parser of the command line as do checks them, and they run through
+// The plan command: plan run <file> [--from <stepId>] [--site <name>] [--ctrf <path>]. The plan
+// is data: it is validated whole by the core, its steps pass the parser of the command line as do checks them, and they run through
 // the host of the site with each answer captured instead of printed. Nothing goes through a shell.
 internal static class PlanCommand
 {
@@ -16,7 +15,7 @@ internal static class PlanCommand
     internal const string OwnSession = "plan run takes no --session: the session is plan-<id>";
 
     // Adds the plan command and its run subcommand to the root command. The run subcommand has
-    // no action of its own: it runs outside the pipeline of the command line (issue #151), as the
+    // no action of its own: it runs outside the pipeline of the command line, as the
     // run command does, and it keeps the options it takes.
     internal static PlanRunCommand Add(
         RootCommand rootCommand,
@@ -35,7 +34,7 @@ internal static class PlanCommand
         PlanParser parser = new(rootCommand, site, session, browser);
         PlanRunCommand planRun = new(run, parser, file, from, ctrf);
 
-        // Listed by the help: the skill names it (contract section 9, item 4: one skill line), as it
+        // Listed by the help: the skill names it (one skill line), as it
         // names every command the help lists.
         Command plan = new("plan")
         {
@@ -141,7 +140,7 @@ internal static class PlanCommand
         {
             HostClient client = new(new HostPaths(stateDirectory, plan.Site), plan.Session);
 
-            // The asks are the profile's choice (section 5.1): off unless the site says "ask": true.
+            // The asks are the profile's choice: off unless the site says "ask": true.
             IAskStore? asks = AsksOn(plan.Site) ? new AskStore(stateDirectory, TimeProvider.System) : null;
             outcome = await PlanRunner.RunAsync(plan, new PlanSender(client), TimeProvider.System, asks, cancellationToken)
                 .ConfigureAwait(false);
@@ -231,7 +230,7 @@ internal static class PlanCommand
 
     // The run subcommand of the plan command: it runs outside the pipeline of the command line,
     // because the pipeline ends the process two seconds after Ctrl+C or SIGTERM, before a slow
-    // interrupted step has ended and the result file is written (issue #151). The signals of the
+    // interrupted step has ended and the result file is written. The signals of the
     // run command cancel the run instead (RunCommand.TakeSignals); the runner turns the cancel
     // into an interrupted run, and the process leaves only after the result file is written.
     internal sealed class PlanRunCommand

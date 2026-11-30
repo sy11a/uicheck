@@ -7,7 +7,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The browser of one session: its own context and its own page, with the state of the
-/// login of the user and the tables of the page (decision 0002 B14).
+/// login of the user and the tables of the page.
 /// </summary>
 public sealed class SessionBrowser : ISessionBrowser
 {

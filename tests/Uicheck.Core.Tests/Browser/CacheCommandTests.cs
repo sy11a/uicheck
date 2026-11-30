@@ -6,7 +6,7 @@ using Xunit;
 namespace Uicheck.Core.Tests.Browser;
 
 // The cache command without a browser: the answer when the page is gone, and the readers of its line (the fresh test and
-// the verdict) on the line of a page that shows no build (issue #211).
+// the verdict) on the line of a page that shows no build.
 public sealed class CacheCommandTests
 {
     private const string NoPageBuild =

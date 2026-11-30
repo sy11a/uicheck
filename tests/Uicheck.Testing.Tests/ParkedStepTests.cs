@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Uicheck.Testing.Tests;
 
-// The map of a failed step to its line (#45, the seam ParkedTest.StepAsync): a step that throws fails the test with
+// The map of a failed step to its line (the seam ParkedTest.StepAsync): a step that throws fails the test with
 // the line the host gives for it, never with the text of the exception. By name: this small-tier project must not
 // name a Playwright or an NUnit symbol (R-025). One failure per test: the NUnit context outside NUnit gathers a
 // second one into a "multiple failures" message.

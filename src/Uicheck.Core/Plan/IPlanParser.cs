@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The parser of the command line a plan's steps pass (decision Q-A): the executable checks the
+/// The parser of the command line a plan's steps pass: the executable checks the
 /// words of a step exactly as <c>do</c> checks them, before any step runs.
 /// </summary>
 public interface IPlanParser

@@ -1,8 +1,7 @@
 namespace Uicheck.Core.Sites;
 
 /// <summary>
-/// The profiles of the sites of the user: the file of the sites, by name (decision 0002
-/// B4).
+/// The profiles of the sites of the user: the file of the sites, by name.
 /// </summary>
 public sealed record SiteProfiles
 {

@@ -5,7 +5,7 @@ using Uicheck.Core.Park;
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The CTRF report of a run (section 3): one test per step of pre and steps, the statuses mapped
+/// The CTRF report of a run: one test per step of pre and steps, the statuses mapped
 /// pass -&gt; passed, fail -&gt; failed, skipped -&gt; skipped, error -&gt; other. The file is the
 /// user's alone; a link in its place is never written through.
 /// </summary>

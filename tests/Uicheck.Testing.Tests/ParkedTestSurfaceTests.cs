@@ -11,7 +11,7 @@ public sealed class ParkedTestSurfaceTests
     private const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic
         | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-    // The launch options of the browser (M3, the live trace in the run directory): the public override of Playwright's.
+    // The launch options of the browser (the live trace in the run directory): the public override of Playwright's.
     private const string LaunchOptions = "LaunchOptionsAsync";
 
     // The surface is deliberate: ParkedTest declares exactly what is listed here (the public and the
@@ -37,7 +37,7 @@ public sealed class ParkedTestSurfaceTests
         "public Task TraceTearDownAsync()",
     ];
 
-    // The set-up and the tear-down of the trace (M3): public, as NUnit calls them, and nothing else is public.
+    // The set-up and the tear-down of the trace: public, as NUnit calls them, and nothing else is public.
     private static readonly string[] _traceMethods = ["TraceSetUpAsync", "TraceTearDownAsync"];
 
     [Fact]

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// The core waits for no page by itself (#134): without a layer, or with a layer that keeps the default of ReadyAsync,
+// The core waits for no page by itself: without a layer, or with a layer that keeps the default of ReadyAsync,
 // the screen LD302000 that never builds itself is opened and read at once.
 public sealed class CoreReadyTests
 {

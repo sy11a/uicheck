@@ -58,7 +58,7 @@ public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
         Assert.DoesNotMatch(@"\(1 of 1\)", reply.Line);
     }
 
-    // Issue #138: a selector the browser refuses is the address of the agent (exit 2), never the site (exit 3).
+    // A selector the browser refuses is the address of the agent (exit 2), never the site (exit 3).
     [Fact]
     public async Task Tree_InvalidSelector_AnswersBadSelectorExit2NotExceptionTextAsync()
     {

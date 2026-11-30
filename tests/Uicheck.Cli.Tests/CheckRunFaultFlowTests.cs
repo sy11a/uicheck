@@ -6,15 +6,15 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck check run` end to end on the fault switches of the fixture (docs/cases/0003-feedback-loop, sections 2.3-2.5,
-// slices S4 and S5), against a real host of the site lab with the acuui layer, signed in, as CheckRunFlowTests: a screen
-// that answers 500 once, a lost login, a grounding miss with the asks on, a session left over from a killed run, the
-// lock of a check id, and the triage of a stale build, console errors, another build, an alternating value and a value
-// that turns late. The rows of a stalled open (a stall for one attempt and for all, the save that lands with its answer
-// cut, then a stall, and the stalled page outside a check) wait out the navigation timeout of 30 s once per attempt:
-// they are CheckRunStallFlowTests and CheckRunCutSaveFlowTests of Uicheck.Cli.Fault.Tests (large). A switch is turned
-// off between two attempts only on a sign that leaves room (a result file written, then the backoff), never on a short
-// race; the late value is decided by a turn of tens of seconds against a within_s well under or over it.
+// `uicheck check run` end to end on the fault switches of the fixture, against a real host of the site lab with the
+// acuui layer, signed in, as CheckRunFlowTests: a screen that answers 500 once, a lost login, a grounding miss with the
+// asks on, a session left over from a killed run, the lock of a check id, and the triage of a stale build, console
+// errors, another build, an alternating value and a value that turns late. The rows of a stalled open (a stall for one
+// attempt and for all, the save that lands with its answer cut, then a stall, and the stalled page outside a check)
+// wait out the navigation timeout of 30 s once per attempt: they are CheckRunStallFlowTests and
+// CheckRunCutSaveFlowTests of Uicheck.Cli.Fault.Tests (large). A switch is turned off between two attempts only on a
+// sign that leaves room (a result file written, then the backoff), never on a short race; the late value is decided by
+// a turn of tens of seconds against a within_s well under or over it.
 [Collection("console")]
 public sealed partial class CheckRunFaultFlowTests : IAsyncLifetime
 {
@@ -23,7 +23,7 @@ public sealed partial class CheckRunFaultFlowTests : IAsyncLifetime
     private const string ReadOpen = "{\"id\":\"s3\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\"}}";
     private const string MissOpen = "{\"id\":\"s3\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"On Hold\"},\"src\":\"seeded defect\"}";
 
-    // The words of the env-transient class (section 2.1): what attempt 1 of a screen that answered 500 may name.
+    // The words of the env-transient class: what attempt 1 of a screen that answered 500 may name.
     private static readonly string[] _transient = ["timeout", "busy", "not-ready", "site-timeout", "site-refused", "site-error"];
 
     private readonly CliSandbox _sandbox = new();
@@ -113,7 +113,7 @@ public sealed partial class CheckRunFaultFlowTests : IAsyncLifetime
         Assert.Equal(before - 1, await Lab.SessionsAsync());
     }
 
-    // ---- the same faults outside a check (S1, D5) ----
+    // ---- the same faults outside a check ----
 
     // A plain open of a screen that answers 500 is no failure outside a check: exit 0, the status named.
     [Fact]

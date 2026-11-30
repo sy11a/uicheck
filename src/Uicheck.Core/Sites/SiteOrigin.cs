@@ -3,8 +3,8 @@ using System.Globalization;
 namespace Uicheck.Core.Sites;
 
 /// <summary>
-/// The origin of a URL: the scheme, the host in its ASCII form and the port (decision 0002
-/// B4). Every origin check of the core and of the layers goes through it: the userinfo and
+/// The origin of a URL: the scheme, the host in its ASCII form and the port.
+/// Every origin check of the core and of the layers goes through it: the userinfo and
 /// the Unicode form of a host never make two URLs of one site differ.
 /// </summary>
 public static class SiteOrigin

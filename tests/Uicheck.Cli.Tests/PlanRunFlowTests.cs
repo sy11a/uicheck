@@ -11,10 +11,9 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck plan run` end to end (docs/cases/0002-execution-contract): the entry point in this process against a real
-// host of the site lab with the acuui layer (the real pipe, the real commands, a headless Chromium) on the SO301000 page
-// of the fixture, signed in: a field check, a save check, a failing plan with its exact non-pass lines, a resume with
-// --from and a CTRF report.
+// `uicheck plan run` end to end: the entry point in this process against a real host of the site lab with the acuui
+// layer (the real pipe, the real commands, a headless Chromium) on the SO301000 page of the fixture, signed in: a field
+// check, a save check, a failing plan with its exact non-pass lines, a resume with --from and a CTRF report.
 [Collection("console")]
 public sealed partial class PlanRunFlowTests : IAsyncLifetime
 {

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Two fault switches of the fixture (spec 0003, S2) in a real browser: the swapped action of TB301000 and the late turn
+// Two fault switches of the fixture in a real browser: the swapped action of TB301000 and the late turn
 // of Customer Order on FV301000. The switches hold for the whole site, so each test has a lab of its own; the swap row
 // reads first off, then on (a new session opens the page again after the switch).
 public sealed class FixtureFaultBrowserTests

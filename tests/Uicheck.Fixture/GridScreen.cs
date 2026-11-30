@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Uicheck.Fixture;
 
-// GR301000 (issue #147): a fake Modern UI screen whose grid has the markup of the stock qp-grid template (static, no
+// GR301000: a fake Modern UI screen whose grid has the markup of the stock qp-grid template (static, no
 // Aurelia): the qp-grid element with the id of the grid, div.grid-top-bar, div.grid-header > div.grid-header-wrap >
 // table.grid-header-table > thead > tr[role=rowheader] with th.row-selector and one th.col-header per shown column, the
 // field name in its key; div.grid-content > div.grid-content-wrap > table.grid-content-table > tbody with a buffer row

@@ -5,7 +5,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The parser of the aria snapshot of the page: the snapshot of Playwright is a YAML-ish
-/// text, and its lines name the elements of the page (decision 0002 B5).
+/// text, and its lines name the elements of the page.
 /// </summary>
 public static class Snapshot
 {

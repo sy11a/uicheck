@@ -6,7 +6,7 @@ namespace Uicheck.Testing;
 
 // The baseline of a marked tree or shot step of a parked test: the verified file beside the
 // source file of the test, named <Name>.<baseline>, and the received file the run writes
-// beside it (decision 0002 B11). No line of it holds a directory or the text of an
+// beside it. No line of it holds a directory or the text of an
 // exception; neither file is ever followed through a link.
 internal sealed class ParkedBaseline
 {

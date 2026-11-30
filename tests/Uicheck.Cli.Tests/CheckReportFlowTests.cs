@@ -6,12 +6,12 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// Evidence shots, `uicheck check report` and its lint end to end (docs/cases/0003-feedback-loop, sections 2.7, 2.9, slice
-// S8): the entry point in this process against a real host of the site lab with the acuui layer and a headless Chromium
-// on the SO301000 page of the fixture, signed in, as CheckRunFlowTests. Real shots after a passing and a missing step, one
-// picture per attempt; a shot that misses changes nothing; a second run keeps the first run's pictures; the report of a
-// run with --lint is clean against the host's own journal; a changed picture, a removed journal line, and review
-// finding 8 (an earlier run's identical journal line never satisfies a later run).
+// Evidence shots, `uicheck check report` and its lint end to end: the entry point in this process against a real host
+// of the site lab with the acuui layer and a headless Chromium on the SO301000 page of the fixture, signed in, as
+// CheckRunFlowTests. Real shots after a passing and a missing step, one picture per attempt; a shot that misses changes
+// nothing; a second run keeps the first run's pictures; the report of a run with --lint is clean against the host's own
+// journal; a changed picture, a removed journal line, and an earlier run's identical journal line that never satisfies
+// a later run.
 [Collection("console")]
 public sealed partial class CheckReportFlowTests : IAsyncLifetime
 {
@@ -153,9 +153,9 @@ public sealed partial class CheckReportFlowTests : IAsyncLifetime
         Assert.Equal((2, "no verdict for check rep-clean\n"), (defaultCode, defaultOutput));
     }
 
-    // Review 3, new defect 6: UICHECK_STATE_DIR given not in its full form ("//", "/./", a trailing slash). check run
-    // stores the paths of its files in full form under the full state directory, and check report --lint with the same
-    // setting is lint clean, exit 0.
+    // UICHECK_STATE_DIR given not in its full form ("//", "/./", a trailing slash). check run stores the paths of its
+    // files in full form under the full state directory, and check report --lint with the same setting is lint clean,
+    // exit 0.
     [Fact]
     public async Task Report_WithLintAfterARunOnAStateDirectoryNotInFullForm_IsCleanAsync()
     {
@@ -218,9 +218,8 @@ public sealed partial class CheckReportFlowTests : IAsyncLifetime
         Assert.Contains("journal-missing s2 attempt=1", lines, StringComparer.Ordinal);
     }
 
-    // Review finding 8: the same check run twice (one session name, one journal file of the host); the second run's
-    // journal line of s2 removed while the first run's identical line stays: journal-missing, never satisfied by the
-    // earlier line.
+    // The same check run twice (one session name, one journal file of the host); the second run's journal line of s2
+    // removed while the first run's identical line stays: journal-missing, never satisfied by the earlier line.
     [Fact]
     public async Task Lint_TheSecondRunsLineRemoved_IsNeverSatisfiedByTheFirstRunsLineAsync()
     {

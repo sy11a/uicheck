@@ -7,9 +7,10 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Plan;
 
-// The ask queue of a site (execution contract, section 5.1): <state>/asks/q-<n>.json, 0600 under a 0700 directory,
-// contract uicheck-ask/1; the key (briefKey or "", screen, cmd, addr); lookups before filing; answers, declines and
-// cancels of open asks only; the caps; bad files ignored and listed as bad; the lock and its 5 s wait; numbers never reused (max(mark + 1, max(n) + 1), the mark in asks/next).
+// The ask queue of a site: <state>/asks/q-<n>.json, 0600 under a 0700 directory, contract uicheck-ask/1; the key
+// (briefKey or "", screen, cmd, addr); lookups before filing; answers, declines and cancels of open asks only; the
+// caps; bad files ignored and listed as bad; the lock and its 5 s wait; numbers never reused
+// (max(mark + 1, max(n) + 1), the mark in asks/next).
 // The modes are Unix permissions: on Windows they are neither set up nor checked, the rest of each test runs.
 public sealed class AskStoreTests : IDisposable
 {
@@ -321,8 +322,8 @@ public sealed class AskStoreTests : IDisposable
         Assert.Equal(["q-3.json", "q-7.json", "q-8.json"], AskFiles());
     }
 
-    // Section 5.1: "Numbers are never reused ... (a cancel deletes the file but never frees its number)" - the
-    // high-water mark in asks/next keeps the number of a cancelled highest ask taken.
+    // Numbers are never reused (a cancel deletes the file but never frees its number): the high-water mark in asks/next
+    // keeps the number of a cancelled highest ask taken.
     [Fact]
     public async Task File_AfterTheHighestAskWasCancelled_NeverReusesItsNumberAsync()
     {

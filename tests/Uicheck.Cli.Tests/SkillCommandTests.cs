@@ -6,12 +6,12 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// The skill command and the composed skill, through the entry point (decision 0002 B9). The console and the
-// environment are process-wide, so these tests run one at a time.
+// The skill command and the composed skill, through the entry point. The console and the environment are process-wide,
+// so these tests run one at a time.
 [Collection("console")]
 public sealed class SkillCommandTests
 {
-    // The composed skill budget: 6,000 chars (operator decision 2026-11-18, issue #139 Q2).
+    // The composed skill budget: 6,000 chars.
     private const int Limit = 6000;
 
     // The commands the client answers itself (or only probes with): the skill does not forward them to the host.
@@ -255,7 +255,7 @@ public sealed class SkillCommandTests
         Assert.True(text.Length <= Limit, $"composed skill is {text.Length} chars (limit {Limit})");
     }
 
-    // The composed skill names plan run, asks and answer (issue #124) and the rule for refs (issue #128).
+    // The composed skill names plan run, asks and answer and the rule for refs.
     [Theory]
     [InlineData("`plan run <file>")]
     [InlineData("`asks`")]
@@ -271,7 +271,7 @@ public sealed class SkillCommandTests
     }
 
     // After the instance of the site restarts, its first page is slow: the skill says to warm it up with an `open`
-    // before any check (issue #162).
+    // before any check.
     [Fact]
     public void ComposedSkill_SaysToWarmUpWithAnOpenAfterAnInstanceRestart()
     {

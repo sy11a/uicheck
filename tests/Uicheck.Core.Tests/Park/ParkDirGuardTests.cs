@@ -5,8 +5,8 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Park;
 
-// The guard on the directory of the park (decision 0002 B8): an agent drives the tool that writes there, so every
-// doubt is a refusal, and a refused directory is not written to.
+// The guard on the directory of the park: an agent drives the tool that writes there, so every doubt is a refusal, and
+// a refused directory is not written to.
 public sealed class ParkDirGuardTests : IDisposable
 {
     private const UnixFileMode OwnerOnly =
@@ -445,7 +445,7 @@ public sealed class ParkDirGuardTests : IDisposable
 
     private string Arrange(string kind) => _world.Refuse(kind);
 
-    // --- the review fixes: a link anywhere on the way, every repository above, the remotes a scan could miss ---
+    // --- a link anywhere on the way, every repository above, the remotes a scan could miss ---
 
     private static void MakeGit(string directory, string config)
     {
@@ -709,7 +709,7 @@ public sealed class ParkDirGuardTests : IDisposable
         _ = Assert.Throws<ArgumentNullException>(() => ParkDirGuard.AcceptedExists(acceptedDir: null!, "x"));
     }
 
-    // --- round 3: the owner of the directories, the wider scan of the configuration ---
+    // --- the owner of the directories, the wider scan of the configuration ---
     // All of these fail on d-before-fix2 (the commit before "fix: parkDir guard - owner checks..."): the guard had no
     // owner parameter, no reason "is not owned by the user" / "parked is not owned by the user" / "is writable by
     // others", and its scan knew only remote / include sections and url / pushurl keys and no continuation line.
@@ -822,7 +822,7 @@ public sealed class ParkDirGuardTests : IDisposable
         Assert.Equal("local", check.Repository);
     }
 
-    // --- round 4: the ancestors of the directory of the park (the rules of the ancestors of the state directory) ---
+    // --- the ancestors of the directory of the park (the rules of the ancestors of the state directory) ---
     // All of these fail on HEAD~1 (the commit before "fix: the ancestors of parkDir follow the state guard's rules"):
     // ParkDirGuard had no AncestorRefusal, so the reason "has an ancestor others can change" did not exist and a
     // writable or foreign ancestor was accepted. The two "accepted" cases pass there too (they pin the exceptions).

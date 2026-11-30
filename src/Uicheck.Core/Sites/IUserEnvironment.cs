@@ -3,7 +3,7 @@ namespace Uicheck.Core.Sites;
 /// <summary>
 /// The environment of the user that the directories of the tool come from: the variables
 /// and the folders of the user. The core does not ask the process about itself: the layer
-/// that owns the process gives it (decision 0002 B4).
+/// that owns the process gives it.
 /// </summary>
 public interface IUserEnvironment
 {

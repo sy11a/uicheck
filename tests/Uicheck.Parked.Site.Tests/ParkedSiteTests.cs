@@ -5,8 +5,8 @@ using Xunit;
 namespace Uicheck.Parked.Site.Tests;
 
 // The site and the login state of a parked test: the options of the context are read at run time from
-// the state directory of the user, and no failure line names the state directory, the file or a cookie
-// (decision 0002 B4, B11). No browser: the options come from the override of the helper.
+// the state directory of the user, and no failure line names the state directory, the file or a cookie.
+// No browser: the options come from the override of the helper.
 [Collection(ParkedSerial.Name)]
 public sealed class ParkedSiteTests
 {
@@ -254,7 +254,7 @@ public sealed class ParkedSiteTests
         AssertNoLeak(message, box);
     }
 
-    // ---- one UICHECK_STATE_DIR, a directory per site below it (#32; was fix #45 item 1) ----
+    // ---- one UICHECK_STATE_DIR, a directory per site below it ----
 
     // The login of lab never goes into the context of alt (848a290): alt reads its own directory below the root, which
     // has no login, so alt is the expired line and lab keeps loading its own.
@@ -322,7 +322,7 @@ public sealed class ParkedSiteTests
         AssertNoLeak(message, box);
     }
 
-    // ---- the old layout: a login state right in UICHECK_STATE_DIR (#32) ----
+    // ---- the old layout: a login state right in UICHECK_STATE_DIR ----
 
     // The variable still names the directory of one site: the test fails on the line that says to move the file, with
     // neither the directory nor the file nor a cookie in it, and the file is left where it is.
@@ -507,7 +507,7 @@ public sealed class ParkedSiteTests
         Assert.False(File.Exists(target));
     }
 
-    // ---- the claim without the variable, and the case of the path (fix #45 round 2, item 3) ----
+    // ---- the claim without the variable, and the case of the path ----
 
     // The sites of the claim tests: lab and alt, and Lab, a name that differs from lab in case only.
     private static string CaseSitesJson()
@@ -606,7 +606,7 @@ public sealed class ParkedSiteTests
         Assert.Equal(LoginProbe.Expired(box.Profile("lab")).Line, Failure(new LabParked("lab")));
     }
 
-    // ---- the login state bound to its site (fix #45 round 2, item 4) ----
+    // ---- the login state bound to its site ----
 
     private const string AnotherSiteLine = "login state is for another site: run uicheck login ";
 
@@ -755,10 +755,11 @@ public sealed class ParkedSiteTests
         Assert.Equal(AnotherSiteLine + "ip4", message);
     }
 
-    // ---- a cookie domain of one label (#45) ----
+    // ---- a cookie domain of one label ----
 
     // The only cookie of the state is for a bare top-level domain: a domain of one label matches the host exactly,
-    // never as a suffix, so the state is for another site. Fails before #45 (com passed as a dot-suffix of the host).
+    // never as a suffix, so the state is for another site. Fails without that rule (com passed as a dot-suffix of the
+    // host).
     [Theory]
     [InlineData("shop", "com")]
     [InlineData("shop", ".com")]
@@ -811,7 +812,7 @@ public sealed class ParkedSiteTests
         Assert.Equal(json, ParkedSandbox.Property(options!, "StorageState"));
     }
 
-    // ---- a host-only cookie and a trailing dot (#45 round 2) ----
+    // ---- a host-only cookie and a trailing dot ----
 
     // A domain without a leading dot is a host-only cookie: a parent domain of the host without the dot matches the
     // host exactly only, so the state is for another site. Fails before 267591f (a parent passed as a dot-suffix).

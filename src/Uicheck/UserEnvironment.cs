@@ -3,7 +3,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Cli;
 
 // The environment of the user as the process sees it: the core resolves the directories
-// of the tool out of it (decision 0002 B4).
+// of the tool out of it.
 internal sealed class UserEnvironment : IUserEnvironment
 {
     private UserEnvironment()

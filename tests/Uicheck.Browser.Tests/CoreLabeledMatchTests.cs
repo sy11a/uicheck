@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Issue #143 in the core: without a layer, or with a layer that keeps the default of LabeledAsync, a label the page
+// In the core: without a layer, or with a layer that keeps the default of LabeledAsync, a label the page
 // does not tie to its control finds nothing, and a find answers the snapshot matches only, as it always did.
 public sealed class CoreLabeledMatchTests
 {

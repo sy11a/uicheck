@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Sites;
 
-// The one origin compare of the core and the layers: scheme, host in its ASCII form, port (#34).
+// The one origin compare of the core and the layers: scheme, host in its ASCII form, port.
 public sealed class SiteOriginTests
 {
     [Theory]
@@ -50,7 +50,7 @@ public sealed class SiteOriginTests
         Assert.False(SiteOrigin.Same(new Uri("/x", UriKind.Relative), new Uri("/x", UriKind.Relative)));
     }
 
-    // The cases of the review of #34 (#34 round 2): the one origin compare against the forms that look alike.
+    // The one origin compare against the forms that look alike.
     [Theory]
     [InlineData("https://faß.de/", "https://fass.de/")]
     [InlineData("https://example.com./", "https://example.com/")]

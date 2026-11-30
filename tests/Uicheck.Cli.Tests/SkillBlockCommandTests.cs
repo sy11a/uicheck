@@ -4,10 +4,10 @@ using Xunit;
 
 namespace Uicheck.Cli.Tests;
 
-// `uicheck skill install --block <CLAUDE.md|AGENTS.md> --site <name>` through the entry point (issue #124): the
-// essentials block between the uicheck markers of an existing file, the text outside them never touched, and every
-// refusal exit 2 with the file as it was. The block is the fallback by hand of SETUP.md step 7. The console and the
-// environment are process-wide, so these tests run one at a time.
+// `uicheck skill install --block <CLAUDE.md|AGENTS.md> --site <name>` through the entry point: the essentials block
+// between the uicheck markers of an existing file, the text outside them never touched, and every refusal exit 2 with
+// the file as it was. The block is the fallback by hand of SETUP.md step 7. The console and the environment are
+// process-wide, so these tests run one at a time.
 [Collection("console")]
 public sealed class SkillBlockCommandTests
 {

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// Fix #33: the answer of set echoes the value of the agent escaped and cut as page text is, without the marker of page
+// The answer of set echoes the value of the agent escaped and cut as page text is, without the marker of page
 // content and neither trimmed nor collapsed: whatever the value holds, the answer stays on one line.
 public sealed class SetEchoTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>
 {

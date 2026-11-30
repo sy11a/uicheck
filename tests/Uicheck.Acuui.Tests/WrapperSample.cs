@@ -1,6 +1,6 @@
 namespace Uicheck.Acuui.Tests;
 
-// The wrappers response in the documented shape (research R1 section 2): containers with fields, actions,
+// The wrappers response in the documented shape: containers with fields, actions,
 // and keys the layer does not know.
 internal static class WrapperSample
 {

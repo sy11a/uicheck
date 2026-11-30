@@ -5,7 +5,7 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- The exact pins of Directory.Packages.props are locked (decision 0002 B10). -->
+    <!-- The exact pins of Directory.Packages.props are locked. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- A CI restore may not rewrite the lock files the signature gate trusts. -->
     <RestoreLockedMode Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>

@@ -10,7 +10,7 @@ using Uicheck.Core.Plan;
 namespace Uicheck.Core.Check;
 
 /// <summary>
-/// The report of a check (docs/cases/0003-feedback-loop, section 2.7): the latest verdict file of
+/// The report of a check: the latest verdict file of
 /// a check id as one fixed block of at most 2,000 characters, and its lint: every seen line is in
 /// the journal of its attempt's session within that attempt's own part of it, every path exists,
 /// every SHA-256 matches. No model, no page: the verdict file, the result files, the pictures and
@@ -418,7 +418,7 @@ public static partial class CheckReport
         return items;
     }
 
-    // The lint (section 2.7): the result files, the evidence pictures and the check file (while it
+    // The lint: the result files, the evidence pictures and the check file (while it
     // is still there) against their SHA-256; every seen line against the journal of its session
     // within its attempt's part (a line not found is journal-missing, never a finding: journal
     // writes are best-effort).
@@ -430,8 +430,8 @@ public static partial class CheckReport
         LintRoutes(root, stateDirectory, journals, missing);
     }
 
-    // The files of the verdict against their SHA-256. The paths are data of the verdict file
-    // (review 2, finding 4): a result file is read only under <state>/plans/results, a picture
+    // The files of the verdict against their SHA-256. The paths are data of the verdict file:
+    // a result file is read only under <state>/plans/results, a picture
     // only under <state>/checks/results, each only as a regular file within its cap.
     private static void LintFiles(JsonElement root, string stateDirectory, List<string> findings)
     {
@@ -533,7 +533,7 @@ public static partial class CheckReport
             finding = Refusal(file, path, out string full);
             if (finding is null)
             {
-                // What is opened is the checked full path, never the verdict's text (review 3, finding 4).
+                // What is opened is the checked full path, never the verdict's text.
                 bytes = ReadCapped(full, file.MaxBytes);
                 finding = bytes is null ? CheckContract.LintTooBig : null;
             }

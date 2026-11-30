@@ -2,7 +2,7 @@ namespace Uicheck.Core.Sites;
 
 /// <summary>
 /// The name of a site: the name of the directory of the state of the site and the name
-/// the command line gives (decision 0002 B4). One validator for both, so that the name
+/// the command line gives. One validator for both, so that the name
 /// of a site in the file of the sites is the name of a site on the command line.
 /// </summary>
 public static class SiteName

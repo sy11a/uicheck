@@ -5,8 +5,8 @@ using Uicheck.Core.Host;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The recorder of the requests of a page: the table the net command reads (decision 0002
-/// B7). A request that is still on its way is in the table as well, and it waits there for
+/// The recorder of the requests of a page: the table the net command reads. A
+/// request that is still on its way is in the table as well, and it waits there for
 /// its answer; a request that failed stays in the table as failed. A reset is a cut: a
 /// request that started before it never comes back to the table, even when its answer
 /// comes after it. The session of the host and a parked test record the same way.

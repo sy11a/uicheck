@@ -4,8 +4,7 @@ namespace Uicheck.Core;
 
 /// <summary>
 /// The address of an element of the page: the logical one, which is what the agent
-/// typed, and the concrete one, which is the selector that finds the same element again
-/// (decision 0002 B5).
+/// typed, and the concrete one, which is the selector that finds the same element again.
 /// </summary>
 public sealed record Address
 {

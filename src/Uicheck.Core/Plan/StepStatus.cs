@@ -1,7 +1,7 @@
 namespace Uicheck.Core.Plan;
 
 /// <summary>
-/// The status of a step of a run (section 3): pass, fail, error or skipped.
+/// The status of a step of a run: pass, fail, error or skipped.
 /// </summary>
 public enum StepStatus
 {

@@ -4,7 +4,7 @@ namespace Uicheck.Core.Host;
 
 /// <summary>
 /// The options of a host: how long a command may wait for its turn, and how long the host
-/// stays up without a request (decision 0002 B1, B14).
+/// stays up without a request.
 /// </summary>
 public sealed record HostOptions
 {
@@ -20,14 +20,14 @@ public sealed record HostOptions
 
     /// <summary>
     /// Tells whether the process of the host runs as root: a privileged process writes
-    /// everywhere, so the owner of the state directory cannot be proven (decision 0002 B4).
+    /// everywhere, so the owner of the state directory cannot be proven.
     /// The caller of the core says it: the core does not ask the process about itself.
     /// </summary>
     public bool IsPrivileged { get; init; }
 
     /// <summary>
-    /// The proof that the state directory belongs to the user that runs now (decision
-    /// 0002 B4). The layer that owns the process gives it: the core does not ask the
+    /// The proof that the state directory belongs to the user that runs now. The
+    /// layer that owns the process gives it: the core does not ask the
     /// process about itself.
     /// </summary>
     [CLSCompliant(false)]
@@ -42,7 +42,7 @@ public sealed record HostOptions
 
     /// <summary>
     /// The maker of the browser of the host: it gives the browser of the host and the
-    /// commands of it (decision 0002 B4, B6). The layer that owns the process gives it:
+    /// commands of it. The layer that owns the process gives it:
     /// the core does not look for it. Null when the host has no browser: a host without
     /// a browser knows the commands of the host alone.
     /// </summary>
@@ -51,7 +51,7 @@ public sealed record HostOptions
 
     /// <summary>
     /// The layer of the site: it adds its commands and its addressing to the commands of
-    /// the core (decision 0002 B3). The layer that owns the process gives it: the core
+    /// the core. The layer that owns the process gives it: the core
     /// does not look for it. Null when the site has no layer: the core answers alone.
     /// </summary>
     [CLSCompliant(false)]

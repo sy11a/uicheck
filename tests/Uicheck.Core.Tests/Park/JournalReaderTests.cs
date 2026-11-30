@@ -6,8 +6,8 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Park;
 
-// The strict reader of a journal (decision 0002 B8): the page text in it is untrusted, so a line that is not exactly
-// the line the host writes is an error, and the error line never holds journal text.
+// The strict reader of a journal: the page text in it is untrusted, so a line that is not exactly the line the host
+// writes is an error, and the error line never holds journal text.
 public sealed class JournalReaderTests : IDisposable
 {
     private const string Valid =

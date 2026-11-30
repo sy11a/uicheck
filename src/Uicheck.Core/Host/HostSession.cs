@@ -5,8 +5,7 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Host;
 
 /// <summary>
-/// One session of the host: its own answer writer, its own page and its marks
-/// (decision 0002 B14).
+/// One session of the host: its own answer writer, its own page and its marks.
 /// </summary>
 public sealed class HostSession
 {
@@ -40,8 +39,7 @@ public sealed class HostSession
     public static bool IsValidName(string? name) => SiteName.IsValid(name);
 
     /// <summary>
-    /// The writer of the answers of this session: it holds the cap of the answer
-    /// (decision 0002 B2).
+    /// The writer of the answers of this session: it holds the cap of the answer.
     /// </summary>
     public AnswerWriter Writer { get; }
 
@@ -150,7 +148,7 @@ public sealed class HostSession
     /// <summary>
     /// Gives the next number of a reference of this session: the references of a session
     /// count from one and never come back, and the table of them is replaced by every
-    /// find and every tree (decision 0002 B5).
+    /// find and every tree.
     /// </summary>
     /// <returns>The number of the next reference.</returns>
     public int NextRef() => Interlocked.Increment(ref _ref);

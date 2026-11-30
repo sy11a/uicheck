@@ -50,8 +50,8 @@ function Item14 {
     } finally { Remove-Hard $root }
 }
 
-# 16. A state folder owned by Administrators (made elevated before #75) from a normal prompt -> `state directory does
-#     not belong to the current user: <path>`; after `takeown /f <folder> /r` -> works.
+# 16. A state folder owned by Administrators (made elevated before uicheck refused elevation) from a normal prompt ->
+#     `state directory does not belong to the current user: <path>`; after `takeown /f <folder> /r` -> works.
 function Item16 {
     $root = New-Dir (Join-Path $script:Work 'e16root')
     $dir = New-Dir (Join-Path $root 'e16')
@@ -112,7 +112,7 @@ function Item73Owner {
 #     The account, its rights, its profile and the folder are deleted at the end, always.
 #     Only from an interactive elevated console: from an ssh session (session 0) the Task Scheduler never runs a task
 #     for the new account (Last Result 267011, 0x41303 not yet run) and a process started as it (Start-Process
-#     -Credential) exits at once (second VM round), so the item answers SKIP there.
+#     -Credential) exits at once (seen on a Windows run), so the item answers SKIP there.
 function Item35 {
     $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
     if (-not [Environment]::UserInteractive -or $session -eq 0) {

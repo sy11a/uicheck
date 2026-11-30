@@ -2,7 +2,7 @@ using Uicheck.Core.Output;
 
 namespace Uicheck.Core.Host;
 
-// The stop command: the host answers and then leaves (decision 0002 B1).
+// The stop command: the host answers and then leaves.
 internal sealed class StopCommand : IHostCommand
 {
     /// <inheritdoc/>

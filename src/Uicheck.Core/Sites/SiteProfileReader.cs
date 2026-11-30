@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Uicheck.Core.Sites;
 
-// The reader of the file of the sites (decision 0002 B4): the file of the user with the
+// The reader of the file of the sites: the file of the user with the
 // profiles of the sites. The file is strict: a property that the tool does not know is an
 // error, so that a name that is wrong does not pass unnoticed. The line of an error never
 // carries the content of the file: it carries the name of the property and the line it is
