@@ -1,4 +1,4 @@
-# sy11a_uicheck
+# uicheck
 
 Rules for an agent working in this repository. Existing code wins over this file: if they disagree, follow the
 code and report the mismatch.

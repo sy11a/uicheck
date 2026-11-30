@@ -1,7 +1,7 @@
 # Setting up uicheck from source: instructions for an AI agent
 
 These steps are for a Claude Code or opencode session that the operator asked to set up uicheck, for example:
-*"Set up uicheck from https://github.com/sy11a/sy11a_uicheck following its SETUP.md, for the site <url>, and wire it
+*"Set up uicheck from https://github.com/sy11a/uicheck following its SETUP.md, for the site <url>, and wire it
 into this project."* Follow them in order. Each step says what to run, what counts as success, and when to stop.
 
 - **Operator** is the person who asked. **Checkout** is your clone of this repository. **Project** is the repository
@@ -13,8 +13,8 @@ into this project."* Follow them in order. Each step says what to run, what coun
 ## Step 1: Get the checkout
 
 ```sh
-git clone https://github.com/sy11a/sy11a_uicheck.git ~/src/sy11a_uicheck   # or a folder the operator names
-cd ~/src/sy11a_uicheck
+git clone https://github.com/sy11a/uicheck.git ~/src/uicheck   # or a folder the operator names
+cd ~/src/uicheck
 ```
 
 Stay on `master`: `v0.1.0` predates `scripts/install.sh`. A later release tag that contains the script gives a clean

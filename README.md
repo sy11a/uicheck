@@ -1,4 +1,4 @@
-# sy11a_uicheck
+# uicheck
 
 Cheap UI checks by an agent, ending in deterministic C# tests.
 
@@ -34,7 +34,9 @@ queue); `uicheck check run` wraps a plan in attempts, a write guard and a second
   `scripts/verify-release.sh artifacts/release/uicheck-<v>.sha256`.
 - **From source (Linux or Windows):** `dotnet build Uicheck.slnx`; the tool is
   `src/Uicheck/bin/Debug/net10.0/uicheck`. A release is built by `scripts/release.sh <x.y.z>` into
-  `artifacts/release/`.
+  `artifacts/release/`. The build runs the maintainer's analyzer
+  packages (`Sy11a.*`, the `github` source of `nuget.config`), which are not public: without access to them a
+  source build does not restore. Use a release.
 
 Then, once per machine:
 
@@ -145,3 +147,7 @@ fresh=yes 41s` and `FAIL`/`PASS` lines.
 | `docs/` | the reference: site profile, plan and check files, reason words |
 
 Work rules for agents: [`AGENTS.md`](AGENTS.md).
+
+## Licence
+
+[MIT](LICENSE).
