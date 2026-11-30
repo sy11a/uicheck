@@ -35,8 +35,9 @@ queue); `uicheck check run` wraps a plan in attempts, a write guard and a second
 - **From source (Linux or Windows):** `dotnet build Uicheck.slnx`; the tool is
   `src/Uicheck/bin/Debug/net10.0/uicheck`. A release is built by `scripts/release.sh <x.y.z>` into
   `artifacts/release/`. The build runs the maintainer's analyzer
-  packages (`Sy11a.*`, the `github` source of `nuget.config`), which are not public: without access to them a
-  source build does not restore. Use a release.
+  package (`Sy11a.Analyzers`, the `github` source of `nuget.config`), which is not public. Without access to it,
+  build with `dotnet build Uicheck.slnx -p:UicheckNoPolicy=true`: the package is left out, and the build keeps its
+  lock file under each project's `obj/`, so the tracked lock files stay as they are.
 
 Then, once per machine:
 
