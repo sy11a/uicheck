@@ -386,7 +386,7 @@ for entry in "${package_required[@]}"; do
     fail "package: entry missing: $entry"
   fi
 done
-unexpected="$(grep -vxE '\[Content_Types\]\.xml|_rels/\.rels|package/services/metadata/core-properties/[0-9a-f]+\.psmdcp|Uicheck\.Testing\.nuspec|lib/net10\.0/Uicheck\.(Testing|Core|Acuui)\.dll|lib/net10\.0/Uicheck\.Testing\.xml' <<< "$nupkg_listing" || true)"
+unexpected="$(grep -vxE '\[Content_Types\]\.xml|_rels/\.rels|package/services/metadata/core-properties/([0-9a-f]+|nuget)\.psmdcp|Uicheck\.Testing\.nuspec|lib/net10\.0/Uicheck\.(Testing|Core|Acuui)\.dll|lib/net10\.0/Uicheck\.Testing\.xml' <<< "$nupkg_listing" || true)"
 if [[ -n "$unexpected" ]]; then
   fail "package: unexpected entries: $(printable <<< "$unexpected")"
 fi

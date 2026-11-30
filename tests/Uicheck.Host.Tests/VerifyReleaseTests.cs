@@ -29,6 +29,11 @@ public sealed class VerifyReleaseTests : IDisposable
     private const string WindowsName =
         "FAIL archive: entries of {nupkg} hold a name Windows changes (< > : | \" * ? or a segment ending in . or a space): ";
 
+    // The folder of the core-properties part of the package, and the name the good release gives the part (the random
+    // hex id of the SDKs before 11).
+    private const string CorePropertiesFolder = "package/services/metadata/core-properties/";
+    private const string HexCoreProperties = "0a1b2c3d.psmdcp";
+
     private static readonly TimeSpan _limit = TimeSpan.FromMinutes(2);
 
     private readonly string _scratch = Directory.CreateTempSubdirectory("uicheck-verify-").FullName;
@@ -152,6 +157,44 @@ public sealed class VerifyReleaseTests : IDisposable
         Assert.True(code is 1, output);
         Assert.True(output.Split(line).Length is 2, "once: " + line + "\n" + output);
         Assert.EndsWith("verify-release: " + failures.ToString(CultureInfo.InvariantCulture) + " check(s) failed\n", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("verify-release: OK", output, StringComparison.Ordinal);
+    }
+
+    // dotnet pack of SDK 11 names the core-properties part nuget.psmdcp (older SDKs a random hex id, the default of the
+    // good release): the allow-list passes it.
+    [Fact]
+    public async Task Verify_ACorePropertiesPartNamedNuget_PassesAsync()
+    {
+        Release release = await GoodAsync();
+        RenameCoreProperties(release, "nuget.psmdcp");
+        Write(release, _release);
+
+        (int code, string output) = await VerifyAsync(Path.Combine(_repository, "scripts", "verify-release.sh"), HashPath);
+
+        Assert.True(code is 0, output);
+        Assert.Contains("verify-release: OK " + ZipName, output, StringComparison.Ordinal);
+        Assert.DoesNotContain("FAIL", output, StringComparison.Ordinal);
+    }
+
+    // Any other name of the core-properties part is off the allow-list: nuget is matched exactly (case, no suffix, no
+    // second dot), next to the hex id.
+    [Theory]
+    [InlineData("evil.psmdcp")]
+    [InlineData("NUGET.psmdcp")]
+    [InlineData("nuget2.psmdcp")]
+    [InlineData("nuget.x.psmdcp")]
+    public async Task Verify_ACorePropertiesPartOfAnotherName_IsAnUnexpectedEntryAsync(string name)
+    {
+        Release release = await GoodAsync();
+        RenameCoreProperties(release, name);
+        Write(release, _release);
+
+        (int code, string output) = await VerifyAsync(Path.Combine(_repository, "scripts", "verify-release.sh"), HashPath);
+
+        string line = "verify-release: FAIL package: unexpected entries: " + CorePropertiesFolder + name + " \n";
+        Assert.True(code is 1, output);
+        Assert.True(output.Split(line).Length is 2, "once: " + line + "\n" + output);
+        Assert.EndsWith("verify-release: 1 check(s) failed\n", output, StringComparison.Ordinal);
         Assert.DoesNotContain("verify-release: OK", output, StringComparison.Ordinal);
     }
 
@@ -566,6 +609,13 @@ public sealed class VerifyReleaseTests : IDisposable
         _ = release.Zip.Remove(from);
     }
 
+    // The core-properties part of the good release under another name.
+    private static void RenameCoreProperties(Release release, string name)
+    {
+        release.Nupkg[CorePropertiesFolder + name] = release.Nupkg[CorePropertiesFolder + HexCoreProperties];
+        _ = release.Nupkg.Remove(CorePropertiesFolder + HexCoreProperties);
+    }
+
     private static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
 
     // A symbolic link made by VMS (host 2 in the central directory): zipinfo shows the protections of VMS, not the
@@ -612,7 +662,7 @@ public sealed class VerifyReleaseTests : IDisposable
 
         release.Nupkg["[Content_Types].xml"] = Bytes("<Types />");
         release.Nupkg["_rels/.rels"] = Bytes("<Relationships />");
-        release.Nupkg["package/services/metadata/core-properties/0a1b2c3d.psmdcp"] = Bytes("<coreProperties />");
+        release.Nupkg[CorePropertiesFolder + HexCoreProperties] = Bytes("<coreProperties />");
         release.Nupkg["Uicheck.Testing.nuspec"] = Bytes(Nuspec(_packageVersion));
         release.Nupkg["lib/net10.0/Uicheck.Testing.dll"] = Bytes("MZ");
         release.Nupkg["lib/net10.0/Uicheck.Core.dll"] = release.Zip["Uicheck.Core.dll"];

@@ -44,10 +44,11 @@
 # Only this script packs: a build of the solution never does.
 #
 # The zip is reproducible: the names are sorted, every timestamp is fixed, and `zip -X`
-# leaves out the extra attributes (owner, times) of the file system. The package is not:
-# `dotnet pack` names its core-properties part with a random id and stamps its entries
-# with the time of the pack; the hash file binds the bytes of this run all the same. The
-# script ends with scripts/verify-release.sh on the hash file.
+# leaves out the extra attributes (owner, times) of the file system. The package is not
+# held to that: `dotnet pack` of SDK 11 names its core-properties part nuget.psmdcp (older
+# SDKs used a random id) and stamps its entries with the time of the pack; the hash file
+# binds the bytes of this run all the same. The script ends with scripts/verify-release.sh
+# on the hash file.
 #
 # It never tags, pushes or uploads.
 
