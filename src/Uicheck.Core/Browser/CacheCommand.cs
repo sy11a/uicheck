@@ -218,14 +218,33 @@ public sealed class CacheCommand : BrowserCommand
     {
         SiteProfile profile = session.Context.Options.Profile!;
         ISiteLayer? layer = session.Context.Options.SiteLayer;
-        Uri? expected = OpenCommand.Target(profile, layer, target, out bool screen);
+        IPage? page = session.Page;
+        Uri? expected;
+        bool screen;
+        if (page is null)
+        {
+            expected = OpenCommand.Target(profile, layer, target, out screen);
+        }
+        else
+        {
+            // The target resolves as the open resolves it; a target the layer refuses gets the
+            // answer the open gives it, and no verdict.
+            (LayerOpen? open, expected) = await OpenCommand.TargetAsync(page, profile, layer, target, cancellationToken)
+                .ConfigureAwait(false);
+            if (open?.Refusal is { } refusal)
+            {
+                return refusal;
+            }
+
+            screen = open is not null;
+        }
+
         if (expected is null)
         {
             return new Answer("open needs an http or https URL", ExitCode.Usage);
         }
 
         bool path = screen || !IsSite(expected, profile);
-        IPage? page = session.Page;
         if (page is not null && !IsOn(page, expected, path))
         {
             return Left();

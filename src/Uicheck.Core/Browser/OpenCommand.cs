@@ -84,20 +84,27 @@ public sealed class OpenCommand : BrowserCommand
             return new Answer("open needs a URL", ExitCode.Usage);
         }
 
+        if (page is null)
+        {
+            return Closed(profile, layer, args[0]);
+        }
+
         // The layer of the site is asked first: it owns the targets of its own site, and
-        // a null answer means that the text is not one of them.
-        Uri? url = Target(profile, layer, args[0], out bool ofLayer);
+        // a null answer means that the text is not one of them. A target the layer refuses
+        // answers at once, and the page goes nowhere.
+        (LayerOpen? open, Uri? url) = await TargetAsync(page, profile, layer, args[0], cancellationToken)
+            .ConfigureAwait(false);
+        if (open?.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
         if (url is null)
         {
             return new Answer("open needs an http or https URL", ExitCode.Usage);
         }
 
-        string? note = ofLayer ? layer?.OpenNote(profile, args[0]) : null;
-        string shown = ofLayer ? ShownTarget(profile, args[0], url) : SiteAddress.Shown(url);
-        if (page is null)
-        {
-            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
-        }
+        string shown = open is not null ? ShownTarget(profile, args[0], url) : SiteAddress.Shown(url);
 
         IResponse? response;
         try
@@ -126,17 +133,28 @@ public sealed class OpenCommand : BrowserCommand
             return await FailedAsync(page, url, exception, cancellationToken).ConfigureAwait(false);
         }
 
-        return await OpenedAsync(page, response, profile, shown, note, layer, cancellationToken).ConfigureAwait(false);
+        return await OpenedAsync(page, response, profile, shown, open, layer, cancellationToken).ConfigureAwait(false);
     }
 
-    // The answer of a page that loaded: what the site answered, the build of the page, and
-    // the note of the layer after the line. The layer holds the answer until its page is ready.
+    // The answer of an open without the browser: the target is only told apart. A text that
+    // names no URL is a usage error; any other target waits for the browser.
+    private static Answer Closed(SiteProfile profile, ISiteLayer? layer, string text)
+    {
+        return Target(profile, layer, text, out _) is null
+            ? new Answer("open needs an http or https URL", ExitCode.Usage)
+            : new Answer("browser closed: run the command again", ExitCode.Unavailable);
+    }
+
+    // The answer of a page that loaded: what the site answered, the build of the page, the
+    // tag of the layer, and the note of the layer after the line. The status stays right
+    // after the address, where the reasons of a check read it. The layer holds the answer
+    // until its page is ready.
     private static async Task<Answer> OpenedAsync(
         IPage page,
         IResponse? response,
         SiteProfile profile,
         string shown,
-        string? note,
+        LayerOpen? open,
         ISiteLayer? layer,
         CancellationToken cancellationToken)
     {
@@ -153,9 +171,14 @@ public sealed class OpenCommand : BrowserCommand
             : await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false);
 
         line += await BuildAsync(page, profile, layer, cancellationToken).ConfigureAwait(false);
-        if (!string.IsNullOrEmpty(note))
+        if (open?.Tag is { } tag)
         {
-            line += "; " + note;
+            line += " " + tag;
+        }
+
+        if (!string.IsNullOrEmpty(open?.Note))
+        {
+            line += "; " + open.Note;
         }
 
         return notReady is null
@@ -269,7 +292,31 @@ public sealed class OpenCommand : BrowserCommand
     }
 
     /// <summary>
-    /// The URL an open of the target goes to, as <see cref="RunOnPageAsync"/> resolves it: the
+    /// The target of an open with the browser there, as <see cref="RunOnPageAsync"/> resolves
+    /// it: the open of the layer first, then a URL of the site.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="text">The target.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The open of the layer (null when the layer does not own the target) and the URL
+    /// to open (null for a refusal of the layer, and when the target names none).</returns>
+    internal static async Task<(LayerOpen? Open, Uri? Url)> TargetAsync(
+        IPage page,
+        SiteProfile profile,
+        ISiteLayer? layer,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        LayerOpen? open = layer is null
+            ? null
+            : await layer.OpenTargetAsync(page, profile, text, cancellationToken).ConfigureAwait(false);
+        return (open, open is null ? Resolve(profile, text) : open.Url);
+    }
+
+    /// <summary>
+    /// The URL an open of the target goes to without the browser: the
     /// layer first, then a URL of the site.
     /// </summary>
     /// <param name="profile">The profile of the site.</param>

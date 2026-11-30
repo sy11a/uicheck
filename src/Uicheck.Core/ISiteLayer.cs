@@ -65,6 +65,22 @@ public interface ISiteLayer
     string? OpenNote(SiteProfile profile, string text) => null;
 
     /// <summary>
+    /// The open target of the layer, given the page whose context may fetch: it is asked
+    /// before the URL of the core when the browser is there, and a null answer means that the
+    /// text is not an open target of the layer. A layer that resolves its targets without the
+    /// page keeps the default: the URL of <see cref="OpenUrl"/> with the note of
+    /// <see cref="OpenNote"/>, and no tag.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The open of the layer, a refusal of the target, or null when the text is not a target of the layer.</returns>
+    [CLSCompliant(false)]
+    Task<LayerOpen?> OpenTargetAsync(IPage page, SiteProfile profile, string text, CancellationToken cancellationToken) =>
+        Task.FromResult(OpenUrl(profile, text) is { } url ? LayerOpen.To(url, OpenNote(profile, text), tag: null) : null);
+
+    /// <summary>
     /// The build of the open page: the marker of the layer, asked when the profile of the
     /// site does not name one. A null answer means that the page has no build.
     /// </summary>
