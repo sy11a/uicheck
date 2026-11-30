@@ -203,7 +203,7 @@ internal static class StepJudge
         return string.Equals(text, value, StringComparison.Ordinal) ? StepVerdict.Pass : StepVerdict.Fail("value", value);
     }
 
-    // A number: the text parsed invariant with its group commas dropped, within the tolerance.
+    // A number: the text read as a shown number (plain, % or K/M/B), within the tolerance.
     private static StepVerdict Num(decimal num, decimal tol, string? text, bool cut, string line)
     {
         string want = num.ToString(CultureInfo.InvariantCulture)
@@ -218,23 +218,19 @@ internal static class StepJudge
             return StepVerdict.Fail("cut", want);
         }
 
-        bool parsed = decimal.TryParse(
-            text.Replace(",", string.Empty, StringComparison.Ordinal),
-            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint
-                | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
-            CultureInfo.InvariantCulture,
-            out decimal got);
-        return parsed && Within(got, num, tol) ? StepVerdict.Pass : StepVerdict.Fail("num", want);
+        bool parsed = ShownNumber.TryRead(text, out decimal got, out decimal half);
+        return parsed && Within(got, half, num, tol) ? StepVerdict.Pass : StepVerdict.Fail("num", want);
     }
 
-    // Tells whether the page's number lies within the tolerance of the wanted one. The page's
-    // number may be any decimal (decimal.MinValue too): a difference that overflows the decimal
-    // is far outside any tolerance, never an exception.
-    private static bool Within(decimal got, decimal num, decimal tol)
+    // Tells whether the page's number, with the whole range of half on either side, lies within
+    // the tolerance of the wanted one; a range (half above 0) never passes a tolerance of 0. The
+    // page's number may be any decimal (decimal.MinValue too): a difference that overflows the
+    // decimal is far outside any tolerance, never an exception.
+    private static bool Within(decimal got, decimal half, decimal num, decimal tol)
     {
         try
         {
-            return Math.Abs(got - num) <= tol;
+            return Math.Abs(got - num) + half <= tol;
         }
         catch (OverflowException)
         {

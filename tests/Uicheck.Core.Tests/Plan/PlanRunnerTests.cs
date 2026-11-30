@@ -370,6 +370,19 @@ public sealed class PlanRunnerTests
         Assert.Equal(1, result.Exit);
     }
 
+    // A num step on a shown percent compares the number shown: -45% passes num -45 at no tolerance.
+    [Fact]
+    public async Task Run_NumOnAShownPercent_PassesAsync()
+    {
+        string json = Json(Step("s1", "get", ",\"addr\":\"Order.Total\",\"expect\":{\"num\":-45}") + "," + Step("s2", "mark"));
+        ScriptHost host = new ScriptHost().On("get Order.Total", "p\"-45%\"");
+
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["s1 pass", "s2 pass"], Records(result));
+        Assert.Equal(0, result.Exit);
+    }
+
     // Any exception out of the judgement of an answer becomes an error record of its step; the run still ends. The read
     // was no write and nothing passed: the cleanup is skipped, why no-pass.
     [Fact]

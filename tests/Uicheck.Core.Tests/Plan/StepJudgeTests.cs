@@ -104,6 +104,70 @@ public sealed class StepJudgeTests
         Assert.Equal(("fail", "num", "12480 ±0.5"), Verdict(Get(new PlanExpect { Num = 12480, Tol = 0.5m }), 0, "p\"1\""));
     }
 
+    // A compact number (K, M, B) is a range of half a unit of its last digit on either side; it passes only when the
+    // whole range lies within the tolerance, so never at a tolerance of 0. 24.99K is 24985 to 24995.
+    [Theory]
+    [InlineData("p\"24.99K\"", "24990", "5", "pass")]
+    [InlineData("p\"24.99K\"", "24990", "4.99", "fail")]
+    [InlineData("p\"24.99K\"", "24990", "0", "fail")]
+    [InlineData("p\"24.99K\"", "24991", "5", "fail")]
+    [InlineData("p\"24.99K\"", "24989", "5", "fail")]
+    [InlineData("p\"24.99K\"", "24991", "6", "pass")]
+    [InlineData("p\"1.2M\"", "1200000", "50000", "pass")]
+    [InlineData("p\"1.2M\"", "1200000", "49999", "fail")]
+    [InlineData("p\"3B\"", "3000000000", "500000000", "pass")]
+    [InlineData("p\"3B\"", "3000000000", "499999999", "fail")]
+    [InlineData("p\"-1.5K\"", "-1500", "50", "pass")]
+    [InlineData("p\"-1.5K\"", "-1500", "49", "fail")]
+    public void Judge_GetNumOnACompactNumber_PassesOnlyWhenTheWholeRangeIsWithinTheTolerance(
+        string line, string num, string tol, string status)
+    {
+        PlanExpect expect = new()
+        {
+            Num = decimal.Parse(num, CultureInfo.InvariantCulture),
+            Tol = decimal.Parse(tol, CultureInfo.InvariantCulture),
+        };
+
+        (string got, string? why, _) = Verdict(Get(expect), 0, line);
+
+        Assert.Equal((status, status is "pass" ? null : "num"), (got, why));
+    }
+
+    // A % is the number shown, not divided by 100, and exact.
+    [Theory]
+    [InlineData("p\"-45%\"", -45, 0, "pass")]
+    [InlineData("p\"0%\"", 0, 0, "pass")]
+    [InlineData("p\"+20%\"", 20, 0, "pass")]
+    [InlineData("p\"-45%\"", -0.45, 0, "fail")]
+    [InlineData("p\"-45%\"", -44, 0, "fail")]
+    [InlineData("p\"-45%\"", -44, 1, "pass")]
+    public void Judge_GetNumOnAPercent_ComparesTheNumberShown(string line, double num, double tol, string status)
+    {
+        PlanExpect expect = new() { Num = (decimal)num, Tol = (decimal)tol };
+
+        (string got, string? why, _) = Verdict(Get(expect), 0, line);
+
+        Assert.Equal((status, status is "pass" ? null : "num"), (got, why));
+    }
+
+    // A form that is no shown number fails as any other non-number does, with the same wanted text.
+    [Theory]
+    [InlineData("p\"24.99 K\"")]
+    [InlineData("p\"24.99k\"")]
+    [InlineData("p\"K\"")]
+    [InlineData("p\"%\"")]
+    [InlineData("p\"20%%\"")]
+    [InlineData("p\"1e3\"")]
+    [InlineData("p\"\u221245%\"")]
+    [InlineData("p\"249\u00A0900\"")]
+    [InlineData("p\"9999999999999999999999999999B\"")]
+    public void Judge_GetNumOnAnotherForm_IsTheNumFail(string line) =>
+        Assert.Equal(("fail", "num", "24990 ±5"), Verdict(Get(new PlanExpect { Num = 24990, Tol = 5 }), 0, line));
+
+    [Fact]
+    public void Judge_GetNumOnACompactNumber_WantsTheNumberAndItsTolerance() =>
+        Assert.Equal(("fail", "num", "24990 ±4.99"), Verdict(Get(new PlanExpect { Num = 24990, Tol = 4.99m }), 0, "p\"24.99K\""));
+
     // A page value outside decimal's range, or whose difference with the expectation overflows decimal, is a non-pass
     // of the step, never an exception out of the judge.
     [Theory]
