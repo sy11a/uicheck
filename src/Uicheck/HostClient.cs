@@ -13,13 +13,6 @@ internal sealed class HostClient
     // The name of the command that stops the host.
     private const string StopCommandName = "stop";
 
-    // The standard handles of a process on Windows (STD_INPUT_HANDLE and the others), and the
-    // inherit flag of a handle (HANDLE_FLAG_INHERIT).
-    private const int StdInputHandle = -10;
-    private const int StdOutputHandle = -11;
-    private const int StdErrorHandle = -12;
-    private const uint HandleFlagInherit = 0x1;
-
     // The time a connection attempt waits.
     private static readonly TimeSpan _connectTimeout = TimeSpan.FromSeconds(2);
 
@@ -120,7 +113,7 @@ internal sealed class HostClient
             return new HostReply(check.Message, (int)check.Code);
         }
 
-        using Process? host = StartHost();
+        using IDisposable? host = StartHost();
         (ConnectResult result, NamedPipeClientStream? pipe) =
             await WaitForHostAsync(_startTimeout, cancellationToken).ConfigureAwait(false);
         if (result is ConnectResult.ForeignHost)
@@ -359,10 +352,33 @@ internal sealed class HostClient
         return (ConnectResult.NoHost, null);
     }
 
-    // Starts the host of the site: the same program, detached from this one.
-    private Process? StartHost()
+    // Starts the host of the site: the same program, detached from this one. What the
+    // client holds while it waits for the host (the process of the host), or null when the
+    // host did not start.
+    private IDisposable? StartHost()
     {
-        ProcessStartInfo info = new(Executable())
+        string executable = Executable();
+        List<string> arguments = [];
+        string assembly = Assembly.GetExecutingAssembly().Location;
+        if (assembly.Length > 0 && IsDotnetHost())
+        {
+            arguments.Add(assembly);
+        }
+
+        arguments.Add("host");
+        arguments.Add("--site");
+        arguments.Add(_paths.Site);
+        arguments.Add("--detached");
+
+        if (OperatingSystem.IsWindows())
+        {
+            // On Windows the host inherits no handle of this client: a start through
+            // Process would pass it every inheritable handle, and a handle to the output
+            // the caller of the client reads would keep that caller waiting for the host.
+            return executable.Length > 0 ? WindowsHostStart.Start(executable, arguments) : null;
+        }
+
+        ProcessStartInfo info = new(executable)
         {
             UseShellExecute = false,
             RedirectStandardInput = true,
@@ -370,37 +386,12 @@ internal sealed class HostClient
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-
-        string assembly = Assembly.GetExecutingAssembly().Location;
-        if (assembly.Length > 0 && IsDotnetHost())
+        foreach (string argument in arguments)
         {
-            info.ArgumentList.Add(assembly);
+            info.ArgumentList.Add(argument);
         }
 
-        info.ArgumentList.Add("host");
-        info.ArgumentList.Add("--site");
-        info.ArgumentList.Add(_paths.Site);
-        info.ArgumentList.Add("--detached");
-
-        if (!OperatingSystem.IsWindows())
-        {
-            return Spawn(info);
-        }
-
-        // On Windows the start passes every inheritable handle of this process to the host,
-        // not only the three redirected ones: the standard handles of this client, which its
-        // own parent made inheritable to give them, among them. The host would then hold the
-        // write end of the output of the client, and whoever reads it would wait for the
-        // host to end. They are kept from the host for the start alone.
-        List<nint> withheld = WithholdStandardHandles();
-        try
-        {
-            return Spawn(info);
-        }
-        finally
-        {
-            RestoreStandardHandles(withheld);
-        }
+        return Spawn(info);
     }
 
     // Starts the process of the host, or null when it cannot be started.
@@ -414,49 +405,6 @@ internal sealed class HostClient
         {
             // The program of this process cannot be started again.
             return null;
-        }
-    }
-
-    // Clears the inherit flag of the standard handles of this client on Windows; the
-    // handles whose flag was cleared, to set it again after the start. A handle that cannot
-    // be looked at stays as it is.
-    private static List<nint> WithholdStandardHandles()
-    {
-        List<nint> withheld = [];
-        try
-        {
-            foreach (int standard in (int[])[StdInputHandle, StdOutputHandle, StdErrorHandle])
-            {
-                nint handle = Program.NativeMethods.GetStdHandle(standard);
-                if (handle is 0 or -1 || withheld.Contains(handle) ||
-                    !Program.NativeMethods.GetHandleInformation(handle, out uint flags) ||
-                    (flags & HandleFlagInherit) is 0)
-                {
-                    continue;
-                }
-
-                if (Program.NativeMethods.SetHandleInformation(handle, HandleFlagInherit, 0))
-                {
-                    withheld.Add(handle);
-                }
-            }
-        }
-        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
-        {
-            // The calls are not there: the handles stay as they are.
-        }
-
-        return withheld;
-    }
-
-    // Sets the inherit flag again on the standard handles it was cleared on: a child this
-    // client starts later without redirecting its streams inherits them as before. A failed
-    // restore is ignored: it is harmless, the later starts redirect all three streams.
-    private static void RestoreStandardHandles(List<nint> withheld)
-    {
-        foreach (nint handle in withheld)
-        {
-            _ = Program.NativeMethods.SetHandleInformation(handle, HandleFlagInherit, HandleFlagInherit);
         }
     }
 

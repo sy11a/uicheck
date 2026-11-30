@@ -889,16 +889,29 @@ internal static partial class Program
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool SetStdHandle(int handle, nint value);
 
-        // The inherit flag of a handle on Windows: the host a client starts must not inherit
-        // the standard handles of the client (HostClient.StartHost).
+        // The start of the host a client starts on Windows: a process that inherits no handle
+        // of the client (WindowsHostStart.Start). The command line is a buffer the call may
+        // write into.
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        [LibraryImport("kernel32", EntryPoint = "GetHandleInformation", SetLastError = true)]
+        [LibraryImport("kernel32", EntryPoint = "CreateProcessW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool GetHandleInformation(nint handle, out uint flags);
+        internal static partial bool CreateProcess(
+            string applicationName,
+            [In, Out] char[] commandLine,
+            nint processAttributes,
+            nint threadAttributes,
+            [MarshalAs(UnmanagedType.Bool)] bool inheritHandles,
+            uint creationFlags,
+            nint environment,
+            string? currentDirectory,
+            ref WindowsHostStart.StartupInfo startupInfo,
+            out WindowsHostStart.ProcessInformation processInformation);
 
+        // The close of the handle of the first thread of the host, which the start returns
+        // and nothing uses.
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        [LibraryImport("kernel32", EntryPoint = "SetHandleInformation", SetLastError = true)]
+        [LibraryImport("kernel32", EntryPoint = "CloseHandle", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static partial bool SetHandleInformation(nint handle, uint mask, uint flags);
+        internal static partial bool CloseHandle(nint handle);
     }
 }
