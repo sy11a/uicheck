@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- in-repo: begin -->
+  <!-- The project of a parkDir, and the one source of its shipped copy:
+       scripts/parked-template.sh writes parked-template/Parked.csproj of the zip from this file. It drops
+       every block between the in-repo markers (this one too, the markers in pairs) and uncomments the
+       shipped lines; nothing else changes. The shipped file holds no Import, Exec, UsingTask or Target and
+       one Compile item (uicheck run refuses a parkDir otherwise); scripts/parked-template.sh adds the empty
+       Directory.Build.props and Directory.Build.targets, Directory.Packages.props and nuget.config beside
+       it, and scripts/verify-release.sh compares the five files of a release with its output. -->
+  <!-- in-repo: end -->
+  <!-- uicheck run refuses a parkDir without packages.lock.json, which the first restore writes: run dotnet restore here once, keep packages.lock.json beside this file, then uicheck run. A Uicheck.Testing of the same version already in the global packages folder (~/.nuget/packages/uicheck.testing/<version>) wins over packages/: delete that folder before a restore of a rebuilt package of the same version (a -dirty test build). -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- The lock file does not exist before the first restore, which writes it (even in locked mode, which only checks a lock file that exists): restore once, keep packages.lock.json beside this file, then restore with locked mode. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- The accepted tests only: parked/*.cs, not recursive, so parked/pending/ (what uicheck park wrote and
+         nobody has accepted yet) is never compiled; no default item (None,
+         EmbeddedResource) either. -->
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="parked/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NUnit" />
+    <!-- The test host is this project's, never Uicheck.Testing's: the package keeps both private, so they
+         are referenced here, at the pins of Directory.Packages.props. -->
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <!-- shipped: <PackageReference Include="Uicheck.Testing" /> -->
+  </ItemGroup>
+
+  <!-- in-repo: begin -->
+  <!-- In this repository the template is built, never run: the solution runs its tests on
+       Microsoft.Testing.Platform, and this project has no test of its own. So it is a library here: the build
+       assets of Microsoft.NET.Test.Sdk (OutputType=Exe and a generated Main) stay out, as in Uicheck.Testing.
+       The reference to Uicheck.Testing is a project here, so that the build and the lock files cover the
+       template. The shipped file is Parked.csproj, so its assembly and root namespace are Parked by
+       default; here they are set to the same name. The empty fixture of the template sits at the root of
+       this project, outside parked/, so the root namespace Parked is its folder's namespace and the
+       shipped Compile item never sees it. -->
+  <PropertyGroup>
+    <AssemblyName>Parked</AssemblyName>
+    <RootNamespace>Parked</RootNamespace>
+    <IsTestProject>false</IsTestProject>
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Update="Microsoft.NET.Test.Sdk" ExcludeAssets="build;buildMultiTargeting" />
+    <AssemblyAttribute Include="System.CLSCompliantAttribute">
+      <_Parameter1>false</_Parameter1>
+      <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="TemplateFixture.cs" />
+    <ProjectReference Include="..\..\src\Uicheck.Testing\Uicheck.Testing.csproj" />
+  </ItemGroup>
+  <!-- in-repo: end -->
+
+</Project>

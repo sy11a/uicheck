@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Uicheck.Testing.Tests</RootNamespace>
+    <AssemblyName>Uicheck.Testing.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <Sy11aTestTier>small</Sy11aTestTier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Uicheck.Testing\Uicheck.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
+    <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+    <!-- The in-repo source of the shipped parked-template/ (its assembly is Parked): pinned by reflection. -->
+    <ProjectReference Include="..\Uicheck.Parked.Template\Uicheck.Parked.Template.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The repository files the tests read as text (SYA1004): the affected selection runs this project when one of
+         them changes. BoundaryTests reads the lock files of the executable side and of Uicheck.Testing. -->
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck.Core/packages.lock.json" />
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck.Acuui/packages.lock.json" />
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck/packages.lock.json" />
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck.Testing/packages.lock.json" />
+  </ItemGroup>
+
+</Project>

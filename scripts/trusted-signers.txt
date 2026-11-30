@@ -1,0 +1,42 @@
+# The signers this repository trusts, read by the signature gate (scripts/verify-packages.sh).
+# Every fingerprint is the SHA-256 hash of a signing certificate.
+#
+#   repository <SHA256>        the nuget.org repository signer
+#   author-microsoft <SHA256>  the Microsoft Corporation author signer
+#   author <id or prefix.*> <SHA256>  a third-party author signer, for that id or the
+#                                     ids that start with <prefix>.
+#
+# The pattern of a third-party author names the ids the signer may sign: an exact package
+# id (matched by equality) or a literal prefix followed by `.*` (matches the ids that
+# start with `<prefix>.`), compared case-insensitively with the id of the package. No
+# other form is accepted: a bare `*` or a glob character inside the id ends the gate with
+# a malformed author line. A pattern whose literal part is or starts with microsoft or
+# system is refused too: a third-party signer never signs for Microsoft's namespaces.
+#
+# `dotnet nuget verify --certificate-fingerprint` compares the fingerprint with the
+# signing certificate of the package: the author certificate when the package carries an
+# author signature, otherwise the repository certificate.
+#
+# The repository fingerprint joins the first run of the gate (every trusted signer) and
+# the Microsoft author fingerprints join both runs: the first (every trusted signer) and
+# the second (the Microsoft author fingerprints alone, for the Microsoft.* and System.*
+# packages). The third-party author fingerprints join the first run only, and only for
+# the ids their pattern matches: they never satisfy the Microsoft author run.
+
+# The nuget.org repository signer (every package nuget.org serves).
+repository 1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D
+
+# The Microsoft Corporation author signer. Microsoft rotates the certificate, so the
+# retired ones stay in the list: the locked packages carry their signatures and the
+# signatures are timestamped.
+author-microsoft 9A1B131BEE0605433056A4EA3815478A8E177961A968C6C0027C1093D1FEB630
+author-microsoft 566A31882BE208BE4422F7CFD66ED09F5D4524A5994F50CCC8B05EC0528C1353
+author-microsoft AA12DA22A49BCE7D5C1AE64CC1F3D892F150DA76140F210ABD2CBFFCA2C18A27
+author-microsoft 3F9001EA83C560D712C24CF213C3D312CB3BFF51EE89435D3430BD06B5D0EECE
+
+# The third-party author signers of the test stack (approved by the operator): the xUnit
+# v3 and the Coverlet packages carry .NET Foundation author signatures, so the first run
+# of the gate needs their fingerprints. The pattern keeps every fingerprint to the ids of
+# its signer (every locked xUnit id starts with `xunit.`).
+author xunit.* 0D7662406AABB78B853A1901343BF9F7757492B785402172C5962D8204408161
+author coverlet.* 82A0EC43ED5ED0E04ECF0479E542263F92DA174A4034E09491439755360E1A84

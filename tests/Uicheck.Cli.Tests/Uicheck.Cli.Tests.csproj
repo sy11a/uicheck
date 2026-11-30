@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Uicheck.Cli.Tests</RootNamespace>
+    <AssemblyName>Uicheck.Cli.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <Sy11aTestTier>medium</Sy11aTestTier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Uicheck\Uicheck.csproj" />
+    <!-- The login tests sign in to the lab site of the fixture. -->
+    <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The literal text of the template: the run command tests build a parkDir the guard of the project passes. -->
+    <Compile Include="..\Uicheck.Core.Tests\Run\ParkedTemplateText.cs" Link="Template\ParkedTemplateText.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The repository files the tests read as text (SYA1004): the affected selection runs this project when one of
+         them changes. SkillBlockCommandTests reads the block of step 7 from SETUP.md. -->
+    <Sy11aTestRepositoryReads Include="../../SETUP.md" />
+  </ItemGroup>
+
+</Project>

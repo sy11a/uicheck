@@ -1,0 +1,20 @@
+<Project>
+
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The exact pins of Directory.Packages.props are locked. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- A CI restore may not rewrite the lock files the signature gate trusts. -->
+    <RestoreLockedMode Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+
+  <!-- The Sy11a.Analyzers policy: pinned exactly in Directory.Packages.props; restored from the "github" source in
+       nuget.config. -->
+  <ItemGroup>
+    <PackageReference Include="Sy11a.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

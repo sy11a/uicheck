@@ -1,0 +1,14 @@
+using Xunit;
+
+namespace Uicheck.Parked.Tests;
+
+// One logged-in lab with the layer, with its sites.json and the variables of the process, shared by
+// the tests of a class.
+public sealed class ParkedAcuuiLab : IAsyncLifetime
+{
+    internal ParkedWorld World { get; private set; } = null!;
+
+    public async ValueTask InitializeAsync() => World = await ParkedWorld.StartAsync(acuui: true);
+
+    public async ValueTask DisposeAsync() => await World.DisposeAsync();
+}

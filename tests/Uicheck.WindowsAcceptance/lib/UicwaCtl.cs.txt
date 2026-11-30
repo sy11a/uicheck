@@ -1,0 +1,249 @@
+// The console and job helper of acceptance.ps1, compiled on the Windows machine by Add-Type (C# 5, .NET Framework)
+// into <Work>\bin\uicwa-ctl.exe. Not a part of any project (the .txt keeps it out of every build of the repository).
+//   launch <dir>            in its own console: runs <dir>\cmd.txt (line 1 the program, line 2 the quoted arguments,
+//                           line 3 "1" to hold the console open until <dir>\release exists, then NAME=VALUE lines;
+//                           NAME= removes), with stdout/stderr to <dir>\out.txt and err.txt, the child pid in
+//                           <dir>\pid, its exit code in <dir>\code; its own pid in <dir>\launcher.pid. It ignores
+//                           every console event itself (a handler that returns TRUE, which a child does not inherit).
+//   ctrl <pid> <0|1>        attaches to the console of <pid> and sends Ctrl+C (0) or Ctrl+Break (1) to it.
+//   close <pid>             posts WM_CLOSE to the console window of <pid>.
+//   window <pid>            prints "hwnd=<x> visible=<0|1>" of the console window of <pid>.
+//   job <pid>               prints "job handle=0x<h> pids=<a,b,...>" for each job object handle <pid> holds.
+//   lsa-remove <sid>        removes every account right of <sid> from the local policy (elevated only).
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text;
+using System.Threading;
+
+public static class UicwaCtl
+{
+    private delegate bool HandlerRoutine(uint type);
+
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool FreeConsole();
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AttachConsole(uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetConsoleCtrlHandler(HandlerRoutine handler, bool add);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GenerateConsoleCtrlEvent(uint ctrlEvent, uint group);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DuplicateHandle(IntPtr sourceProcess, IntPtr source, IntPtr targetProcess, out IntPtr target, uint access, bool inherit, uint options);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length, out uint returned);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LsaObjectAttributes
+    {
+        public int Length;
+        public IntPtr RootDirectory;
+        public IntPtr ObjectName;
+        public uint Attributes;
+        public IntPtr SecurityDescriptor;
+        public IntPtr SecurityQualityOfService;
+    }
+
+    [DllImport("advapi32.dll")] private static extern uint LsaOpenPolicy(IntPtr system, ref LsaObjectAttributes attributes, uint access, out IntPtr policy);
+    [DllImport("advapi32.dll")] private static extern uint LsaRemoveAccountRights(IntPtr policy, byte[] sid, bool all, IntPtr rights, uint count);
+    [DllImport("advapi32.dll")] private static extern uint LsaClose(IntPtr policy);
+    [DllImport("advapi32.dll")] private static extern uint LsaNtStatusToWinError(uint status);
+
+    private static HandlerRoutine _keep;
+
+    private static bool Ignore(uint type)
+    {
+        return true;
+    }
+
+    public static int Main(string[] args)
+    {
+        // Console.Out is made now, on the redirected handle of the harness, before any FreeConsole/AttachConsole.
+        Console.Out.Flush();
+        try
+        {
+            if (args.Length == 2 && args[0] == "launch") { return Launch(args[1]); }
+            if (args.Length == 3 && args[0] == "ctrl") { return Ctrl(uint.Parse(args[1]), uint.Parse(args[2])); }
+            if (args.Length == 2 && args[0] == "close") { return Close(uint.Parse(args[1])); }
+            if (args.Length == 2 && args[0] == "window") { return Window(uint.Parse(args[1])); }
+            if (args.Length == 2 && args[0] == "job") { return Job(uint.Parse(args[1])); }
+            if (args.Length == 2 && args[0] == "lsa-remove") { return LsaRemove(args[1]); }
+            Console.WriteLine("usage: launch <dir> | ctrl <pid> <0|1> | close <pid> | window <pid> | job <pid> | lsa-remove <sid>");
+            return 2;
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine("error " + exception.GetType().Name + ": " + exception.Message);
+            return 3;
+        }
+    }
+
+    private static int Launch(string dir)
+    {
+        _keep = new HandlerRoutine(Ignore);
+        SetConsoleCtrlHandler(_keep, true);
+        File.WriteAllText(Path.Combine(dir, "launcher.pid"), Process.GetCurrentProcess().Id.ToString());
+        string[] lines = File.ReadAllLines(Path.Combine(dir, "cmd.txt"));
+        ProcessStartInfo info = new ProcessStartInfo(lines[0], lines[1]);
+        info.UseShellExecute = false;
+        info.RedirectStandardOutput = true;
+        info.RedirectStandardError = true;
+        bool hold = lines.Length > 2 && lines[2] == "1";
+        for (int i = 3; i < lines.Length; i++)
+        {
+            int eq = lines[i].IndexOf('=');
+            if (eq <= 0) { continue; }
+            string name = lines[i].Substring(0, eq);
+            string value = lines[i].Substring(eq + 1);
+            if (value.Length == 0) { info.EnvironmentVariables.Remove(name); } else { info.EnvironmentVariables[name] = value; }
+        }
+
+        Process child = Process.Start(info);
+        File.WriteAllText(Path.Combine(dir, "pid"), child.Id.ToString());
+        System.Threading.Tasks.Task<string> output = child.StandardOutput.ReadToEndAsync();
+        System.Threading.Tasks.Task<string> error = child.StandardError.ReadToEndAsync();
+        child.WaitForExit();
+        output.Wait(10000);
+        error.Wait(10000);
+        File.WriteAllText(Path.Combine(dir, "out.txt"), output.IsCompleted ? output.Result : "");
+        File.WriteAllText(Path.Combine(dir, "err.txt"), error.IsCompleted ? error.Result : "");
+        File.WriteAllText(Path.Combine(dir, "code"), child.ExitCode.ToString());
+        while (hold && !File.Exists(Path.Combine(dir, "release")))
+        {
+            Thread.Sleep(200);
+        }
+
+        return 0;
+    }
+
+    private static int Ctrl(uint pid, uint ctrlEvent)
+    {
+        _keep = new HandlerRoutine(Ignore);
+        FreeConsole();
+        if (!AttachConsole(pid))
+        {
+            Console.WriteLine("attach-failed err=" + Marshal.GetLastWin32Error());
+            return 1;
+        }
+
+        SetConsoleCtrlHandler(_keep, true);
+        bool sent = GenerateConsoleCtrlEvent(ctrlEvent, 0);
+        int lastError = Marshal.GetLastWin32Error();
+        Thread.Sleep(1000);
+        FreeConsole();
+        Console.WriteLine(sent ? "sent" : "send-failed err=" + lastError);
+        return sent ? 0 : 1;
+    }
+
+    private static IntPtr ConsoleWindowOf(uint pid, out string failure)
+    {
+        failure = null;
+        FreeConsole();
+        if (!AttachConsole(pid))
+        {
+            failure = "attach-failed err=" + Marshal.GetLastWin32Error();
+            return IntPtr.Zero;
+        }
+
+        IntPtr window = GetConsoleWindow();
+        FreeConsole();
+        return window;
+    }
+
+    private static int Close(uint pid)
+    {
+        string failure;
+        IntPtr window = ConsoleWindowOf(pid, out failure);
+        if (failure != null) { Console.WriteLine(failure); return 1; }
+        if (window == IntPtr.Zero) { Console.WriteLine("no-window"); return 1; }
+        bool posted = PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+        Console.WriteLine((posted ? "posted" : "post-failed") + " hwnd=0x" + window.ToInt64().ToString("x"));
+        return posted ? 0 : 1;
+    }
+
+    private static int Window(uint pid)
+    {
+        string failure;
+        IntPtr window = ConsoleWindowOf(pid, out failure);
+        if (failure != null) { Console.WriteLine(failure); return 1; }
+        Console.WriteLine("hwnd=0x" + window.ToInt64().ToString("x") + " visible=" + (window != IntPtr.Zero && IsWindowVisible(window) ? "1" : "0"));
+        return 0;
+    }
+
+    private static int Job(uint pid)
+    {
+        IntPtr source = OpenProcess(0x0040, false, pid);
+        if (source == IntPtr.Zero)
+        {
+            Console.WriteLine("open-failed err=" + Marshal.GetLastWin32Error());
+            return 1;
+        }
+
+        const int Size = 8 + (8 * 8192);
+        IntPtr buffer = Marshal.AllocHGlobal(Size);
+        int found = 0;
+        try
+        {
+            for (long handle = 4; handle < 0x100000; handle += 4)
+            {
+                IntPtr copy;
+                if (!DuplicateHandle(source, new IntPtr(handle), GetCurrentProcess(), out copy, 0x0004, false, 0))
+                {
+                    continue;
+                }
+
+                uint returned;
+                if (QueryInformationJobObject(copy, 3, buffer, (uint)Size, out returned))
+                {
+                    int count = Marshal.ReadInt32(buffer, 4);
+                    StringBuilder pids = new StringBuilder();
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (pids.Length > 0) { pids.Append(','); }
+                        pids.Append(Marshal.ReadIntPtr(buffer, 8 + (i * IntPtr.Size)).ToInt64());
+                    }
+
+                    Console.WriteLine("job handle=0x" + handle.ToString("x") + " pids=" + pids);
+                    found++;
+                }
+
+                CloseHandle(copy);
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+            CloseHandle(source);
+        }
+
+        if (found == 0) { Console.WriteLine("no-job"); }
+        return 0;
+    }
+
+    private static int LsaRemove(string sidText)
+    {
+        SecurityIdentifier sid = new SecurityIdentifier(sidText);
+        byte[] binary = new byte[sid.BinaryLength];
+        sid.GetBinaryForm(binary, 0);
+        LsaObjectAttributes attributes = new LsaObjectAttributes();
+        attributes.Length = Marshal.SizeOf(typeof(LsaObjectAttributes));
+        IntPtr policy;
+        uint status = LsaOpenPolicy(IntPtr.Zero, ref attributes, 0x00000F0FFF, out policy);
+        if (status != 0) { Console.WriteLine("open-failed err=" + LsaNtStatusToWinError(status)); return 1; }
+        try
+        {
+            status = LsaRemoveAccountRights(policy, binary, true, IntPtr.Zero, 0);
+            // STATUS_OBJECT_NAME_NOT_FOUND: the account holds no right, nothing to remove.
+            Console.WriteLine(status == 0 || status == 0xC0000034 ? "removed" : "remove-failed err=" + LsaNtStatusToWinError(status));
+            return status == 0 || status == 0xC0000034 ? 0 : 1;
+        }
+        finally
+        {
+            LsaClose(policy);
+        }
+    }
+}

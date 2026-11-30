@@ -1,0 +1,218 @@
+# Drafted by sy11a-arch init 0.36.0, then structured by hand.
+version: 1
+layers:
+  Uicheck-Core:
+    namespaces: ["Uicheck.Core", "Uicheck.Core.Output", "Uicheck.Core.Host", "Uicheck.Core.Sites", "Uicheck.Core.Browser", "Uicheck.Core.Skill", "Uicheck.Core.Park", "Uicheck.Core.Shots", "Uicheck.Core.Run", "Uicheck.Core.Plan", "Uicheck.Core.Check"]
+  Uicheck-Acuui:
+    namespaces: ["Uicheck.Acuui"]
+  Uicheck-Cli:
+    namespaces: ["Uicheck.Cli"]
+  Uicheck-Fixture:
+    namespaces: ["Uicheck.Fixture"]
+  Uicheck-FixtureHost:
+    namespaces: ["Uicheck.Fixture.Host"]
+  Uicheck-Testing:
+    namespaces: ["Uicheck.Testing"]
+  Uicheck-Parked:
+    namespaces: ["Parked"]
+  global:
+    namespaces: ["<global>"]
+rules:
+  # The layer stands on the core, never the other way round.
+  - from: "Uicheck-Acuui"
+    to: ["Uicheck-Core"]
+    principle: "layer-stands-on-core"
+  # The layer drives the browser of the site through the core it stands on.
+  - from: "Uicheck-Acuui"
+    to: ["N:Microsoft.Playwright"]
+    principle: "the-layer-drives-the-browser"
+  # The layer shares the host of the core: its commands run in the host of the core.
+  - from: "Uicheck-Acuui"
+    to: ["N:Uicheck.Core.Host"]
+    principle: "the-layer-stands-on-the-host"
+  # The layer shares the sites of the core: it reads the profile of the site.
+  - from: "Uicheck-Acuui"
+    to: ["N:Uicheck.Core.Sites"]
+    principle: "the-layer-stands-on-the-sites"
+  # The layer answers in the output contract of the core.
+  - from: "Uicheck-Acuui"
+    to: ["N:Uicheck.Core.Output"]
+    principle: "the-layer-answers-in-the-output-contract"
+  # The layer reads the wrappers of the screens of the site, which are JSON.
+  - from: "Uicheck-Acuui"
+    to: ["N:System.Text.Json.*"]
+    principle: "the-layer-reads-the-wrappers"
+  # The map command of the layer writes a long map to the file the output contract
+  # reserves for it.
+  - from: "Uicheck-Acuui"
+    to: ["N:System.IO.*"]
+    principle: "the-layer-spills-its-map"
+  # The executable holds the core and the layers; the site profile picks one.
+  - from: "Uicheck-Cli"
+    to: ["Uicheck-Core", "Uicheck-Acuui"]
+    principle: "cli-holds-core-and-layers"
+  # The executable parses the command line.
+  - from: "Uicheck-Cli"
+    to: ["N:System.CommandLine", "N:System.CommandLine.*"]
+    principle: "cli-parses-the-command-line"
+  # skill install on Linux opens its target once with O_NOFOLLOW and hands the core the
+  # SafeFileHandle of that descriptor.
+  - from: "Uicheck-Cli"
+    to: ["N:Microsoft.Win32.SafeHandles"]
+    principle: "the-skill-opener-hands-a-handle"
+  # The core drives the browser: the command line asks the core, and the core owns the
+  # browser of the site.
+  - from: "Uicheck-Core"
+    to: ["N:Microsoft.Playwright"]
+    principle: "the-core-drives-the-browser"
+  # The state of a site lives in the paths of the host: the core keeps them together.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Host"]
+    principle: "the-core-keeps-the-state-of-a-site"
+  # The profiles of the sites belong to the core: the commands of the browser read them.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Sites"]
+    principle: "the-core-keeps-the-sites"
+  # The little contracts of the core are shared by its namespaces: the paths of the
+  # state of a site are one of them.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core"]
+    principle: "the-core-shares-its-contracts"
+  - from: "Uicheck-Core"
+    to: ["@dotnet-core"]
+    principle: "one-process-host-io"
+  - from: "Uicheck-Acuui"
+    to: ["@dotnet-core"]
+    principle: "one-process-host-io"
+  - from: "Uicheck-Cli"
+    to: ["@dotnet-host"]
+    principle: "one-process-host-io"
+  # The test fixture is a small ASP.NET Core host that serves a lab site; nothing in
+  # the product references it.
+  - from: "Uicheck-Fixture"
+    to: ["@dotnet-core"]
+    principle: "fixture-is-a-local-test-host"
+  - from: "Uicheck-Fixture"
+    to: ["@dotnet-host"]
+    principle: "fixture-is-a-local-test-host"
+  - from: "Uicheck-Fixture"
+    to:
+      - "N:Microsoft.AspNetCore.Builder"
+      - "N:Microsoft.AspNetCore.Hosting"
+      - "N:Microsoft.AspNetCore.Hosting.Server"
+      - "N:Microsoft.AspNetCore.Hosting.Server.Features"
+      - "N:Microsoft.AspNetCore.Http"
+      - "N:Microsoft.AspNetCore.Http.Features"
+      - "N:Microsoft.Extensions.DependencyInjection"
+      - "N:Microsoft.Extensions.Logging"
+      - "N:Microsoft.Extensions.Primitives"
+    principle: "fixture-is-a-local-test-host"
+  # The fixture as a process for outside harnesses: its own stdout and signals, the fixture, and a second
+  # Kestrel listener for the control port.
+  - from: "Uicheck-FixtureHost"
+    to: ["Uicheck-Fixture", "@dotnet-host"]
+    principle: "fixture-is-a-local-test-host"
+  - from: "Uicheck-FixtureHost"
+    to:
+      - "N:Microsoft.AspNetCore.Builder"
+      - "N:Microsoft.AspNetCore.Hosting"
+      - "N:Microsoft.AspNetCore.Hosting.Server"
+      - "N:Microsoft.AspNetCore.Hosting.Server.Features"
+      - "N:Microsoft.AspNetCore.Http"
+      - "N:Microsoft.AspNetCore.Http.Features"
+      - "N:Microsoft.Extensions.DependencyInjection"
+      - "N:Microsoft.Extensions.Logging"
+    principle: "fixture-is-a-local-test-host"
+  - from: "global"
+    to: ["@dotnet-core"]
+    principle: "thin-entry-point"
+  # The output contract writes and reads the spills of the session.
+  - from: "Uicheck-Core"
+    to: ["N:System.IO.*"]
+    principle: "the-core-keeps-the-spills"
+  # The host answers every command in the output contract of the core.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Output"]
+    principle: "the-host-answers-in-the-output-contract"
+  # The host of a site talks to its clients over a pipe and speaks JSON to them.
+  - from: "Uicheck-Core"
+    to: ["N:System.Text.Json.*"]
+    principle: "the-host-speaks-json-to-its-clients"
+  # The name of the pipe on Windows carries the hash of the state directory.
+  - from: "Uicheck-Core"
+    to: ["N:System.Security.Cryptography.*"]
+    principle: "the-host-names-its-pipe-after-its-state"
+  # On Windows the login state of a site gets a protected DACL that grants only the
+  # current user, with the in-box ACL types.
+  - from: "Uicheck-Core"
+    to: ["N:System.Security.AccessControl", "N:System.Security.Principal", "N:System.Runtime.Versioning"]
+    principle: "the-login-state-is-the-users-only"
+  # The frames of the wire are little-endian.
+  - from: "Uicheck-Core"
+    to: ["N:System.Buffers.Binary"]
+    principle: "the-host-speaks-little-endian-frames"
+  # The text of the skill is embedded in the assemblies of the core and the layers.
+  - from: "Uicheck-Core"
+    to: ["N:System.Reflection"]
+    principle: "the-skill-is-embedded"
+  # skill install and the block read their target through the one handle the opener hands
+  # them, and own it.
+  - from: "Uicheck-Core"
+    to: ["N:Microsoft.Win32.SafeHandles"]
+    principle: "the-skill-opener-hands-a-handle"
+  # The channel of the host is a socket; a broken one ends the host.
+  - from: "Uicheck-Core"
+    to: ["N:System.Net.Sockets"]
+    principle: "the-host-talks-over-a-socket"
+  # A run of the parked tests reads the test results file of the test runner, which is XML,
+  # with the reader of the runtime: no DTD, no resolver.
+  - from: "Uicheck-Core"
+    to: ["N:System.Xml"]
+    principle: "the-run-reads-the-test-results"
+  # A run runs the tests the park wrote: it reads their categories and names the way the
+  # park checks them.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Park"]
+    principle: "the-run-runs-the-parked-tests"
+  # A check runs a compiled plan: the feedback loop stands on the plan runner, never the other
+  # way round.
+  - from: "Uicheck-Core"
+    to: ["N:Uicheck.Core.Plan"]
+    principle: "the-check-runs-the-plan"
+  # A parked test is an NUnit test of Playwright: its base is the page test of
+  # Microsoft.Playwright.NUnit.
+  - from: "Uicheck-Testing"
+    to: ["N:Microsoft.Playwright.NUnit"]
+    principle: "parked-tests-run-in-nunit"
+  # A parked test owns its process, as the executable does: it reads the environment of
+  # the user (UICHECK_SITE, the config and the state directory) and gives it to the core.
+  - from: "Uicheck-Testing"
+    to: ["@dotnet-host"]
+    principle: "one-process-host-io"
+  # A parked test replays its steps with the page work of the core and of the layers
+  # compiled into the executable, never through the executable itself.
+  # One form: the namespaces it uses, by name, not the whole layers.
+  - from: "Uicheck-Testing"
+    to:
+      - "N:Uicheck.Core"
+      - "N:Uicheck.Core.Browser"
+      - "N:Uicheck.Core.Host"
+      - "N:Uicheck.Core.Output"
+      - "N:Uicheck.Core.Sites"
+      - "N:Uicheck.Core.Run"
+      - "N:Uicheck.Acuui"
+    principle: "parked-tests-share-the-page-work"
+  # The baseline helpers compare pictures as diff-shot does and write the received files
+  # as park writes its files.
+  - from: "Uicheck-Testing"
+    to: ["N:Uicheck.Core.Shots", "N:Uicheck.Core.Park"]
+    principle: "parked-tests-share-the-page-work"
+  # A parked test drives the page of Playwright and asserts in NUnit.
+  - from: "Uicheck-Testing"
+    to: ["N:Microsoft.Playwright", "N:NUnit.Framework"]
+    principle: "parked-tests-run-in-nunit"
+  # The template of a parkDir (tests/Uicheck.Parked.Template): the tests uicheck park writes
+  # stand on Uicheck.Testing and NUnit only.
+  - from: "Uicheck-Parked"
+    to: ["Uicheck-Testing", "N:NUnit.Framework", "@dotnet-core"]
+    principle: "parked-tests-run-in-nunit"

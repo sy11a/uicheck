@@ -1,0 +1,25 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Uicheck.Core/Uicheck.Core.csproj" />
+    <Project Path="src/Uicheck.Acuui/Uicheck.Acuui.csproj" />
+    <Project Path="src/Uicheck/Uicheck.csproj" />
+    <Project Path="src/Uicheck.Testing/Uicheck.Testing.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Uicheck.Core.Tests/Uicheck.Core.Tests.csproj" />
+    <Project Path="tests/Uicheck.Acuui.Tests/Uicheck.Acuui.Tests.csproj" />
+    <Project Path="tests/Uicheck.Testing.Tests/Uicheck.Testing.Tests.csproj" />
+    <Project Path="tests/Uicheck.Cli.Tests/Uicheck.Cli.Tests.csproj" />
+    <Project Path="tests/Uicheck.Cli.Fault.Tests/Uicheck.Cli.Fault.Tests.csproj" />
+    <Project Path="tests/Uicheck.Host.Tests/Uicheck.Host.Tests.csproj" />
+    <Project Path="tests/Uicheck.Browser.Tests/Uicheck.Browser.Tests.csproj" />
+    <Project Path="tests/Uicheck.Parked.Tests/Uicheck.Parked.Tests.csproj" />
+    <Project Path="tests/Uicheck.Parked.Site.Tests/Uicheck.Parked.Site.Tests.csproj" />
+    <Project Path="tests/Uicheck.Parked.Baseline.Tests/Uicheck.Parked.Baseline.Tests.csproj" />
+    <Project Path="tests/Uicheck.Parked.Replay.Tests/Uicheck.Parked.Replay.Tests.csproj" />
+    <Project Path="tests/Uicheck.Fixture/Uicheck.Fixture.csproj" />
+    <Project Path="tests/Uicheck.Fixture.Host/Uicheck.Fixture.Host.csproj" />
+    <Project Path="tests/Uicheck.Fixture.Tests/Uicheck.Fixture.Tests.csproj" />
+    <Project Path="tests/Uicheck.Parked.Template/Uicheck.Parked.Template.csproj" />
+  </Folder>
+</Solution>

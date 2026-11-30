@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purchase Order 10042 - Acumatica ERP</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 "Segoe UI", Arial, sans-serif; color: #1d1d1f; background: #f4f5f7; }
+  header { display: flex; align-items: center; gap: 24px; padding: 8px 16px; background: #20364b; color: #fff; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  #toolbar { display: flex; gap: 6px; }
+  #toolbar button { padding: 4px 12px; border: 1px solid #6b8299; background: #fdfdfd; border-radius: 3px; cursor: pointer; }
+  #shell { display: flex; align-items: flex-start; }
+  nav { width: 210px; flex: none; padding: 8px 0; background: #fff; border-right: 1px solid #dcdfe4; height: calc(100vh - 44px); overflow: auto; }
+  nav a { display: block; padding: 3px 12px; color: #24507a; text-decoration: none; }
+  main { flex: 1; padding: 12px; }
+  #hdr { display: grid; grid-template-columns: repeat(6, minmax(160px, 1fr)); gap: 6px 14px; padding: 10px; background: #fff; border: 1px solid #dcdfe4; }
+  #hdr label { display: block; font-size: 11px; color: #5b6570; }
+  #hdr input { width: 100%; padding: 2px 4px; border: 1px solid #c3c9d1; border-radius: 2px; }
+  #hdr input[readonly] { background: #eef1f4; color: #5b6570; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; background: #fff; }
+  caption { text-align: left; padding: 6px 0; font-weight: 600; }
+  th, td { border: 1px solid #dcdfe4; padding: 2px 6px; text-align: left; white-space: nowrap; }
+  th { background: #eef1f4; position: sticky; top: 0; }
+  #toast { position: fixed; right: 16px; bottom: 16px; padding: 8px 14px; background: #1f7a3d; color: #fff; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Purchase Order 10042</h1>
+  <div id="toolbar" role="toolbar" aria-label="Document toolbar">
+    <button id="btn-save" data-testid="save-btn" type="button">Save</button>
+    <button id="btn-cancel" type="button">Cancel</button>
+    <button id="btn-delete" type="button">Delete</button>
+    <button id="btn-refresh" type="button">Refresh</button>
+    <button id="btn-export" type="button">Export</button>
+    <button id="btn-print" type="button">Print</button>
+    <button id="btn-attach" type="button">Attach</button>
+    <button id="btn-more" type="button">More</button>
+  </div>
+</header>
+<div id="shell">
+  <nav id="nav" aria-label="Main menu">
+<!--NAV_LINKS-->
+  </nav>
+  <main>
+    <form id="hdr" aria-label="Order header">
+      <div><label for="f1">Amount</label><input id="f1" name="amount" type="text" value="12,480.00"></div>
+      <div><label for="desc">Description</label><input id="desc" name="description" type="text" value=""></div>
+      <div><label for="status">Status</label><input id="status" name="status" type="text" value="Open" readonly></div>
+      <div><label for="f4">Reference</label><input id="f4" name="reference" type="text" value="PO-2026-0042"></div>
+      <div><label for="f5">Vendor</label><input id="f5" name="vendor" type="text" value="Northwind Components"></div>
+      <div><label for="f6">Vendor ID</label><input id="f6" name="vendorId" type="text" value="V-00871"></div>
+      <div><label for="f7">Order Date</label><input id="f7" name="orderDate" type="text" value="2026-11-02"></div>
+      <div><label for="f8">Requested Date</label><input id="f8" name="requestedDate" type="text" value="2026-11-20"></div>
+      <div><label for="f9">Currency</label><input id="f9" name="currency" type="text" value="USD"></div>
+      <div><label for="f10">Exchange Rate</label><input id="f10" name="exchangeRate" type="text" value="1.0000"></div>
+      <div><label for="f11">Warehouse</label><input id="f11" name="warehouse" type="text" value="WH-EAST"></div>
+      <div><label for="f12">Ship Via</label><input id="f12" name="shipVia" type="text" value="Ground"></div>
+      <div><label for="f13">Terms</label><input id="f13" name="terms" type="text" value="Net 30"></div>
+      <div><label for="f14">Payment Method</label><input id="f14" name="paymentMethod" type="text" value="Transfer"></div>
+      <div><label for="f15">Department</label><input id="f15" name="department" type="text" value="Production"></div>
+      <div><label for="f16">Project</label><input id="f16" name="project" type="text" value="Line 4 Upgrade"></div>
+      <div><label for="f17">Cost Center</label><input id="f17" name="costCenter" type="text" value="CC-2200"></div>
+      <div><label for="f18">Salesperson</label><input id="f18" name="salesperson" type="text" value="K. Novak"></div>
+      <div><label for="f19">Priority</label><input id="f19" name="priority" type="text" value="Normal"></div>
+      <div><label for="f20">Approval</label><input id="f20" name="approval" type="text" value="Pending"></div>
+      <div><label for="f21">Notes</label><input id="f21" name="notes" type="text" value=""></div>
+      <div><label for="f22">Tax Code</label><input id="f22" name="taxCode" type="text" value="VAT10"></div>
+      <div><label for="f23">Tax Percent</label><input id="f23" name="taxPercent" type="text" value="10"></div>
+      <div><label for="f24">Discount</label><input id="f24" name="discount" type="text" value="0.00"></div>
+      <div><label for="f25">Discount Percent</label><input id="f25" name="discountPercent" type="text" value="0"></div>
+      <div><label for="f26">Contact</label><input id="f26" name="contact" type="text" value="M. Oduya"></div>
+      <div><label for="f27">Contact Phone</label><input id="f27" name="contactPhone" type="text" value="+1 555 0134"></div>
+      <div><label for="f28">Contact Email</label><input id="f28" name="contactEmail" type="text" value="m.oduya@example.invalid"></div>
+      <div><label for="f29">Branch</label><input id="f29" name="branch" type="text" value="Main"></div>
+      <div><label for="f30">Entity</label><input id="f30" name="entity" type="text" value="Acumatica Demo"></div>
+    </form>
+    <table id="grid">
+      <caption>Order lines (300)</caption>
+      <thead>
+        <tr><th>Line</th><th>Item</th><th>Warehouse</th><th>Qty</th><th>UOM</th><th>Unit Price</th><th>Amount</th><th>Tax</th><th>Account</th><th>Note</th></tr>
+      </thead>
+      <tbody>
+<!--GRID_ROWS-->
+      </tbody>
+    </table>
+  </main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.__BUILD_ID__.js" defer></script>
+</body>
+</html>

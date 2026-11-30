@@ -1,0 +1,625 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Playwright;
+using Uicheck.Core;
+using Uicheck.Core.Browser;
+using Uicheck.Core.Output;
+
+namespace Uicheck.Acuui;
+
+/// <summary>
+/// The value element of a field of a screen. The id of a field in the wrapper
+/// names the element of the control, and on a Modern UI screen that is a wrapper around the
+/// element that holds the value (<c>qp-selector</c>, <c>qp-check-box</c>, a date editor): the
+/// value is in the one form control inside it, an <c>input</c> (not a hidden one), a
+/// <c>select</c> or a <c>textarea</c>; a selector shows its displayed value there
+/// (<c>UPSGROUND - UPS Ground</c>). An element of the id that is a form control itself is
+/// the value element. The layer never guesses: a field with more than one shown form
+/// control, or none, is said so. The page is untrusted: the scripts only read it, and their
+/// answers are JSON the layer parses with caps.
+/// </summary>
+internal static class ScreenField
+{
+    // The form controls that hold a value.
+    private const string ValueSelector = ":is(input:not([type=\"hidden\"]), select, textarea)";
+
+    // The largest JSON a script of the layer may give back.
+    private const int MaxJson = 64 * 1024;
+
+    // The number of fields a find looks at by their labels.
+    private const int MaxLabeled = 50;
+
+    // The number of labels of the page a find reads, and the length of the text of one.
+    private const int MaxPageLabels = 200;
+    private const int MaxLabelText = 200;
+
+    // The time the snapshot of one value element may take.
+    private const float SnapshotTimeoutMilliseconds = 2000;
+
+    // The value element of an element: the element itself when it is a form control, else
+    // the one form control in it, else the one shown of more; with the count of the shown
+    // ones when there is no single one. The one form control of a field counts as shown
+    // when the field is: a selector that is not edited shows its value as text over it.
+    private const string Helpers = """
+        const V = 'input:not([type="hidden"]), select, textarea';
+        const vis = e => typeof e.checkVisibility === 'function' ? e.checkVisibility() : e.getClientRects().length > 0;
+        const value = e => {
+          if (!e) {
+            return { s: 'missing' };
+          }
+          if (e.matches(V)) {
+            return { s: 'self', v: vis(e) };
+          }
+          const all = [...e.querySelectorAll(V)];
+          if (all.length === 0) {
+            return { s: 'none', v: vis(e) };
+          }
+          if (all.length === 1) {
+            return { s: 'one', i: 0, v: vis(all[0]) || vis(e) };
+          }
+          const shown = all.filter(vis);
+          if (shown.length === 1) {
+            return { s: 'one', i: all.indexOf(shown[0]), v: true };
+          }
+          return { s: 'many', n: shown.length > 0 ? shown.length : all.length, v: shown.length > 0 };
+        };
+        """;
+
+    // The value element of the first element of a selector.
+    private const string ValueScript = "(selector) => { HELPERS return JSON.stringify(value(document.querySelector(selector))); }";
+
+    // The value elements of the elements of ids, in their order.
+    private const string ValuesScript = "(ids) => { HELPERS return JSON.stringify(ids.map(id => value(document.getElementById(id)))); }";
+
+    // The place of the column of a field in a grid: the header th of the grid's own header
+    // table whose key is the field name (exact, else in any case), counted among the cells
+    // of its row. Only the grid's own tables count, not those of a grid inside it. A header
+    // row with no th[key] at all names no columns: the grid is flat (td[data-field]).
+    private const string ColumnScript = """
+        ({ id, field }) => {
+          const g = document.getElementById(id);
+          if (!g) {
+            return JSON.stringify({ s: 'missing' });
+          }
+          const box = 'qp-grid, [wg-container]';
+          const isBox = g.matches(box);
+          const own = e => !isBox || e.closest(box) === g;
+          const head = [...g.querySelectorAll('table.grid-header-table')].find(own);
+          if (!head) {
+            const content = [...g.querySelectorAll('table.grid-content-table')].some(own);
+            return JSON.stringify({ s: content ? 'pending' : 'flat' });
+          }
+          const all = [...head.querySelectorAll(':scope > thead > tr > th[key]')];
+          if (all.length === 0) {
+            return JSON.stringify({ s: 'flat' });
+          }
+          let th = all.find(t => t.getAttribute('key') === field);
+          if (!th) {
+            const low = field.toLowerCase();
+            th = all.find(t => (t.getAttribute('key') || '').toLowerCase() === low);
+          }
+          if (!th) {
+            return JSON.stringify({ s: 'hidden', b: isBox });
+          }
+          return JSON.stringify({ s: 'ok', p: [...th.parentElement.children].indexOf(th) + 1, b: isBox });
+        }
+        """;
+
+    // The labels of the page whose text holds the text of a find, with the id their for
+    // names: a Modern UI field ties its label to the id of the control, which is not a form
+    // control, so the label gives the value element no name.
+    private const string LabelsScript = """
+        ({ text, max }) => {
+          const want = text.toLowerCase();
+          const out = [];
+          for (const l of document.querySelectorAll('label[for]')) {
+            const n = (l.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+            if (n && n.toLowerCase().includes(want)) {
+              out.push({ f: l.getAttribute('for'), n });
+              if (out.length >= max) {
+                break;
+              }
+            }
+          }
+          return JSON.stringify(out);
+        }
+        """;
+
+    // The field of a view: View.Field, by its id, else by its label. The id names the
+    // element of the control: the value is read and written in the value element of it;
+    // a shot shows the field as it is.
+    public static async Task<AddressResolution> FieldAsync(
+        IPage page,
+        string command,
+        string text,
+        string view,
+        string name,
+        ScreenWrapper wrapper,
+        CancellationToken cancellationToken)
+    {
+        WrapperField? field = wrapper.Field(view, name);
+        if (field?.Id is not { } id)
+        {
+            return UnknownField(text);
+        }
+
+        string concrete = "#" + id;
+        ILocator locator = page.Locator(concrete);
+        int count = await locator.CountAsync().ConfigureAwait(false);
+        if (count is 0 && !string.IsNullOrEmpty(field.DisplayName))
+        {
+            ILocator label = page.GetByLabel(field.DisplayName, new() { Exact = true });
+            int labelCount = await label.CountAsync().ConfigureAwait(false);
+            if (labelCount > 0)
+            {
+                // The name is page text: the answer shows it quoted; the locator keeps the raw name.
+                return AcuuiLayer.Ok(label, text, "internal:label=" + PageText.Quote(field.DisplayName), labelCount);
+            }
+        }
+
+        if (string.Equals(command, "shot", StringComparison.Ordinal))
+        {
+            // No element yet: the id address stays, and the wait of the command answers.
+            return AcuuiLayer.Ok(locator, text, concrete, count);
+        }
+
+        return await ResolveAsync(page, command, text, concrete, cell: false, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // The cell of a row of a grid: View[row].Field. A cell with a form control in it (an
+    // open editor, a check box) is read and written there; else the cell shows its value.
+    public static async Task<AddressResolution> CellAsync(
+        IPage page,
+        string command,
+        string text,
+        string view,
+        int row,
+        string name,
+        ScreenWrapper wrapper,
+        CancellationToken cancellationToken)
+    {
+        WrapperContainer? grid = wrapper.Grid(view);
+        WrapperField? column = grid is null ? null : ScreenWrapper.Column(grid, name);
+        if (grid?.Id is not { } gridId || column?.Id is not { } columnId)
+        {
+            return UnknownField(text);
+        }
+
+        // The id of a column names its editor (grid-Lines_Memo_editor); the header of the
+        // Modern UI grid holds the field name in its key.
+        GridColumn place = await ColumnAsync(page, gridId, column.FieldName ?? name, cancellationToken)
+            .ConfigureAwait(false);
+        string index = row.ToString(CultureInfo.InvariantCulture);
+        string concrete;
+        switch (place.State)
+        {
+            case "hidden":
+                return AcuuiLayer.Failure("column not shown: " + text, ExitCode.CheckFalse);
+            case "missing" or "pending" when !string.Equals(command, "shot", StringComparison.Ordinal):
+                return AcuuiLayer.Failure("not found: " + text, ExitCode.CheckFalse);
+            case "ok":
+                {
+                    // The content table of the grid itself, not of a grid inside it; the row by
+                    // its 0-based data-index (buffer rows have none), the cell at the place of
+                    // the header of the column.
+                    string table = place.Box
+                        ? "#" + gridId + " table.grid-content-table:not(#" + gridId + " :is(qp-grid, [wg-container]) table)"
+                        : "#" + gridId + " table.grid-content-table";
+                    concrete = table + " > tbody > tr[data-index=\""
+                        + (row - 1).ToString(CultureInfo.InvariantCulture) + "\"] > td:nth-child("
+                        + place.Position.ToString(CultureInfo.InvariantCulture) + ")";
+                    break;
+                }
+
+            default:
+                {
+                    concrete = "#" + gridId + " tbody tr:nth-child(" + index + ") td[data-field=\"" + columnId + "\"]";
+                    break;
+                }
+        }
+
+        if (string.Equals(command, "shot", StringComparison.Ordinal))
+        {
+            ILocator locator = page.Locator(concrete);
+            int count = await locator.CountAsync().ConfigureAwait(false);
+            return AcuuiLayer.Ok(locator, text, concrete, count);
+        }
+
+        return await ResolveAsync(page, command, text, concrete, cell: true, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // The place of the column of a field in a grid. A Modern UI grid has a
+    // header table of its own: one th per shown column, the field name in its key, after an
+    // optional row selector; the cells of a row follow the same order. A grid without a
+    // header table, or whose own header row has no th[key], names its cells by data-field (flat). A grid that is not on the page yet,
+    // or has its content table but not its header yet, is pending and waited for.
+    private static async Task<GridColumn> ColumnAsync(
+        IPage page,
+        string gridId,
+        string field,
+        CancellationToken cancellationToken)
+    {
+        long start = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GridColumn? place = await ReadColumnAsync(page, gridId, field).ConfigureAwait(false);
+            if (place is null)
+            {
+                // The page did not answer: the selector of the flat grid stays, and the wait
+                // of the command answers.
+                return new("flat", 0, Box: false);
+            }
+
+            if (place.State is not ("missing" or "pending")
+                || TimeProvider.System.GetElapsedTime(start) >= AddressResolver.ElementWait)
+            {
+                return place;
+            }
+
+            await Task.Delay(AcuuiLayer.ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // The place of the column of a field in a grid as the page shows it now; null when the
+    // page did not answer or the answer is not one.
+    private static async Task<GridColumn?> ReadColumnAsync(IPage page, string gridId, string field)
+    {
+        using JsonDocument? document = await RunAsync(page, ColumnScript, new { id = gridId, field })
+            .ConfigureAwait(false);
+        if (document?.RootElement is not { ValueKind: JsonValueKind.Object } item
+            || !item.TryGetProperty("s", out JsonElement state)
+            || state.ValueKind is not JsonValueKind.String
+            || state.GetString() is not { } known
+            || known is not ("missing" or "pending" or "flat" or "hidden" or "ok"))
+        {
+            return null;
+        }
+
+        int position = Number(item, "p");
+        if (known is "ok" && position < 1)
+        {
+            return null;
+        }
+
+        bool box = item.TryGetProperty("b", out JsonElement flag) && flag.ValueKind is JsonValueKind.True;
+        return new(known, position, box);
+    }
+
+    // The answer of the caller: the screen has no such field.
+    private static AddressResolution UnknownField(string text) =>
+        AcuuiLayer.Failure("unknown field: " + text, ExitCode.CheckFalse);
+
+    /// <summary>
+    /// The address of the value element of a field or a cell: the element of the selector
+    /// when it is a form control, else the one form control in it. The element is waited
+    /// for as the core waits for an element; a field without a form control is waited for
+    /// as well when the command reads or writes a value.
+    /// </summary>
+    /// <param name="page">The page of the screen.</param>
+    /// <param name="command">The name of the command that asks for the address.</param>
+    /// <param name="text">The address as the agent typed it.</param>
+    /// <param name="concrete">The selector of the element of the field or the cell: a CSS selector of safe ids.</param>
+    /// <param name="cell">True for the cell of a grid: a cell without a form control is its own value (the text it shows).</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The address, or the answer of the caller.</returns>
+    public static async Task<AddressResolution> ResolveAsync(
+        IPage page,
+        string command,
+        string text,
+        string concrete,
+        bool cell,
+        CancellationToken cancellationToken)
+    {
+        bool needsValue = command is "get" or "set";
+        long start = TimeProvider.System.GetTimestamp();
+        ValueElement? element;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            element = await ValueAsync(page, concrete).ConfigureAwait(false);
+            bool waiting = element is { State: "missing" } || (element is { State: "none" } && needsValue && !cell);
+            if (!waiting || TimeProvider.System.GetElapsedTime(start) >= AddressResolver.ElementWait)
+            {
+                break;
+            }
+
+            await Task.Delay(AcuuiLayer.ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        }
+
+        ILocator own = page.Locator(concrete);
+        switch (element)
+        {
+            case null:
+                // The page did not answer: the element of the selector stays, and the wait of
+                // the command answers.
+                return AcuuiLayer.Ok(own, text, concrete, await own.CountAsync().ConfigureAwait(false));
+            case { State: "missing" }:
+                return AcuuiLayer.Failure("not found: " + text, ExitCode.CheckFalse);
+            case { State: "self" }:
+                return AcuuiLayer.Ok(own, text, concrete, await own.CountAsync().ConfigureAwait(false));
+            case { State: "one" }:
+                {
+                    string inner = Inner(concrete, element.Index);
+                    return AcuuiLayer.Ok(page.Locator(inner), text, inner, 1);
+                }
+
+            case { State: "many" }:
+                return AcuuiLayer.Failure(
+                    element.Count.ToString(CultureInfo.InvariantCulture) + " value elements in " + text + " (ambiguous)",
+                    ExitCode.Usage);
+            default:
+                {
+                    // No form control: a cell shows its value as text, and a command that does not
+                    // read or write a value works on the field as it is.
+                    if (cell || !needsValue)
+                    {
+                        return AcuuiLayer.Ok(own, text, concrete, await own.CountAsync().ConfigureAwait(false));
+                    }
+
+                    return AcuuiLayer.Failure("no value element in " + text, ExitCode.CheckFalse);
+                }
+        }
+    }
+
+    /// <summary>
+    /// The fields of the wrapper whose label (its display name in the wrapper, else the label
+    /// of the page tied to its id) holds the text and whose value element the page
+    /// shows without a name that holds it: the page does not tie the label to the element,
+    /// so the snapshot of the page does not find it. Each one by its <c>View.Field</c>
+    /// address; the columns of the grids are not fields of the form.
+    /// </summary>
+    /// <param name="page">The page of the screen.</param>
+    /// <param name="text">The text of the find.</param>
+    /// <param name="wrapper">The wrapper of the screen.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The labeled fields, in the order of the wrapper.</returns>
+    public static async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(
+        IPage page,
+        string text,
+        ScreenWrapper wrapper,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<string, string> pageLabels = await PageLabelsAsync(page, text).ConfigureAwait(false);
+        List<(string Id, string Label, string Address)> candidates = Candidates(text, wrapper, pageLabels);
+        if (candidates.Count is 0)
+        {
+            return [];
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<ValueElement?> elements = await ValuesAsync(page, [.. candidates.Select(c => c.Id)])
+            .ConfigureAwait(false);
+        List<LabeledMatch> found = [];
+        for (int index = 0; index < candidates.Count && index < elements.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            (string id, string label, string address) = candidates[index];
+            string? selector = elements[index] switch
+            {
+                { State: "self", Visible: true } => "#" + id,
+                { State: "one", Visible: true } element => Inner("#" + id, element.Index),
+                _ => null,
+            };
+            if (selector is not null && !await NamedAsync(page, selector, text).ConfigureAwait(false))
+            {
+                found.Add(new(label, address));
+            }
+        }
+
+        return found;
+    }
+
+    // The fields of the wrapper whose label holds the text, once each: a safe id, and an
+    // address of the layer that names this field. The label is the display name of the
+    // wrapper, else the label of the page whose for names the id of the field.
+    private static List<(string Id, string Label, string Address)> Candidates(
+        string text,
+        ScreenWrapper wrapper,
+        IReadOnlyDictionary<string, string> pageLabels)
+    {
+        List<(string Id, string Label, string Address)> candidates = [];
+        HashSet<string> ids = [with(StringComparer.Ordinal)];
+        foreach (WrapperContainer container in wrapper.Containers)
+        {
+            // A grid names its columns, not fields of the form: a cell has a row address.
+            if (container.IsCollection)
+            {
+                continue;
+            }
+
+            foreach (WrapperField field in container.Fields)
+            {
+                if (field is not { Id: { } id, FieldName: { } name } || !ScreenAddress.IsSafeId(id))
+                {
+                    continue;
+                }
+
+                string? label = field.DisplayName is { } display && display.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    ? display
+                    : pageLabels.GetValueOrDefault(id);
+                if (label is null
+                    || AddressOf(wrapper, id, name, container.GraphView, field.ViewName) is not { } address
+                    || !ids.Add(id))
+                {
+                    continue;
+                }
+
+                candidates.Add((id, label, address));
+                if (candidates.Count >= MaxLabeled)
+                {
+                    return candidates;
+                }
+            }
+        }
+
+        return candidates;
+    }
+
+    // The View.Field address that names the field of an id: by the view of its container,
+    // else by the view of the field; null when neither names this field.
+    private static string? AddressOf(ScreenWrapper wrapper, string id, string name, string? view, string? fieldView)
+    {
+        foreach (string? candidate in new[] { view, fieldView })
+        {
+            if (candidate is null)
+            {
+                continue;
+            }
+
+            string address = candidate + "." + name;
+            if (ScreenAddress.Parse(address) is { Row: null, Field: not null }
+                && wrapper.Field(candidate, name)?.Id == id)
+            {
+                return address;
+            }
+        }
+
+        return null;
+    }
+
+    // The labels of the page that hold the text, by the id their for names: only safe ids,
+    // the first label of an id.
+    private static async Task<IReadOnlyDictionary<string, string>> PageLabelsAsync(IPage page, string text)
+    {
+        Dictionary<string, string> labels = [with(StringComparer.Ordinal)];
+        using JsonDocument? document = await RunAsync(page, LabelsScript, new { text, max = MaxPageLabels })
+            .ConfigureAwait(false);
+        foreach (JsonElement item in ScriptAnswer.Items(document, MaxPageLabels))
+        {
+            if (item.ValueKind is JsonValueKind.Object
+                && item.TryGetProperty("f", out JsonElement target)
+                && target.ValueKind is JsonValueKind.String
+                && target.GetString() is { } id
+                && ScreenAddress.IsSafeId(id)
+                && item.TryGetProperty("n", out JsonElement name)
+                && name.ValueKind is JsonValueKind.String
+                && name.GetString() is { Length: > 0 and <= MaxLabelText } label
+                && label.Contains(text, StringComparison.OrdinalIgnoreCase))
+            {
+                _ = labels.TryAdd(id, label);
+            }
+        }
+
+        return labels;
+    }
+
+    // Tells whether the element of a selector has an accessible name that holds the text:
+    // then the snapshot of the page finds it, and the core names it. An element the
+    // snapshot cannot read counts as named: it is not added.
+    private static async Task<bool> NamedAsync(IPage page, string selector, string text)
+    {
+        string snapshot;
+        try
+        {
+            snapshot = await page.Locator(selector)
+                .AriaSnapshotAsync(new() { Timeout = SnapshotTimeoutMilliseconds })
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            return true;
+        }
+
+        IReadOnlyList<SnapshotLine> lines = Snapshot.Parse(snapshot ?? string.Empty);
+        return lines.Count > 0
+            && lines[0].Name is { } name
+            && name.Contains(text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The selector of the form control of a field: the first element of the selector of the
+    // field, then the form control at its place among the ones in it.
+    private static string Inner(string concrete, int index) =>
+        concrete + " >> nth=0 >> " + ValueSelector + " >> nth=" + index.ToString(CultureInfo.InvariantCulture);
+
+    // The value element of the first element of a selector; null when the page did not answer.
+    private static async Task<ValueElement?> ValueAsync(IPage page, string selector)
+    {
+        using JsonDocument? document = await RunAsync(page, ValueScript, selector).ConfigureAwait(false);
+        return document is null ? null : Read(document.RootElement);
+    }
+
+    // The value elements of the elements of ids, in their order; empty when the page did not answer.
+    private static async Task<IReadOnlyList<ValueElement?>> ValuesAsync(IPage page, string[] ids)
+    {
+        using JsonDocument? document = await RunAsync(page, ValuesScript, ids).ConfigureAwait(false);
+        return [.. ScriptAnswer.Items(document, ids.Length).Select(item => Read(item))];
+    }
+
+    // The value element of an answer of a script; null when the answer is not one.
+    private static ValueElement? Read(JsonElement item)
+    {
+        if (item.ValueKind is not JsonValueKind.Object
+            || !item.TryGetProperty("s", out JsonElement state)
+            || state.ValueKind is not JsonValueKind.String
+            || state.GetString() is not { } known
+            || known is not ("missing" or "self" or "one" or "many" or "none"))
+        {
+            return null;
+        }
+
+        int index = Number(item, "i");
+        int count = Number(item, "n");
+        if ((known is "one" && index < 0) || (known is "many" && count < 2))
+        {
+            return null;
+        }
+
+        bool visible = item.TryGetProperty("v", out JsonElement flag) && flag.ValueKind is JsonValueKind.True;
+        return new(known, index, count, visible);
+    }
+
+    // A whole number of an answer that is not negative; -1 otherwise.
+    private static int Number(JsonElement item, string name)
+    {
+        return item.TryGetProperty(name, out JsonElement value)
+            && value.ValueKind is JsonValueKind.Number
+            && value.TryGetInt32(out int number)
+            && number >= 0
+                ? number
+                : -1;
+    }
+
+    // Runs a script of the layer and parses its JSON; null when the page did not answer,
+    // the answer is too long, or it is not JSON.
+    private static async Task<JsonDocument?> RunAsync(IPage page, string script, object arg)
+    {
+        string? json;
+        try
+        {
+            json = await page
+                .EvaluateAsync<string?>(script.Replace("HELPERS", Helpers, StringComparison.Ordinal), arg)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(json) || json.Length > MaxJson)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // The value element of an element: its state (missing, self, one, many, none), the place
+    // of the one form control among the ones in the element, the number of the shown ones
+    // when there are more, and whether the value element is shown.
+    private sealed record ValueElement(string State, int Index, int Count, bool Visible);
+
+    // The place of a column in a grid: its state (missing, pending, flat, hidden, ok), the
+    // 1-based place of its header among the cells of the header row, and whether the grid
+    // is a grid box (qp-grid, wg-container) whose own tables exclude those of grids in it.
+    private sealed record GridColumn(string State, int Position, bool Box);
+}

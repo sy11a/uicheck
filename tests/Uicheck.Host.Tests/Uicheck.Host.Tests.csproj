@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Uicheck.Host.Tests</RootNamespace>
+    <AssemblyName>Uicheck.Host.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <!-- These tests start the uicheck process and signal it: a process start makes a test large (R-025). -->
+    <Sy11aTestTier>large</Sy11aTestTier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build ordering only: no type of Uicheck is used, the tests run its built uicheck.dll as a process. -->
+    <ProjectReference Include="..\..\src\Uicheck\Uicheck.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
+    <!-- ParkExitTests: the lab of the layer in this process, then child dotnet processes. -->
+    <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+    <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The lab of the browser tests, one copy: the exit test starts processes, so it is large (R-025) and lives
+         here, while the lab lives in Uicheck.Browser.Tests (medium). LabHost.cs carries the CLSCompliant
+         attribute of the assembly. -->
+    <Compile Include="..\Uicheck.Browser.Tests\LabHost.cs" Link="Lab\LabHost.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LabProfile.cs" Link="Lab\LabProfile.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\CountingBrowser.cs" Link="Lab\CountingBrowser.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\HangingClose.cs" Link="Lab\HangingClose.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\ClearRecorder.cs" Link="Lab\ClearRecorder.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LabSite.cs" Link="Lab\LabSite.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LoggedInAcuuiLab.cs" Link="Lab\LoggedInAcuuiLab.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The literal text of the template the small tests of the guard build their parkDir from: compared here with
+         the output of scripts/parked-template.sh (ParkProjectTemplateTests), so the two cannot drift apart. -->
+    <Compile Include="..\Uicheck.Core.Tests\Run\ParkedTemplateText.cs" Link="Template\ParkedTemplateText.cs" />
+    <!-- The one builder of the test results files the fake children write. -->
+    <Compile Include="..\Uicheck.Core.Tests\Run\TrxText.cs" Link="Template\TrxText.cs" />
+    <Compile Include="..\Uicheck.Core.Tests\Run\TrxTest.cs" Link="Template\TrxTest.cs" />
+    <!-- The scripted host of the CLI tests (open and cache): the plan run of PlanRunSignalTests talks to it. -->
+    <Compile Include="..\Uicheck.Cli.Tests\FakeHost.cs" Link="Cli\FakeHost.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Where the referenced project built uicheck.dll (same configuration and target framework). -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>UicheckOutputDir</_Parameter1>
+      <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\src\Uicheck\bin\$(Configuration)\$(TargetFramework)\'))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The repository files the tests read as text (SYA1004): the affected selection runs this project when one of
+         them changes. The script tests copy or run the scripts, the template project and the pins of the repository. -->
+    <Sy11aTestRepositoryReads Include="../../scripts/install.sh" />
+    <Sy11aTestRepositoryReads Include="../../scripts/parked-template.sh" />
+    <Sy11aTestRepositoryReads Include="../../scripts/release.sh" />
+    <Sy11aTestRepositoryReads Include="../../scripts/verify-release.sh" />
+    <Sy11aTestRepositoryReads Include="../../Directory.Packages.props" />
+    <Sy11aTestRepositoryReads Include="../../tests/Uicheck.Parked.Template/Uicheck.Parked.Template.csproj" />
+  </ItemGroup>
+
+</Project>

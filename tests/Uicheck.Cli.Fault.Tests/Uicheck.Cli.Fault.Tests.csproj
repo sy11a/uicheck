@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Uicheck.Cli.Fault.Tests</RootNamespace>
+    <AssemblyName>Uicheck.Cli.Fault.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <!-- The rows of `uicheck check run` that wait out the 30 s navigation timeout of a stalled open, once per attempt,
+         and they start the uicheck process: a process start makes a test large (R-025). The rest of the check flows
+         stay in Uicheck.Cli.Tests (medium). -->
+    <Sy11aTestTier>large</Sy11aTestTier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build ordering only, as in Uicheck.Host.Tests: no type of Uicheck is used, the tests run its built uicheck.dll
+         as a child process from the tool's own output folder (CliSandbox.Child.cs, UicheckOutputDir below). -->
+    <ProjectReference Include="..\..\src\Uicheck\Uicheck.csproj" ReferenceOutputAssembly="false" />
+    <!-- The sandbox and the signed-in lab use the core (output, sites, browser, host) and the layer (the lab). -->
+    <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
+    <ProjectReference Include="..\..\src\Uicheck.Acuui\Uicheck.Acuui.csproj" />
+    <!-- The signed-in lab site of the fixture, as in Uicheck.Cli.Tests. -->
+    <ProjectReference Include="..\Uicheck.Fixture\Uicheck.Fixture.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The helpers of Uicheck.Cli.Tests, one copy: the sandbox (its runs are the child runs of this project) and the
+         signed-in lab. -->
+    <Compile Include="..\Uicheck.Cli.Tests\CliSandbox.cs" Link="Cli\CliSandbox.cs" />
+    <Compile Include="..\Uicheck.Cli.Tests\SignedInLab.cs" Link="Cli\SignedInLab.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Where the referenced project built uicheck.dll (same configuration and target framework). -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>UicheckOutputDir</_Parameter1>
+      <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\src\Uicheck\bin\$(Configuration)\$(TargetFramework)\'))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

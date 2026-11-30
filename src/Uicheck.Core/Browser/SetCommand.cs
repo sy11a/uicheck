@@ -1,0 +1,108 @@
+using Uicheck.Core.Host;
+using Uicheck.Core.Output;
+
+namespace Uicheck.Core.Browser;
+
+/// <summary>
+/// The set command: it writes the value of an element of the page.
+/// </summary>
+public sealed class SetCommand : ElementCommand
+{
+    // The number of characters the value of the answer holds.
+    private const int MaxValue = 80;
+
+    /// <summary>
+    /// Starts the set command.
+    /// </summary>
+    /// <param name="host">The browser of the host.</param>
+    [CLSCompliant(false)]
+    public SetCommand(IHostBrowser host)
+        : base(host)
+    {
+    }
+
+    /// <inheritdoc/>
+    public override string Name => "set";
+
+    /// <inheritdoc/>
+    protected override async Task<Answer> RunInPageAsync(
+        HostSession session,
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (args.Length < 2)
+        {
+            return new Answer("set needs a value", ExitCode.Usage);
+        }
+
+        return await base.RunInPageAsync(session, args, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    protected override async Task<Answer> RunElementAsync(
+        Address address,
+        string[] args,
+        HostSession session,
+        CancellationToken cancellationToken) =>
+        await WriteAsync(address, args).ConfigureAwait(false);
+
+    /// <summary>
+    /// Writes the value into the element of a resolved address and says what was written: the
+    /// work of the set command, in a session or on the page of a parked test.
+    /// </summary>
+    /// <param name="address">The resolved address of the element.</param>
+    /// <param name="args">The arguments of the command: the address, then the value.</param>
+    /// <returns>The answer of the set.</returns>
+    public static async Task<Answer> WriteAsync(Address address, IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        string value = args[1];
+
+        string tag = await address.Locator
+            .EvaluateAsync<string>("element => element.tagName.toLowerCase()")
+            .ConfigureAwait(false);
+        if (tag is "select")
+        {
+            // The value of a select is the value of an option or the label of one.
+            _ = await address.Locator.SelectOptionAsync(value).ConfigureAwait(false);
+        }
+        else if (tag is "input")
+        {
+            string? type = await address.Locator.GetAttributeAsync("type").ConfigureAwait(false);
+            if (IsCheck(type))
+            {
+                await address.Locator.SetCheckedAsync(IsChecked(value)).ConfigureAwait(false);
+            }
+            else
+            {
+                await address.Locator.FillAsync(value).ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            await address.Locator.FillAsync(value).ConfigureAwait(false);
+        }
+
+        // The value of the agent is escaped and cut as page text is: the answer stays on one
+        // line whatever the value holds.
+        string line = "set " + address.Logical + "=" + PageText.QuoteOwn(value, MaxValue);
+        return new Answer(line, ExitCode.Ok);
+    }
+
+    // Tells whether the type of an input is a checkbox or a radio.
+    private static bool IsCheck(string? type)
+    {
+        return string.Equals(type, "checkbox", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(type, "radio", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Tells whether the value of the agent means that the box is checked.
+    private static bool IsChecked(string value)
+    {
+        return string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "on", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "checked", StringComparison.OrdinalIgnoreCase);
+    }
+}

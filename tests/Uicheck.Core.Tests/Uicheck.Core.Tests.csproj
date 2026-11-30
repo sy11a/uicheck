@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Uicheck.Core.Tests</RootNamespace>
+    <AssemblyName>Uicheck.Core.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <Sy11aTestTier>small</Sy11aTestTier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Uicheck.Core\Uicheck.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The repository files the tests read as text (SYA1004): the affected selection runs this project when one of
+         them changes. CoreBoundaryTests scans the .cs and .md files of the core source folder, bin and obj left out. -->
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck.Core/**/*.cs" Exclude="../../src/Uicheck.Core/bin/**;../../src/Uicheck.Core/obj/**" />
+    <Sy11aTestRepositoryReads Include="../../src/Uicheck.Core/**/*.md" Exclude="../../src/Uicheck.Core/bin/**;../../src/Uicheck.Core/obj/**" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- The folder CoreBoundaryTests names at run time (src/ and the name of the core assembly): the read pattern
+         src/* of SYA1004 is declared as the one folder it resolves to; the items above name its files. -->
+    <Sy11aTestRepositoryReadPatterns>$(MSBuildThisFileDirectory)../../src/Uicheck.Core</Sy11aTestRepositoryReadPatterns>
+  </PropertyGroup>
+
+</Project>

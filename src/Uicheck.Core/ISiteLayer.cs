@@ -1,0 +1,139 @@
+using Microsoft.Playwright;
+using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
+
+[assembly: CLSCompliant(true)]
+
+namespace Uicheck.Core;
+
+/// <summary>
+/// A site layer adds commands, an address resolver and cache hints to the core.
+/// The layers are compiled into the <c>uicheck</c> executable; the site profile picks one.
+/// The commands of a layer come with the host of the site: they are part of the layer
+/// contract of the host, so that the contract of a layer stays free of the host.
+/// </summary>
+[CLSCompliant(false)]
+public interface ISiteLayer
+{
+    // The name of the layer: the one a site profile uses to pick the layer.
+    string Name { get; }
+
+    /// <summary>
+    /// Gives the layer the profile of its site: the host calls it when it starts, before the
+    /// first command, and so does every other owner of a layer. One instance of a layer serves
+    /// one origin: a profile on another origin is refused, and the first origin stays.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <returns>True when the layer serves the origin of the profile; false when it serves another one.</returns>
+    bool ForSite(SiteProfile profile);
+
+    /// <summary>
+    /// Resolves an address of the layer: it is asked before the prefixes of the core, and
+    /// a null answer means that the text is not an address of the layer. It must not fetch
+    /// anything for a text it does not own.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="command">The name of the command that asks for the address.</param>
+    /// <param name="text">The address as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The address of the layer, or null when the text is not one of it.</returns>
+    [CLSCompliant(false)]
+    Task<AddressResolution?> ResolveAsync(
+        IPage page,
+        string command,
+        string text,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The URL of a target of the layer: it is asked before the URL of the core, and a
+    /// null answer means that the text is not an open target of the layer.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <returns>The URL to open, or null when the text is not a target of the layer.</returns>
+    Uri? OpenUrl(SiteProfile profile, string text);
+
+    /// <summary>
+    /// A short note the open answer adds after its line when the layer opened another URL
+    /// than the target names (a page of the site that serves the same content better). The
+    /// core asks only for a target the layer owns. A layer that opens what is typed keeps the
+    /// default: none.
+    /// </summary>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <returns>The note, a fixed text of the layer without page content; null for none.</returns>
+    string? OpenNote(SiteProfile profile, string text) => null;
+
+    /// <summary>
+    /// The build of the open page: the marker of the layer, asked when the profile of the
+    /// site does not name one. A null answer means that the page has no build.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The marker of the build, or null when the page has none.</returns>
+    [CLSCompliant(false)]
+    Task<string?> BuildMarkerAsync(IPage page, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The answer of the cache command of the layer: it is asked before the path of the
+    /// core, and a null answer means that the core answers the command.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command, or null when the core answers it.</returns>
+    [CLSCompliant(false)]
+    Task<Answer?> CacheAsync(IPage page, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Waits until the open page is ready for a command: a page of the layer that builds
+    /// itself after its load (a script application) holds the command until it is built,
+    /// within a bound of the layer. The core asks after an open and before a command reads
+    /// or acts on the page. A layer whose pages are ready at their load keeps the default:
+    /// ready at once.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>Null when the page is ready, or is not one the layer waits for; the one-line
+    /// answer of the caller when the page did not get ready within the bound.</returns>
+    [CLSCompliant(false)]
+    Task<Answer?> ReadyAsync(IPage page, CancellationToken cancellationToken) => Task.FromResult<Answer?>(null);
+
+    /// <summary>
+    /// The elements of the page that hold the text of a find but are not shown: the core
+    /// asks when nothing the page shows matches. A layer that knows where its pages hide
+    /// content (closed tabs) names each element and the tab that holds it; it never opens
+    /// the tab. A layer that does not know keeps the default: none.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="text">The text of the find, as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The hidden elements, in the order of the page; empty when there are none.</returns>
+    [CLSCompliant(false)]
+    Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<HiddenMatch>>([]);
+
+    /// <summary>
+    /// The elements the page shows whose label holds the text of a find, but whose
+    /// accessible name does not: the page does not tie the label to them, so the snapshot of
+    /// the page does not find them. A find and a bare-text address count them
+    /// with the matches of the snapshot, each one by the address of the layer that names it.
+    /// A layer that does not know labels of its own keeps the default: none.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="text">The text of the find, as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The labeled elements, in the order the layer knows them; empty when there are none.</returns>
+    [CLSCompliant(false)]
+    Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IPage page, string text, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<LabeledMatch>>([]);
+
+    /// <summary>
+    /// Tells why an address may not be the answer of an ask:
+    /// the command <c>uicheck answer</c> asks after the address passed the plan schema's rule.
+    /// A layer that knows the shapes of its addresses refuses the others; a layer that does
+    /// not keeps the default: none refused.
+    /// </summary>
+    /// <param name="addr">The address of the answer.</param>
+    /// <returns>Null when the address is taken; a short reason otherwise, without the address.</returns>
+    string? AnswerRefusal(string addr) => null;
+}

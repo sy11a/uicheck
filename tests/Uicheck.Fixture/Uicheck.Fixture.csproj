@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Uicheck.Fixture</RootNamespace>
+    <AssemblyName>Uicheck.Fixture</AssemblyName>
+    <IsTestProject>false</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The fixture host reads the facts of /truth from LabData and ScreenDef. -->
+    <InternalsVisibleTo Include="Uicheck.Fixture.Host" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\index.html" LogicalName="index.html" />
+    <EmbeddedResource Include="Assets\app.js" LogicalName="app.js" />
+    <EmbeddedResource Include="Assets\screen.html" LogicalName="screen.html" />
+    <EmbeddedResource Include="Assets\screen.bundle.js" LogicalName="screen.bundle.js" />
+    <EmbeddedResource Include="Assets\large-screen.html" LogicalName="large-screen.html" />
+  </ItemGroup>
+
+</Project>

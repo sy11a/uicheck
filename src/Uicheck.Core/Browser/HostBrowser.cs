@@ -1,0 +1,515 @@
+using System.Collections;
+using Microsoft.Playwright;
+using Uicheck.Core.Host;
+using Uicheck.Core.Sites;
+
+namespace Uicheck.Core.Browser;
+
+/// <summary>
+/// The browser of the host: one Chromium for all the sessions of a site. It
+/// starts when the first command of the browser asks for it, and it is
+/// launched again when it dies.
+/// </summary>
+/// <remarks>
+/// The commands come through the one queue of the host, but the event of a browser that
+/// disconnects comes on a thread of Playwright, and a launch that its waiter stopped
+/// waiting for goes on outside the queue. So the browser, the driver of Playwright and the
+/// launch on its way are read and written under the gate; the generation is written under
+/// the gate and read without it. A restart reads the generation and the launch on its way in
+/// separate steps: that is safe only because the commands come one at a time through the
+/// queue, so no other command launches or restarts in between; a launch that its waiter
+/// stopped waiting for may still end there, and the generation the caller saw tells it. One
+/// launch at a time: a caller that finds a launch on its way waits for it instead of
+/// launching another browser. The driver of Playwright is kept from one launch to the next,
+/// and dropped when a launch fails, when the browser is launched again (a healthy driver
+/// too: one more start of the driver per crash of the browser), and when a browser that
+/// says it is connected makes neither the context asked for nor a plain one, so a dead
+/// driver is never used again.
+/// </remarks>
+public sealed class HostBrowser : IHostBrowser
+{
+    // The time a context of the browser may take to come, the plain context that probes the
+    // driver included: a dead driver that hangs instead of failing fails here.
+    private static readonly TimeSpan _contextTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly SiteProfile? _profile;
+    private readonly IDictionary _environment;
+    private readonly Lock _gate = new();
+    private IPlaywright? _playwright;
+    private IBrowser? _browser;
+    private Task<bool>? _launching;
+    private int _generation;
+    private bool _disposed;
+
+    /// <summary>
+    /// Starts the browser of a host that launches Chromium without the variables of the
+    /// desktop, exactly as a parked test launches it (see <see cref="BrowserDesktop"/>): a
+    /// baseline this browser takes and the check of a run render alike, whatever desktop the
+    /// host runs in. The browser itself starts later.
+    /// </summary>
+    /// <param name="profile">The profile of the site: it holds the channel of the browser.</param>
+    /// <param name="environment">
+    /// The variables of the process, given by the layer that owns it: there is no launch with
+    /// the environment of the process as it is, so every caller decides what the browser sees.
+    /// </param>
+    public HostBrowser(SiteProfile? profile, IDictionary environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        _profile = profile;
+        _environment = environment;
+    }
+
+    /// <inheritdoc/>
+    public int Generation => Volatile.Read(ref _generation);
+
+    /// <inheritdoc/>
+    public bool IsAlive
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _browser is { } browser && browser.IsConnected;
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> EnsureAsync(CancellationToken cancellationToken)
+    {
+        if (IsAlive)
+        {
+            return true;
+        }
+
+        return await LaunchAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// It does not force a launch past one on its way: it joins that launch, and the browser
+    /// that launch brings is the restart.
+    /// </remarks>
+    public async Task<bool> RestartAsync(CancellationToken cancellationToken) =>
+        await RestartAsync(Generation, cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A launch on its way is the restart: it is waited for, and a browser that came up while
+    /// the caller waited, or since the caller saw the generation, is the new one, not
+    /// launched again. The driver of Playwright goes with the old browser, healthy or not: it
+    /// may be what died. A restart that fails after the old browser closed leaves no browser:
+    /// the next command launches it again.
+    /// </remarks>
+    public async Task<bool> RestartAsync(int seen, CancellationToken cancellationToken)
+    {
+        Task<bool>? pending;
+        lock (_gate)
+        {
+            pending = _launching;
+        }
+
+        if (Generation != seen && IsAlive)
+        {
+            return true;
+        }
+
+        if (pending is not null)
+        {
+            _ = await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (Generation != seen && IsAlive)
+            {
+                return true;
+            }
+        }
+
+        await CloseAsync().ConfigureAwait(false);
+        IPlaywright? kept;
+        lock (_gate)
+        {
+            kept = _playwright;
+        }
+
+        DropDriver(kept);
+        return await LaunchAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<IBrowserContext> NewContextAsync(BrowserNewContextOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        (IBrowser? browser, IPlaywright? playwright) = Current();
+
+        if (browser is null)
+        {
+            throw new PlaywrightException("the browser of the host is not there");
+        }
+
+        try
+        {
+            return await BoundAsync(
+                async () => await browser.NewContextAsync(options).ConfigureAwait(false),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when ((exception is PlaywrightException or TimeoutException) && browser.IsConnected)
+        {
+            // The browser says that it is connected and makes no context in time: a plain
+            // context tells whether the driver of Playwright under it died, or whether the
+            // options of the session, its state of the login, are what the browser refused.
+            if (await ProbeAsync(browser, playwright, CancellationToken.None).ConfigureAwait(false))
+            {
+                // The driver answers: the browser stays for the other sessions. A context
+                // that only took too long is a timeout, never a refusal: the command answers
+                // it as one. A context the browser failed to make is the state of the login
+                // the browser refused.
+                if (exception is TimeoutException)
+                {
+                    throw;
+                }
+
+                throw new StateRefusedException(_profile?.Name);
+            }
+
+            // The probe dropped the browser and its driver: the session that opens launches
+            // them again and asks once more in the same command; a session that still has
+            // its context loses the command it runs in its page, and its next command
+            // restarts.
+            throw;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> CheckDriverAsync(CancellationToken cancellationToken)
+    {
+        (IBrowser? browser, IPlaywright? playwright) = Current();
+
+        if (browser?.IsConnected is not true)
+        {
+            // The browser is gone already: the next command launches it again.
+            return false;
+        }
+
+        return await ProbeAsync(browser, playwright, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+        }
+
+        Close();
+    }
+
+    // The browser and its driver as they are now, read together under the gate.
+    private (IBrowser? Browser, IPlaywright? Playwright) Current()
+    {
+        lock (_gate)
+        {
+            return (_browser, _playwright);
+        }
+    }
+
+    // Starts the browser, or joins the launch that is on its way, and gives the caller its
+    // wait for that launch: the token stops the wait, and a launch nobody waits for any more
+    // goes on and gives the host its browser. A token that is cancelled already starts no
+    // launch. The launch runs on the pool: nothing of it runs under the gate. The gate only
+    // starts it, sets the reader of its failure, and makes the wait for the launch it read.
+    private Task<bool> LaunchAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            if (_launching is null)
+            {
+                _launching = Task.Run(async () => await LaunchCoreAsync().ConfigureAwait(false), CancellationToken.None);
+
+                // A launch whose waiters all left still has its failure read.
+                HandOver.Observe(_launching);
+            }
+
+            // The wait sits under the gate on purpose: the task read outside the lock trips
+            // MA0214. WaitAsync only registers the token and returns; it never blocks, so it
+            // cannot deadlock the gate.
+            return _launching.WaitAsync(cancellationToken);
+        }
+    }
+
+    // The launch itself: the driver of Playwright comes up when there is none, and Chromium
+    // comes up with it.
+    private async Task<bool> LaunchCoreAsync()
+    {
+        IPlaywright? playwright = null;
+        try
+        {
+            playwright = await DriverAsync().ConfigureAwait(false);
+            if (playwright is null)
+            {
+                return false;
+            }
+
+            BrowserTypeLaunchOptions options = new() { Headless = true };
+            if (_profile?.Channel is { } channel)
+            {
+                options.Channel = channel;
+            }
+
+            // The launch of a parked test does the same: both render alike.
+            BrowserDesktop.Apply(options, _environment);
+
+            IBrowser browser = await playwright.Chromium.LaunchAsync(options).ConfigureAwait(false);
+            browser.Disconnected += (_, _) => MarkDead(browser);
+
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    // The host left while the browser came up: the driver the host disposed
+                    // takes the browser with it.
+                    return false;
+                }
+
+                _browser = browser;
+                _ = Interlocked.Increment(ref _generation);
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            // The browser of Playwright is not there: the answer of the caller says so. The
+            // driver may be what failed: it goes, and the next launch makes a fresh one.
+            DropDriver(playwright);
+            if (SiteLogin.IsBrowserMissing(exception))
+            {
+                // The browser is not installed: the caller says so in its answer.
+                throw;
+            }
+
+            return false;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _launching = null;
+            }
+        }
+    }
+
+    // The driver of Playwright: the one of the last launch, or a new one. Null when the host
+    // left.
+    private async Task<IPlaywright?> DriverAsync()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return null;
+            }
+
+            if (_playwright is { } kept)
+            {
+                return kept;
+            }
+        }
+
+        IPlaywright made = await Playwright.CreateAsync().ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (!_disposed)
+            {
+                // The host holds the driver from now on: a host that leaves disposes it.
+                _playwright = made;
+                return made;
+            }
+        }
+
+        made.Dispose();
+        return null;
+    }
+
+    // Drops the driver of a failed launch: the host disposes it unless it left already.
+    private void DropDriver(IPlaywright? playwright)
+    {
+        if (playwright is null)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_playwright, playwright))
+            {
+                return;
+            }
+
+            _playwright = null;
+            _browser = null;
+        }
+
+        playwright.Dispose();
+    }
+
+    // Asks the browser for a plain context and closes it at once: a browser that makes none
+    // in time goes with its driver. True when the driver answers.
+    private async Task<bool> ProbeAsync(IBrowser browser, IPlaywright? playwright, CancellationToken cancellationToken)
+    {
+        IBrowserContext probe;
+        try
+        {
+            probe = await BoundAsync(
+                async () => await browser.NewContextAsync().ConfigureAwait(false),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            // The driver of Playwright under the browser died: both go, and the next launch
+            // makes a fresh driver.
+            DropDead(browser, playwright);
+            return false;
+        }
+
+        try
+        {
+            await probe.CloseAsync().WaitAsync(_contextTimeout, TimeProvider.System, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            // The driver made the context: a close that fails says nothing more.
+        }
+
+        return true;
+    }
+
+    // The wait for a context of the browser, bounded: a context that comes after the wait
+    // stopped is closed when it comes, and a making that fails then has its failure read.
+    private static async Task<IBrowserContext> BoundAsync(
+        Func<Task<IBrowserContext>> make,
+        CancellationToken cancellationToken)
+    {
+        // Either the wait takes the context, or the making sees that nobody waits any more
+        // and closes it itself.
+        HandOver handOver = new();
+        Task<IBrowserContext> made = MakeAsync();
+        try
+        {
+            return await made.WaitAsync(_contextTimeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            if (handOver.Abandon())
+            {
+                // The context came as the wait stopped: it is closed here, without a waiter.
+                HandOver.Observe((await made.ConfigureAwait(false)).CloseAsync());
+            }
+            else
+            {
+                // The making goes on alone: it closes a context that comes, and its failure
+                // is read.
+                HandOver.Observe(made);
+            }
+
+            throw;
+        }
+
+        // Makes the context: a context that comes after nobody waits any more closes.
+        async Task<IBrowserContext> MakeAsync()
+        {
+            IBrowserContext context = await make().ConfigureAwait(false);
+            if (!handOver.Claim())
+            {
+                HandOver.Observe(context.CloseAsync());
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            return context;
+        }
+    }
+
+    // Drops a browser whose driver died, with that driver: a browser or a driver that was
+    // replaced already stays as it is.
+    private void DropDead(IBrowser browser, IPlaywright? playwright)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_browser, browser))
+            {
+                return;
+            }
+
+            _browser = null;
+            if (!ReferenceEquals(_playwright, playwright))
+            {
+                return;
+            }
+
+            _playwright = null;
+        }
+
+        playwright?.Dispose();
+    }
+
+    // The browser died: the next command starts it again. Only the browser the host holds
+    // now goes: the late event of a browser that was replaced changes nothing.
+    private void MarkDead(IBrowser browser)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_browser, browser))
+            {
+                _browser = null;
+            }
+        }
+    }
+
+    // Closes the browser: a browser that is gone already is no failure.
+    private async Task CloseAsync()
+    {
+        IBrowser? browser;
+        lock (_gate)
+        {
+            browser = _browser;
+            _browser = null;
+        }
+
+        if (browser is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await browser.CloseAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            // The browser is gone already.
+        }
+    }
+
+    // Closes the browser when the host leaves: the browser of Playwright goes with it.
+    private void Close()
+    {
+        IPlaywright? playwright;
+        lock (_gate)
+        {
+            _browser = null;
+            playwright = _playwright;
+            _playwright = null;
+        }
+
+        // The driver of Playwright takes the browser with it.
+        playwright?.Dispose();
+    }
+}

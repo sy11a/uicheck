@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Uicheck.Core</RootNamespace>
+    <AssemblyName>Uicheck.Core</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The sync of the state directory after the save of the state of a login goes
+         through LibraryImport (open, fsync, close), and the stub of the generator needs it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" />
+  </ItemGroup>
+
+  <!-- The test seams of the clear of the cache (CacheClear.RunAsync with a deadline and a step, HandOver) are
+       internal: their tests reach them. Nothing public changes. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Uicheck.Core.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Browser.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Skill\SKILL.md" LogicalName="Uicheck.Core.SKILL.md" />
+  </ItemGroup>
+
+</Project>
