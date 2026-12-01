@@ -37,6 +37,40 @@ internal static class SiteAddress
     }
 
     /// <summary>
+    /// Tells whether a URL is the URL a document was loaded with minus its query and its
+    /// fragment: the same scheme, userinfo, host, port and path, and no query and no
+    /// fragment, while the loaded URL has a query. A page that removes its own query in place
+    /// gives such a URL.
+    /// </summary>
+    /// <param name="loaded">The URL the document was loaded with.</param>
+    /// <param name="url">The URL the page has now.</param>
+    /// <returns>True when the URL is the loaded one with its query dropped.</returns>
+    internal static bool QueryDropped(Uri loaded, Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(loaded);
+        ArgumentNullException.ThrowIfNull(url);
+
+        if (!loaded.IsAbsoluteUri
+            || !url.IsAbsoluteUri
+            || string.IsNullOrEmpty(loaded.Query)
+            || !string.IsNullOrEmpty(url.Query)
+            || !string.IsNullOrEmpty(url.Fragment))
+        {
+            return false;
+        }
+
+        const UriComponents Place = UriComponents.Scheme
+            | UriComponents.UserInfo
+            | UriComponents.Host
+            | UriComponents.Port
+            | UriComponents.Path;
+        return string.Equals(
+            loaded.GetComponents(Place, UriFormat.UriEscaped),
+            url.GetComponents(Place, UriFormat.UriEscaped),
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The answer of a site that is not there: the name of the host, and nothing else.
     /// </summary>
     /// <param name="uri">The URL of the site.</param>

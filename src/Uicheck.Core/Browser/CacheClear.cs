@@ -310,15 +310,18 @@ internal static class CacheClear
     // The URL the fresh page goes to: the URL of the page when it is on the web, the last
     // URL of the session otherwise (a page that a failed reopen left on a blank or an error
     // page), and the address of the site when the session has none (its first command), as
-    // the restart does. Null when the site has no address of the web either.
+    // the restart does. Null when the site has no address of the web either. A page that
+    // removed its own query in place goes back to the last URL, which still holds the query
+    // the document was loaded with.
     private static Uri? Target(IPage page, HostSession session, SiteProfile profile)
     {
+        Uri? last = session.LastUrl;
         if (Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? read) && IsHttp(read))
         {
-            return read;
+            return last is not null && IsHttp(last) && SiteAddress.QueryDropped(last, read) ? last : read;
         }
 
-        if (session.LastUrl is { } last && IsHttp(last))
+        if (last is not null && IsHttp(last))
         {
             return last;
         }

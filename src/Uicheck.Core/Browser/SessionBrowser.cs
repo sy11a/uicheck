@@ -23,6 +23,12 @@ public sealed class SessionBrowser : ISessionBrowser
     // thread of Playwright, and the queue of the host reads it.
     private int _dead;
 
+    // The URL, without its fragment, of the last new document the main frame asked for that
+    // has not come yet: null when none is on its way. The request and the navigation come on
+    // a thread of Playwright, in the order of the browser; the field is read and written
+    // with Volatile and Interlocked.
+    private string? _pending;
+
     /// <summary>
     /// Starts the browser of a session. The context and the page come later.
     /// </summary>
@@ -475,6 +481,7 @@ public sealed class SessionBrowser : ISessionBrowser
         page.Console += (_, message) => AddConsole(message);
         page.PageError += (_, error) => AddError(new ErrorEntry("page", error));
         _net.Listen(page);
+        page.Request += (_, request) => Request(request, page);
         page.FrameNavigated += (_, frame) => Navigate(frame, page);
         page.Close += (_, _) => PageGone();
         page.Crash += (_, _) => PageGone();
@@ -502,9 +509,44 @@ public sealed class SessionBrowser : ISessionBrowser
         AddError(new ErrorEntry("console", message.Text));
     }
 
+    // Notes the URL of the new document the main frame asks for: a navigation within the
+    // document (a change of the history by the page, a fragment) asks for none. Each hop of
+    // a redirect asks again, so the last request holds the URL the document comes with.
+    private void Request(IRequest request, IPage page)
+    {
+        if (IsDetached
+            || !request.IsNavigationRequest
+            || !Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? url))
+        {
+            return;
+        }
+
+        try
+        {
+            if (request.Frame != page.MainFrame)
+            {
+                return;
+            }
+        }
+        catch (PlaywrightException)
+        {
+            // The request belongs to no frame of this page.
+            return;
+        }
+
+        Volatile.Write(ref _pending, WithoutFragment(url));
+    }
+
+    // The URL without its fragment: a request never carries the fragment its frame shows.
+    private static string WithoutFragment(Uri url) => url.GetLeftPart(UriPartial.Query);
+
     // Notes the URL of the main frame: the page is where it says it is. Only the browser
     // the session holds now writes it: an event of an old page never overwrites the URL
     // of the page that replaced it. An error page of the browser is no URL of the site.
+    // A navigation within the document that drops the query of the last URL keeps it; a
+    // new document always replaces it. The navigation is the new document asked for when
+    // its URL is the URL of that request; only then is the request done. A change within
+    // the old document while the new one is on its way leaves the request waiting.
     private void Navigate(IFrame frame, IPage page)
     {
         if (IsDetached
@@ -516,7 +558,11 @@ public sealed class SessionBrowser : ISessionBrowser
             return;
         }
 
-        Session.LastUrl = url;
+        string? pending = Volatile.Read(ref _pending);
+        bool newDocument = pending is not null
+            && string.Equals(pending, WithoutFragment(url), StringComparison.Ordinal)
+            && ReferenceEquals(Interlocked.CompareExchange(ref _pending, value: null, comparand: pending), pending);
+        Session.NoteUrl(url, newDocument);
     }
 
     // Notes an error of the console or of the page in the list of the session.

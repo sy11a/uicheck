@@ -126,6 +126,31 @@ public sealed class HostSession
     }
 
     /// <summary>
+    /// Notes the URL of the main frame after a navigation of the page. A new document always
+    /// replaces the last URL. A change within the document that only drops the query and the
+    /// fragment of the last URL keeps the last URL: the page removed its own query in place,
+    /// and a reopen of the page needs the URL the document was loaded with. The last URL is
+    /// read and written under the gate in one step, so a write of another thread never comes
+    /// between the read and the write.
+    /// </summary>
+    /// <param name="url">The URL of the main frame.</param>
+    /// <param name="newDocument">True when a new document was loaded for the URL.</param>
+    internal void NoteUrl(Uri url, bool newDocument)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+
+        lock (_gate)
+        {
+            if (!newDocument && Url is { } last && SiteAddress.QueryDropped(last, url))
+            {
+                return;
+            }
+
+            Url = url;
+        }
+    }
+
+    /// <summary>
     /// The references of the last find or tree.
     /// </summary>
     public IReadOnlyList<string> Refs
