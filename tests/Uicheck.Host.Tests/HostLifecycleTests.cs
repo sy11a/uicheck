@@ -15,6 +15,11 @@ namespace Uicheck.Host.Tests;
 [Collection("host")]
 public sealed partial class HostLifecycleTests
 {
+    // The busy answer of the queue, asked by bursts of clients until one is busy. A connection the host takes and then
+    // drops without a reply is no answer of the queue: on Unix the pipe of .NET closes its listening socket, with the
+    // connections that wait in it, when the host's last open server instance goes before the host makes the next one,
+    // which a loaded machine makes likely. Such drops are counted and left out here (the Concurrency tests answer every
+    // client); every reply that came is the ping's or the busy one.
     [Fact]
     public async Task Queue_WithNoWait_ABusyRequestAnswersBusyCode4Async()
     {
@@ -22,15 +27,23 @@ public sealed partial class HostLifecycleTests
         await using RunningHost host = await RunningHost.StartAsync(state, new HostOptions { BusyWait = TimeSpan.Zero });
 
         List<HostReply> busy = [];
+        int answered = 0;
+        int dropped = 0;
         for (int round = 0; round < 30 && !busy.Exists(reply => BusyLine.IsMatch(reply.Line)); round++)
         {
-            HostReply[] replies = await Task.WhenAll(
-                Enumerable.Range(0, 100).Select(async _ => await Wire.AskAsync(host.Paths, "default", 10_000, "ping")));
-            Assert.All(replies, reply => Assert.True(reply.Code is 0 or 4, reply.Line));
-            busy.AddRange(replies.Where(reply => reply.Code is 4));
+            HostReply?[] replies = await Task.WhenAll(
+                Enumerable.Range(0, 100).Select(async _ => await Wire.TryAskAsync(host.Paths, "default", 10_000, "ping")));
+            dropped += replies.Count(reply => reply is null);
+            HostReply[] came = [.. replies.OfType<HostReply>()];
+            answered += came.Length;
+            Assert.All(came, reply => Assert.True(reply.Code is 0 or 4, reply.Line));
+            busy.AddRange(came.Where(reply => reply.Code is 4));
         }
 
-        Assert.NotEmpty(busy);
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            string.Create(CultureInfo.InvariantCulture, $"answered {answered}, dropped without a reply {dropped}"));
+        Assert.True(busy.Count is not 0, string.Create(
+            CultureInfo.InvariantCulture, $"no busy answer in {answered} answers ({dropped} connections dropped without a reply)"));
         Assert.All(busy, reply => Assert.StartsWith("busy: ", reply.Line, StringComparison.Ordinal));
         Assert.All(busy, reply => Assert.True(
             BusyLine.IsMatch(reply.Line) || reply.Line is "busy: another command", reply.Line));

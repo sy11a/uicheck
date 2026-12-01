@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Uicheck.Browser.Tests;
 using Xunit;
 
 // [assembly: CLSCompliant(false)] comes with LabHost.cs, linked from Uicheck.Browser.Tests.
@@ -13,8 +13,7 @@ namespace Uicheck.Host.Tests;
 public sealed partial class HostProcessTests
 {
     // On every OS. The first ping starts the host, and RunAsync reads the output of the client to its end: a host that
-    // held the write end of that output (the standard handles the client inherited, passed on to the host on Windows
-    // before 159b094) would keep the read waiting until its limit.
+    // held the write end of that output would keep the read waiting until its limit.
     [Fact]
     public async Task Ping_Twice_SameHost_StopThenNoHost_ThenANewHostAsync()
     {
@@ -588,15 +587,14 @@ public sealed partial class HostProcessTests
         private readonly List<Process> _started = [];
         private readonly bool _borrowed;
 
-        // A short root of the state (UICHECK_STATE_DIR) and the state directory of the site "default" below it.
+        // A short root of the state (UICHECK_STATE_DIR), not made yet, in a folder of the short root claimed for this
+        // test process, and the state directory of the site "default" below it.
         public ProcessState()
         {
-            string name = "uct-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
-            Root = OperatingSystem.IsWindows()
-                ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), name)
-                : System.IO.Path.Combine("/tmp", name);
+            Root = System.IO.Path.Combine(LabRoot.Claim(), "s");
             Site = "default";
             Path = System.IO.Path.Combine(Root, Site);
+            _ = LabRoot.Fitting(SocketPath);
         }
 
         // A root that exists already and is not the test's to clean: dispose leaves it alone. The client is given the
@@ -748,17 +746,7 @@ public sealed partial class HostProcessTests
                 process.Dispose();
             }
 
-            try
-            {
-                if (Directory.Exists(Root))
-                {
-                    Directory.Delete(Root, recursive: true);
-                }
-            }
-            catch (IOException)
-            {
-                // A test directory that stays is not a failure of the test.
-            }
+            LabRoot.Release(System.IO.Path.GetDirectoryName(Root)!);
         }
 
         private static bool IsAlive(int pid)

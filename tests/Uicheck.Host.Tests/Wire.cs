@@ -10,13 +10,28 @@ internal static class Wire
 {
     public static async Task<HostReply> AskAsync(HostPaths paths, string session, int connectMs, params string[] command)
     {
+        return await TryAskAsync(paths, session, connectMs, command)
+            ?? throw new InvalidOperationException(
+                "the host closed the connection without a reply (the connection was taken, then dropped before an answer)");
+    }
+
+    // One command; null when the connection was taken and then closed before a whole reply came back.
+    public static async Task<HostReply?> TryAskAsync(HostPaths paths, string session, int connectMs, params string[] command)
+    {
         using CancellationTokenSource timeout =
             CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         await using NamedPipeClientStream pipe = new(".", paths.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await pipe.ConnectAsync(connectMs, timeout.Token);
-        HostReply? reply = await HostProtocol.SendAsync(pipe, command[0], command[1..], session, timeout.Token);
-        return reply ?? throw new InvalidOperationException("the host did not answer");
+        try
+        {
+            return await HostProtocol.SendAsync(pipe, command[0], command[1..], session, timeout.Token);
+        }
+        catch (IOException)
+        {
+            // The connection was reset while the reply was read.
+            return null;
+        }
     }
 
     // Sends raw bytes as the body of one frame (with a length header) and reads until the host

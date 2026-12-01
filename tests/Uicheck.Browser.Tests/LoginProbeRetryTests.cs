@@ -115,21 +115,23 @@ public sealed class LoginProbeRetryTests
     }
 
     // The probe of the host, when a session starts, on a browser that is up already: a site that answers at once is not
-    // made to wait for the pause. The first command of the new session (its probe and its open) takes well under it.
+    // made to wait for the pause. The pause of the product comes only between a first try that failed and the second
+    // try (of the probe and of the open alike), so a paused probe or open asks the fixture for its page twice: the new
+    // session's command asks for the probe page once and for its page once. Counted, not timed: the time of the
+    // command depends on the load of the machine, the count does not.
     [Fact]
     public async Task Probe_AHealthySite_GoesOnceAndWithoutThePauseAsync()
     {
         await using LabHost lab = await LabHost.StartAsync(login: true, withBuild: false);
         HostReply warm = await lab.AskAsync("warm", "open", "/");
         Assert.Equal(0, warm.Code);
-        int before = Requests(lab, "/__login/home");
+        int probes = Requests(lab, "/__login/home");
+        int pages = Requests(lab, "/");
 
-        long start = TimeProvider.System.GetTimestamp();
         HostReply fresh = await lab.AskAsync("fresh", "open", "/");
-        TimeSpan took = TimeProvider.System.GetElapsedTime(start);
 
         Assert.Equal(0, fresh.Code);
-        Assert.Equal(1, Requests(lab, "/__login/home") - before);
-        Assert.True(took < _pause, took.ToString());
+        Assert.Equal(1, Requests(lab, "/__login/home") - probes);
+        Assert.Equal(1, Requests(lab, "/") - pages);
     }
 }

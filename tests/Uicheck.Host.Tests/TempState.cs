@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
+using Uicheck.Browser.Tests;
 using Uicheck.Core.Host;
 
 namespace Uicheck.Host.Tests;
 
 // A short state directory for a test: a Unix socket path is limited to 107 bytes, so the
-// directory sits directly under /tmp on Unix. Mode 0700; deleted on dispose.
+// directory sits in a folder of the short root of the labs (LabRoot) claimed for this test process. Mode 0700 when
+// made; the folder is deleted on dispose.
 internal sealed class TempState : IDisposable
 {
     private static readonly TimeSpan _staleAfter = TimeSpan.FromDays(1);
@@ -16,7 +17,7 @@ internal sealed class TempState : IDisposable
     private static readonly Lazy<bool> _swept = new(
         () =>
         {
-            _ = SweepStale(OperatingSystem.IsWindows() ? System.IO.Path.GetTempPath() : "/tmp", DateTime.UtcNow);
+            _ = SweepStale(LabRoot.Path, DateTime.UtcNow);
             return true;
         },
         LazyThreadSafetyMode.ExecutionAndPublication);
@@ -24,11 +25,9 @@ internal sealed class TempState : IDisposable
     public TempState()
     {
         _ = _swept.Value;
-        string name = "uct-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
-        Path = OperatingSystem.IsWindows()
-            ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), name)
-            : System.IO.Path.Combine("/tmp", name);
+        Path = System.IO.Path.Combine(LabRoot.Claim(), "s");
         Paths = new HostPaths(Path, "default");
+        _ = LabRoot.Fitting(Paths.SocketPath);
     }
 
     public string Path { get; }
@@ -47,20 +46,7 @@ internal sealed class TempState : IDisposable
         CreateOwnerOnly();
     }
 
-    public void Dispose()
-    {
-        try
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
-        catch (IOException)
-        {
-            // A test directory that stays is not a failure of the test.
-        }
-    }
+    public void Dispose() => LabRoot.Release(System.IO.Path.GetDirectoryName(Path)!);
 
     // Deletes the uct-* directories of the root that are older than a day, not links, owned by the current user, and
     // whose host.pid (when there is one) names no live process. Younger ones may belong to a test run elsewhere.

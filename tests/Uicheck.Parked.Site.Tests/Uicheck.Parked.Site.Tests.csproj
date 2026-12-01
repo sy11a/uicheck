@@ -26,6 +26,7 @@
   <!-- The lab of the browser tests (fixture site, state directory, host, pipe client), shared, not copied. -->
   <ItemGroup>
     <Compile Include="..\Uicheck.Browser.Tests\LabHost.cs" Link="Lab\LabHost.cs" />
+    <Compile Include="..\Uicheck.Browser.Tests\LabRoot.cs" Link="Lab\LabRoot.cs" />
     <Compile Include="..\Uicheck.Browser.Tests\LabProfile.cs" Link="Lab\LabProfile.cs" />
     <Compile Include="..\Uicheck.Browser.Tests\LabSite.cs" Link="Lab\LabSite.cs" />
     <Compile Include="..\Uicheck.Browser.Tests\CountingBrowser.cs" Link="Lab\CountingBrowser.cs" />

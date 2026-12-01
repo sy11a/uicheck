@@ -15,6 +15,11 @@ namespace Uicheck.Host.Tests;
 [Collection(ParkedPackage.Collection)]
 public sealed class RunUserConfigTests(ITestOutputHelper output)
 {
+    // The budget of each run. What these runs look at is how far their restore gets, never the budget. Alone such a run
+    // takes seconds; while the tests of the whole solution loaded the machine, one spent the shortest budget (30 s)
+    // before its child started, so it ended on its timeout with no log of the child. A hang still ends in this bound.
+    private const int BudgetSeconds = 300;
+
     [Fact]
     public async Task Run_WithABrokenUserNuGetConfigInHome_NeverReadsItAsync()
     {
@@ -70,12 +75,21 @@ public sealed class RunUserConfigTests(ITestOutputHelper output)
         RecordingRunner runner = RecordingRunner.Real();
         RunOutcome outcome = await new RunExecution(runner, scene.Environment(hostPath: false), TimeProvider.System, owner: null)
             .RunAsync(
-                new RunRequest("lab", scene.ParkDir, state, scene.Config, scene.Work, [RunScene.Passing], RunExecution.MinTimeoutSeconds),
+                new RunRequest("lab", scene.ParkDir, state, scene.Config, scene.Work, [RunScene.Passing], BudgetSeconds),
                 TestContext.Current.CancellationToken);
-        output.WriteLine(outcome.Refusal?.Line ?? "results");
-        string log = await File.ReadAllTextAsync(
-            Path.Combine(Directory.EnumerateDirectories(RunDirectory.RunsDirectory(state)).Single(), RunExecution.LogName),
-            TestContext.Current.CancellationToken);
+        string answer = outcome.Refusal?.Line ?? "results";
+        output.WriteLine(answer);
+
+        // A run that ended before its child wrote the log (its timeout, a refusal before the child) says so with its
+        // answer, not with a missing file.
+        string runs = RunDirectory.RunsDirectory(state);
+        string[] made = Directory.Exists(runs) ? [.. Directory.EnumerateDirectories(runs)] : [];
+        Assert.True(
+            made.Length is 1,
+            "the run made " + made.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " run directories; it answered: " + answer);
+        string logPath = Path.Combine(made[0], RunExecution.LogName);
+        Assert.True(File.Exists(logPath), "the run left no " + RunExecution.LogName + "; it answered: " + answer);
+        string log = await File.ReadAllTextAsync(logPath, TestContext.Current.CancellationToken);
         foreach (RecordingRunner.Call call in runner.Calls)
         {
             output.WriteLine(

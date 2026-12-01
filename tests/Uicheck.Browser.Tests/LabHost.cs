@@ -1,6 +1,5 @@
 using System.IO.Pipes;
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
 using Uicheck.Acuui;
 using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
@@ -108,20 +107,20 @@ internal sealed class LabHost : IAsyncDisposable
         _server?.Dispose();
         _cancel.Dispose();
         await Fixture.DisposeAsync();
-        if (Directory.Exists(StateRoot))
+        if (Paths is not null)
         {
-            Directory.Delete(StateRoot, recursive: true);
+            LabRoot.Release(Path.GetDirectoryName(StateRoot)!);
         }
     }
 
-    // A short state directory (a Unix socket path is limited to 107 bytes), owner-only: the directory of the site
-    // lab below a root of its own.
+    // A short state directory (the socket of the host lies in it, see LabRoot), owner-only: the directory of the site
+    // lab below a root of its own, in a folder of the short root claimed for this test process.
     private static string MakeStateDirectory()
     {
-        string name = "uct-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
+        string root = Path.Combine(LabRoot.Claim(), "s");
         return OperatingSystem.IsWindows()
-            ? Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), name, "lab")).FullName
-            : MakeOwnerOnly(MakeOwnerOnly(Path.Combine("/tmp", name)), "lab");
+            ? Directory.CreateDirectory(Path.Combine(root, "lab")).FullName
+            : MakeOwnerOnly(MakeOwnerOnly(root), "lab");
     }
 
     [UnsupportedOSPlatform("windows")]
@@ -146,6 +145,7 @@ internal sealed class LabHost : IAsyncDisposable
     {
         Fixture = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         Paths = new HostPaths(MakeStateDirectory(), "lab");
+        _ = LabRoot.Fitting(Paths.SocketPath);
         SiteProfile profile = LabProfile.Make(site.BaseAddress(Fixture.BaseAddress), withBuild, acuui ? "acuui" : null);
 
         if (login)
