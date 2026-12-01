@@ -17,7 +17,7 @@ namespace Uicheck.Acuui;
 /// <summary>
 /// The layer of the Acumatica Modern UI stand: it adds the screen knowledge to the core.
 /// </summary>
-public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
+public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageListener
 {
     // The section of the layer in the skill.
     private static readonly string _skillSection =
@@ -38,12 +38,12 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 
     // The time a screen may take to build itself after its page loaded, and the pause
     // before the page is asked again after a wait that failed.
-    private static readonly TimeSpan _readyTimeout = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan ReadyTimeout = TimeSpan.FromSeconds(20);
     internal static readonly TimeSpan ReadyRetry = TimeSpan.FromMilliseconds(100);
 
     // The poll of the wait for a screen: an interval, not the animation frames, which a
     // page in the background may not get.
-    private const float ReadyPollMilliseconds = 100;
+    internal const float ReadyPollMilliseconds = 100;
 
     // Tells whether the screen of the page is built. A Modern UI screen is a script
     // application on the body (aurelia-app): at its load the body is empty, then a splash
@@ -78,6 +78,9 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     // The open targets of the layer that need the site: the probe of a screen and the site map.
     private readonly OpenTargets _targets;
 
+    // The dashboard each page shows.
+    private readonly DashboardWatches _dashboards;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="AcuuiLayer"/> class on the clock of the system.
     /// </summary>
@@ -94,6 +97,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
         _targets = new OpenTargets(timeProvider);
+        _dashboards = new DashboardWatches(_targets);
     }
 
     // The line of a layer that is asked about a page before it has a site.
@@ -177,6 +181,15 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
             return null;
         }
 
+        // A dashboard has no fields and no wrapper: a field address names nothing on it, and a
+        // bare word or an action name is left to the core.
+        if (OnDashboardPath(page))
+        {
+            return address.Field is null
+                ? null
+                : Failure("unknown field: " + text + " (a dashboard has no fields; use Widget[...])", ExitCode.CheckFalse);
+        }
+
         if (SiteScreen(page) is not (Uri site, string screen, Uri url))
         {
             return null;
@@ -252,6 +265,16 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 
     /// <inheritdoc/>
     [CLSCompliant(false)]
+    public void Listen(IPage page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        // The dashboard a page shows is known only to a watch that saw the page navigate.
+        _dashboards.Listen(page, Volatile.Read(ref _site));
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
     public async Task<LayerOpen?> OpenTargetAsync(
         IPage page,
         SiteProfile profile,
@@ -260,7 +283,16 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(profile);
-        LayerOpen? open = await _targets.OpenAsync(page, SiteFor(profile), text, cancellationToken).ConfigureAwait(false);
+        Uri site = SiteFor(profile);
+        LayerOpen? open = await _targets.OpenAsync(page, site, text, cancellationToken).ConfigureAwait(false);
+
+        // The page of a dashboard drops its query once it loads: the watch follows the page from
+        // before the core navigates, so the dashboard it shows stays known.
+        if (open?.Url is { } url)
+        {
+            _dashboards.Follow(page, site, url, text);
+        }
+
         return open;
     }
 
@@ -321,16 +353,28 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         ArgumentNullException.ThrowIfNull(page);
 
         // A layer without a site has no screen to wait for.
-        if (Volatile.Read(ref _site) is null || SiteScreen(page) is not (_, string screen, _))
+        if (Volatile.Read(ref _site) is not { } site)
         {
             return null;
         }
 
+        if (SiteScreen(page) is (_, string screen, _))
+        {
+            return await ScreenReadyAsync(page, screen, cancellationToken).ConfigureAwait(false);
+        }
+
+        // The page of the dashboards waits for the dashboard it shows.
+        return await _dashboards.ReadyAsync(page, site, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Waits until the screen of the page is built, within the bound.
+    private async Task<Answer?> ScreenReadyAsync(IPage page, string screen, CancellationToken cancellationToken)
+    {
         long start = TimeProvider.System.GetTimestamp();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            double left = (_readyTimeout - TimeProvider.System.GetElapsedTime(start)).TotalMilliseconds;
+            double left = (ReadyTimeout - TimeProvider.System.GetElapsedTime(start)).TotalMilliseconds;
             if (left < 1)
             {
                 return NotReady(screen);
@@ -364,6 +408,13 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
                 await Task.Delay(ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    // Tells whether the page is on the page of the dashboards of the site, whatever dashboard it shows.
+    private bool OnDashboardPath(IPage page)
+    {
+        Uri site = Volatile.Read(ref _site) ?? throw new InvalidOperationException(NoSite);
+        return Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url) && ScreenAddress.IsDashboardPage(url, site);
     }
 
     /// <inheritdoc/>
@@ -537,7 +588,10 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     private (Uri Site, string Screen, Uri Url)? SiteScreen(IPage page)
     {
         Uri site = Volatile.Read(ref _site) ?? throw new InvalidOperationException(NoSite);
-        if (!Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url) || !SiteOrigin.Same(url, site))
+        // The page of the dashboards is no screen: it gets no wrapper, no build and no bundle.
+        if (!Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url)
+            || !SiteOrigin.Same(url, site)
+            || ScreenAddress.IsDashboardPage(url, site))
         {
             return null;
         }
@@ -750,12 +804,12 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     }
 
     // The answer of the caller: the screen did not build itself within the bound. The
-    // screen id passed the rule of the ids.
-    private static Answer NotReady(string screen)
+    // screen id passed the rule of the ids; a dashboard without one is named by its GUID.
+    internal static Answer NotReady(string screen)
     {
         return new(
             "screen not ready: " + screen + " after "
-            + _readyTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + "s",
+            + ReadyTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture) + "s",
             ExitCode.Timeout);
     }
 

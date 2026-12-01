@@ -85,6 +85,18 @@ internal sealed class OpenTargets
     }
 
     /// <summary>
+    /// The dashboard the site map read last lists under a GUID; it reads nothing.
+    /// </summary>
+    /// <param name="dashboard">The GUID of the dashboard.</param>
+    /// <returns>Its identity, or null when no map was read or it lists the GUID under no one screen id.</returns>
+    public DashboardIdentity? Listed(Guid dashboard)
+    {
+        return _siteMap.Loaded?.Dashboard(dashboard) is (string screen, var title)
+            ? new DashboardIdentity(dashboard, screen, title)
+            : null;
+    }
+
+    /// <summary>
     /// The tag of the open answer of a dashboard: <c>dashboard=p"&lt;title&gt;" guid=&lt;GUID&gt;</c>,
     /// or <c>dashboard=unknown guid=&lt;GUID&gt;</c> for a GUID the site map does not list. The
     /// title is page text: quoted, and every <c>=</c> in it written as its escape, so the title

@@ -299,10 +299,18 @@ internal static partial class ScreenAddress
         return (dashboard, otherKeys);
     }
 
-    // Tells whether an absolute URL is the page of the dashboards of the site: an http or https
-    // URL on the origin of the site, without userinfo, whose path is the dashboard path.
-    private static bool IsDashboardPage(Uri url, Uri site)
+    /// <summary>
+    /// Tells whether an absolute URL is the page of the dashboards of the site: an <c>http</c> or
+    /// <c>https</c> URL on the origin of the site, without userinfo, whose path is
+    /// <see cref="DashboardPath"/> (compared ignoring case), whatever its query.
+    /// </summary>
+    /// <param name="url">The URL.</param>
+    /// <param name="site">The base URL of the site.</param>
+    /// <returns>True when the URL is the page of the dashboards.</returns>
+    public static bool IsDashboardPage(Uri url, Uri site)
     {
+        ArgumentNullException.ThrowIfNull(url);
+        ArgumentNullException.ThrowIfNull(site);
         return url.IsAbsoluteUri
             && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps)
             && url.UserInfo.Length is 0
@@ -310,11 +318,17 @@ internal static partial class ScreenAddress
             && string.Equals(url.AbsolutePath, DashboardPath(site), StringComparison.OrdinalIgnoreCase);
     }
 
-    // The GUID of the query of a dashboard: exactly one key id (the name in any case) whose
-    // value is a GUID in the D form; null for no id, a repeated id or another value. Tells
-    // whether the query held other keys.
-    private static Guid? DashboardQuery(string query, out bool otherKeys)
+    /// <summary>
+    /// The GUID of the query of a dashboard: exactly one key <c>id</c> (the name in any case) whose
+    /// value is a GUID in the <c>D</c> form; null for no id, a repeated id or another value. It
+    /// runs no pattern and throws for no query.
+    /// </summary>
+    /// <param name="query">The query, with or without its <c>?</c>.</param>
+    /// <param name="otherKeys">True when the query held other keys.</param>
+    /// <returns>The GUID, or null.</returns>
+    public static Guid? DashboardQuery(string query, out bool otherKeys)
     {
+        ArgumentNullException.ThrowIfNull(query);
         otherKeys = false;
         string text = query.StartsWith('?') ? query[1..] : query;
         string? value = null;
@@ -340,9 +354,15 @@ internal static partial class ScreenAddress
     // shell. It ends with a slash.
     private static string Root(Uri site) => site.GetLeftPart(UriPartial.Authority) + RootPath(site);
 
-    // The path of the root of the application of the site (Root without the authority).
-    private static string RootPath(Uri site)
+    /// <summary>
+    /// The path of the root of the application of the site: the root of <see cref="WrapperUrl"/>
+    /// without the authority, for example <c>/AcuDemo/</c>. It starts and ends with a slash.
+    /// </summary>
+    /// <param name="site">The base URL of the site.</param>
+    /// <returns>The path.</returns>
+    public static string RootPath(Uri site)
     {
+        ArgumentNullException.ThrowIfNull(site);
         List<string> parts = [.. site.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)];
         int tail = parts.Count switch
         {

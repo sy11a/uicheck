@@ -51,6 +51,26 @@ public sealed class AcuuiDashboardVirtualDirectoryTests(AcuuiVirtualDirectoryLab
         Assert.Equal("?id=" + Lower(DashboardLab.SecondGuid), page.Query);
     }
 
+    // The dashboard in the directory is waited for: its rows behind a loader, and a refresh under the request prefix
+    // below the directory, which shows no loader.
+    [Fact]
+    public async Task Refresh_OfADashboardInTheDirectory_IsWaitedForAsync()
+    {
+        HostReply open = await _lab.AskAsync("v-refresh", "open", DashboardLab.CustomerViewId);
+        HostReply cell = await _lab.AskAsync("v-refresh", "get", "css:#grid-OpenOrders tr[data-index=\"0\"] > td:nth-child(2)");
+        int seen = _lab.Fixture.RequestLog.Count;
+
+        HostReply act = await _lab.AskAsync("v-refresh", "act", "css:#refresh");
+        HostReply refreshed = await _lab.AskAsync("v-refresh", "get", "css:#refreshed");
+
+        Assert.Equal(0, open.Code);
+        Assert.Equal(new HostReply("p\"SO000101\"", 0), cell);
+        Assert.Equal(0, act.Code);
+        Assert.Equal(new HostReply("p\"refresh 1\"", 0), refreshed);
+        FixtureRequest refresh = Assert.Single(_lab.Fixture.RequestLog.Skip(seen), request => request.Path.EndsWith("/refresh", StringComparison.Ordinal));
+        Assert.Equal("/AcuDemo/ui/dashboard/" + Lower(DashboardLab.CustomerViewGuid) + "/refresh", refresh.Path);
+    }
+
     [Theory]
     [InlineData(DashboardLab.OffOriginId, "dashboard url refused: " + DashboardLab.OffOriginId)]
     [InlineData(DashboardLab.DuplicateId, "site map holds 2 dashboards for " + DashboardLab.DuplicateId)]

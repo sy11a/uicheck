@@ -10,8 +10,19 @@ namespace Uicheck.Fixture;
 //   to /__login/home, as a screen page of a lost login is. Its nodes carry the fields of a real site map (nodeID,
 //   screenID, title, url, favorite, pinned, canAddNewRecord). At the root it is a flat array; in the virtual directory
 //   it is a tree (folders with children, no url of their own), the same nodes in it.
-// - GET <root>Scripts/Screens/Dashboard.html, any query: a static page (placeholder: the shell of a real dashboard is
-//   not built here). Its query is never written into the page.
+// - GET <root>Scripts/Screens/Dashboard.html, any query: the static page of DashboardShell, which builds the shell of
+//   a dashboard by its script. Its query is never written into the page.
+// - GET <root>ui/dashboards/<GUID>/structure: the kind of the dashboard of the GUID for the page (a for DB000031, b for
+//   DB000032, empty for DashboardLab.EmptyGuid, plain for any other GUID), the links of its widgets, the fill time of a
+//   timer-filled grid and the sizes of the bursts. POST <root>ui/dashboards/<GUID> answers {} at once.
+// - POST <root>ui/dashboard/<GUID>/grid (the rows of Open Orders) and /refresh answer after the data delay
+//   (DashboardLab.DataDelayMs unless set); stuck, they never answer (held until the page goes away).
+// - POST <root>ui/dashboard/<GUID>/burst?b=<token>: every request of one burst (one token) is held until 1 s after the
+//   first of them came, then answered; later ones of the burst at once. A token that starts with hold- is held until
+//   the page aborts it.
+// - POST <root>ui/dashboard/<GUID>/early answers at once, for DashboardLab.SlowGuid after the data delay; /forget at
+//   once; /held never (held until the page goes away). GET <root>__long-poll never answers either.
+// - GET <root>__late-total: {"total":"1,200"} after the late total delay (DashboardLab.LateTotalMs unless set).
 // - The page of a dashboard id itself, <root>Scripts/Screens/DB*.html, is no screen: it answers 404 through the routes
 //   of the screens.
 // Switches (POST, off again after /__reset):
@@ -19,20 +30,65 @@ namespace Uicheck.Fixture;
 // - /__sitemap-shadow: from the next read on, the site map lists SO301000, a screen the site serves, also as a dashboard.
 // - /__sitemap-500: the site map answers 500.
 // - /__sitemap-big: the site map is padded, with a node of its own, to 8 MiB + 1 byte, sent without a length (chunked).
+// - /__dashboard-delay?ms=N: the data answers take N ms (0 to 600000); a bad N answers 400.
+// - /__dashboard-stuck: the data answers never come.
+// - /__late-total-ms?ms=N: GET <root>__late-total takes N ms (0 to 600000); a bad N answers 400.
 internal sealed class DashboardScreen
 {
     private const string VirtualDirectory = "/AcuDemo";
     private const string LoginHome = "/__login/home";
 
-    private const string Page =
-        "<!doctype html><html><head><title>dashboard lab</title></head><body><h1>dashboard lab</h1>" +
-        "<div id=\"dashboard-container\"></div></body></html>";
+    private const string ManyPrefix = "ui/dashboards/";
+    private const string OnePrefix = "ui/dashboard/";
+    private const string LateTotalPath = "__late-total";
+    private const string LongPollPath = "__long-poll";
+    private const int MaxSwitchMs = 600_000;
+
+    // The longest a data answer of a stuck dashboard is held when the page never goes away.
+    private static readonly TimeSpan _stuckHold = TimeSpan.FromMinutes(2);
+
+    // The hold of a burst, from its first request on.
+    private static readonly TimeSpan _burstHold = TimeSpan.FromSeconds(1);
+
+    // The bursts whose release times are kept: the oldest goes first.
+    private const int MaxBursts = 16;
+
+    // The start of the token of a burst whose requests are held until the page aborts them.
+    private const string HeldBurst = "hold-";
+
+    private static readonly Guid _slow = Guid.ParseExact(DashboardLab.SlowGuid, "D");
+
+    // The kinds of the dashboards that are not plain.
+    private static readonly Dictionary<Guid, string> _kinds = new()
+    {
+        [Guid.ParseExact(DashboardLab.CustomerViewGuid, "D")] = "a",
+        [Guid.ParseExact(DashboardLab.SecondGuid, "D")] = "b",
+        [Guid.ParseExact(DashboardLab.EmptyGuid, "D")] = "empty",
+        [_slow] = "slow",
+        [Guid.ParseExact(DashboardLab.ForgetGuid, "D")] = "forget",
+        [Guid.ParseExact(DashboardLab.PollGuid, "D")] = "poll",
+    };
+
+    // The rows of Open Orders: 3 of 5.
+    private static readonly string[][] _rowTexts =
+    [
+        ["SO000101", "Open", "1,250.00"],
+        ["SO000102", "On Hold", "980.50"],
+        ["SO000103", "Open", "12.00"],
+    ];
+
+    private static readonly string _rows = JsonSerializer.Serialize(new { rows = _rowTexts, total = 5 });
 
     private readonly Lock _lock = new();
+    private readonly Dictionary<string, DateTimeOffset> _bursts = [with(StringComparer.Ordinal)];
+    private readonly Queue<string> _burstOrder = new();
     private bool _lateAdded;
     private bool _shadowed;
     private bool _failing;
     private bool _big;
+    private TimeSpan _dataDelay = TimeSpan.FromMilliseconds(DashboardLab.DataDelayMs);
+    private TimeSpan _lateTotal = TimeSpan.FromMilliseconds(DashboardLab.LateTotalMs);
+    private bool _stuck;
 
     public void AddLate()
     {
@@ -66,6 +122,32 @@ internal sealed class DashboardScreen
         }
     }
 
+    public void SetDataDelay(TimeSpan delay)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
+        lock (_lock)
+        {
+            _dataDelay = delay;
+        }
+    }
+
+    public void Stick()
+    {
+        lock (_lock)
+        {
+            _stuck = true;
+        }
+    }
+
+    public void SetLateTotal(TimeSpan delay)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
+        lock (_lock)
+        {
+            _lateTotal = delay;
+        }
+    }
+
     public void Reset()
     {
         lock (_lock)
@@ -74,18 +156,25 @@ internal sealed class DashboardScreen
             _shadowed = false;
             _failing = false;
             _big = false;
+            _dataDelay = TimeSpan.FromMilliseconds(DashboardLab.DataDelayMs);
+            _lateTotal = TimeSpan.FromMilliseconds(DashboardLab.LateTotalMs);
+            _stuck = false;
         }
     }
 
     // The control routes of the switches (POST): true when the path is one of them.
     public async Task<bool> HandleSwitchAsync(HttpContext context, string path)
     {
-        Action? change = path switch
+        string ms = context.Request.Query["ms"].ToString();
+        Func<bool>? change = path switch
         {
-            "/__sitemap-add" => () => AddLate(),
-            "/__sitemap-shadow" => () => Shadow(),
-            "/__sitemap-500" => () => Fail(),
-            "/__sitemap-big" => () => Pad(),
+            "/__sitemap-add" => () => Run(() => AddLate()),
+            "/__sitemap-shadow" => () => Run(() => Shadow()),
+            "/__sitemap-500" => () => Run(() => Fail()),
+            "/__sitemap-big" => () => Run(() => Pad()),
+            "/__dashboard-stuck" => () => Run(() => Stick()),
+            "/__dashboard-delay" => () => Milliseconds(ms) is { } delay && Run(() => SetDataDelay(delay)),
+            "/__late-total-ms" => () => Milliseconds(ms) is { } delay && Run(() => SetLateTotal(delay)),
             _ => null,
         };
         if (change is null)
@@ -93,16 +182,31 @@ internal sealed class DashboardScreen
             return false;
         }
 
-        change();
-        await Respond(context, 200, "application/json").WriteAsync("{}", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+        (int status, string body) = change() ? (200, "{}") : (400, "{\"status\":\"Error\"}");
+        await Respond(context, status, "application/json").WriteAsync(body, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
         return true;
+    }
+
+    private static bool Run(Action change)
+    {
+        change();
+        return true;
+    }
+
+    // The time of a switch: a whole number of milliseconds from 0 to MaxSwitchMs; null for anything else.
+    private static TimeSpan? Milliseconds(string text)
+    {
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int ms) && ms <= MaxSwitchMs
+            ? TimeSpan.FromMilliseconds(ms)
+            : null;
     }
 
     // The site map and the page of the dashboards (GET): true when the path is one of them. signedIn tells whether the
     // request carries a valid login.
     public async Task<bool> HandleAsync(HttpContext context, bool signedIn)
     {
-        if (!HttpMethods.IsGet(context.Request.Method))
+        bool get = HttpMethods.IsGet(context.Request.Method);
+        if (!get && !HttpMethods.IsPost(context.Request.Method))
         {
             return false;
         }
@@ -112,9 +216,19 @@ internal sealed class DashboardScreen
         string root = virtualDirectory ? VirtualDirectory + "/" : "/";
         string rest = path[root.Length..];
 
+        if (await HandleDataAsync(context, root, rest, get).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        if (!get)
+        {
+            return false;
+        }
+
         if (string.Equals(rest, DashboardLab.PagePath, StringComparison.Ordinal))
         {
-            await Respond(context, 200, "text/html; charset=utf-8").WriteAsync(Page, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+            await Respond(context, 200, "text/html; charset=utf-8").WriteAsync(DashboardShell.Page, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
             return true;
         }
 
@@ -123,11 +237,18 @@ internal sealed class DashboardScreen
             return false;
         }
 
+        await SiteMapAsync(context, root, virtualDirectory, signedIn).ConfigureAwait(false);
+        return true;
+    }
+
+    // The site map at a root, to a signed-in client only.
+    private async Task SiteMapAsync(HttpContext context, string root, bool virtualDirectory, bool signedIn)
+    {
         if (!signedIn)
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Redirect(LoginHome);
-            return true;
+            return;
         }
 
         bool late;
@@ -145,7 +266,7 @@ internal sealed class DashboardScreen
         if (failing)
         {
             await Respond(context, 500, "text/html; charset=utf-8").WriteAsync("<h1>Server Error</h1>", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
-            return true;
+            return;
         }
 
         int port = context.Request.Host.Port ?? 80;
@@ -153,13 +274,154 @@ internal sealed class DashboardScreen
         if (big)
         {
             await WriteChunkedAsync(context, Padded(body)).ConfigureAwait(false);
-            return true;
+            return;
         }
 
         HttpResponse response = Respond(context, 200, "application/json; charset=utf-8");
         response.ContentLength = body.Length;
         await response.Body.WriteAsync(body, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    // The requests the page of a dashboard makes for its data (GET or POST as listed at the top): true when answered.
+    private async Task<bool> HandleDataAsync(HttpContext context, string root, string rest, bool get)
+    {
+        if (get && string.Equals(rest, LongPollPath, StringComparison.Ordinal))
+        {
+            await AnswerAfterAsync(context, _stuckHold, "{}").ConfigureAwait(false);
+            return true;
+        }
+
+        if (get && string.Equals(rest, LateTotalPath, StringComparison.Ordinal))
+        {
+            TimeSpan late;
+            lock (_lock)
+            {
+                late = _lateTotal;
+            }
+
+            await AnswerAfterAsync(context, late, "{\"total\":\"1,200\"}").ConfigureAwait(false);
+            return true;
+        }
+
+        bool many = rest.StartsWith(ManyPrefix, StringComparison.Ordinal);
+        if (!many && !rest.StartsWith(OnePrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string[] parts = rest[(many ? ManyPrefix.Length : OnePrefix.Length)..].Split('/');
+        if (!Guid.TryParseExact(parts[0], "D", out Guid dashboard))
+        {
+            return false;
+        }
+
+        string? tail = parts.Length switch
+        {
+            1 => string.Empty,
+            2 => parts[1],
+            _ => null,
+        };
+        Task? answer = (many, get, tail) switch
+        {
+            (true, true, "structure") => AnswerAfterAsync(context, TimeSpan.Zero, Structure(root, dashboard)),
+            (true, false, "") => AnswerAfterAsync(context, TimeSpan.Zero, "{}"),
+            (false, false, "grid") => AnswerAfterAsync(context, DataDelay(), _rows),
+            (false, false, "refresh") => AnswerAfterAsync(context, DataDelay(), "{}"),
+            (false, false, "early") => AnswerAfterAsync(context, dashboard == _slow ? DataDelay() : TimeSpan.Zero, "{\"text\":\"early done\"}"),
+            (false, false, "forget") => AnswerAfterAsync(context, TimeSpan.Zero, "{}"),
+            (false, false, "held") => AnswerAfterAsync(context, _stuckHold, "{}"),
+            (false, false, "burst") => AnswerAfterAsync(context, BurstWait(context.Request.Query["b"].ToString()), "{}"),
+            _ => null,
+        };
+        if (answer is null)
+        {
+            return false;
+        }
+
+        await answer.ConfigureAwait(false);
         return true;
+    }
+
+    // The structure of a dashboard for its page: its kind, its links, the fill time of a grid filled by a timer, and
+    // the sizes of the bursts.
+    private string Structure(string root, Guid dashboard)
+    {
+        TimeSpan delay;
+        lock (_lock)
+        {
+            delay = _dataDelay;
+        }
+
+        string page = root + DashboardLab.PagePath + "?id=";
+        string kind = _kinds.GetValueOrDefault(dashboard, "plain");
+
+        return JsonSerializer.Serialize(new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["kind"] = kind,
+            ["toA"] = page + DashboardLab.CustomerViewGuid.ToLowerInvariant(),
+            ["toB"] = page + DashboardLab.SecondGuid.ToLowerInvariant(),
+            ["toScreen"] = root + "Scripts/Screens/" + DashboardLab.ScreenId + ".html",
+            ["fillMs"] = (int)delay.TotalMilliseconds,
+            ["burst"] = DashboardLab.Burst,
+            ["edgeBurst"] = DashboardLab.EdgeBurst,
+            ["overflowBurst"] = DashboardLab.OverflowBurst,
+        });
+    }
+
+    // The time of a data answer: the data delay, or the hold of a request that never ends while the dashboards are
+    // stuck.
+    private TimeSpan DataDelay()
+    {
+        lock (_lock)
+        {
+            return _stuck ? _stuckHold : _dataDelay;
+        }
+    }
+
+    // The wait of a request of a burst: until the release of its burst, 1 s after the first request of its token came.
+    private TimeSpan BurstWait(string token)
+    {
+        if (token.StartsWith(HeldBurst, StringComparison.Ordinal))
+        {
+            return _stuckHold;
+        }
+
+        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        DateTimeOffset release;
+        lock (_lock)
+        {
+            if (!_bursts.TryGetValue(token, out release))
+            {
+                release = now + _burstHold;
+                _bursts[token] = release;
+                _burstOrder.Enqueue(token);
+                if (_burstOrder.Count > MaxBursts)
+                {
+                    _ = _bursts.Remove(_burstOrder.Dequeue());
+                }
+            }
+        }
+
+        TimeSpan wait = release - now;
+        return wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
+    }
+
+    // Answers a JSON body after a delay, unless the page goes away first.
+    private static async Task AnswerAfterAsync(HttpContext context, TimeSpan delay, string body)
+    {
+        try
+        {
+            if (delay > TimeSpan.Zero)
+            {
+                await Task.Delay(delay, TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+            }
+
+            await Respond(context, 200, "application/json").WriteAsync(body, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page went away before the answer: nobody reads it.
+        }
     }
 
     // The site map of a root: the nodes of DashboardLab, flat or in a tree of folders; shadowed adds a dashboard node for

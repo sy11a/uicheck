@@ -266,21 +266,127 @@ public sealed class DashboardScreenTests : IAsyncLifetime
         Assert.True(after.RootElement.GetRawText().Length < 64 * 1024);
     }
 
-    // The page of the dashboards answers 200 whatever its query, and never writes the query into the page.
+    // The page of the dashboards answers 200 whatever its query, the same page for every query: it never writes the
+    // query into the page, and names no dashboard itself (its script reads the structure of the dashboard).
     [Theory]
     [InlineData("/")]
     [InlineData("/AcuDemo/")]
     public async Task DashboardPage_AnswersAStaticPageAsync(string root)
     {
         using HttpResponseMessage response = await _http.GetAsync(
-            Rel(root + DashboardLab.PagePath + "?id=" + DashboardLab.CustomerViewGuid + "&x=%3Cscript%3E"),
+            Rel(root + DashboardLab.PagePath + "?id=" + DashboardLab.CustomerViewGuid + "&x=%3Cb%3Einjected"),
             Ct);
         string body = await response.Content.ReadAsStringAsync(Ct);
+        using HttpResponseMessage bare = await _http.GetAsync(Rel(root + DashboardLab.PagePath), Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("dashboard lab", body, StringComparison.Ordinal);
-        Assert.DoesNotContain(DashboardLab.CustomerViewGuid, body, StringComparison.Ordinal);
-        Assert.DoesNotContain("script", body, StringComparison.Ordinal);
+        Assert.Contains("qp-dashboard-container", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(DashboardLab.CustomerViewGuid, body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(DashboardLab.SecondGuid, body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("injected", body, StringComparison.Ordinal);
+        Assert.Equal(body, await bare.Content.ReadAsStringAsync(Ct));
+    }
+
+    // The structure names the kind of the dashboard of a GUID (any case) and the links below the root it was asked at.
+    [Theory]
+    [InlineData("/", DashboardLab.CustomerViewGuid, "a")]
+    [InlineData("/", "6f9619ff-8b86-d011-b42d-00c04fc964ff", "a")]
+    [InlineData("/", DashboardLab.SecondGuid, "b")]
+    [InlineData("/", DashboardLab.EmptyGuid, "empty")]
+    [InlineData("/", DashboardLab.LongTitleGuid, "plain")]
+    [InlineData("/AcuDemo/", DashboardLab.CustomerViewGuid, "a")]
+    [InlineData("/", DashboardLab.SlowGuid, "slow")]
+    [InlineData("/", DashboardLab.ForgetGuid, "forget")]
+    [InlineData("/", DashboardLab.PollGuid, "poll")]
+    public async Task Structure_NamesTheKindOfTheDashboardAsync(string root, string id, string kind)
+    {
+        using HttpResponseMessage response = await _http.GetAsync(Rel(root + "ui/dashboards/" + id + "/structure"), Ct);
+        using JsonDocument structure = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(Ct));
+        JsonElement body = structure.RootElement;
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(kind, body.GetProperty("kind").GetString());
+        Assert.Equal(root + DashboardLab.PagePath + "?id=" + DashboardLab.SecondGuid, body.GetProperty("toB").GetString());
+        Assert.Equal(root + DashboardLab.PagePath + "?id=" + DashboardLab.CustomerViewGuid.ToLowerInvariant(), body.GetProperty("toA").GetString());
+        Assert.Equal(DashboardLab.DataDelayMs, body.GetProperty("fillMs").GetInt32());
+        Assert.Equal(DashboardLab.Burst, body.GetProperty("burst").GetInt32());
+        Assert.Equal(DashboardLab.EdgeBurst, body.GetProperty("edgeBurst").GetInt32());
+        Assert.Equal(DashboardLab.OverflowBurst, body.GetProperty("overflowBurst").GetInt32());
+    }
+
+    // With the data delay at 0 the rows, a refresh, a burst and the first request answer at once; the late total too
+    // with its delay at 0. A reset puts the delays back.
+    [Fact]
+    public async Task Data_WithTheDelaysAtZero_AnswersAtOnceAndTheResetPutsThemBackAsync()
+    {
+        const string one = "/ui/dashboard/" + DashboardLab.CustomerViewGuid + "/";
+        HttpStatusCode delay = await PostStatusAsync("/__dashboard-delay?ms=0");
+        HttpStatusCode late = await PostStatusAsync("/__late-total-ms?ms=0");
+        using StringContent empty = new("{}");
+        using HttpResponseMessage rows = await _http.PostAsync(Rel(one + "grid"), empty, Ct);
+        using JsonDocument rowsBody = JsonDocument.Parse(await rows.Content.ReadAsByteArrayAsync(Ct));
+        HttpStatusCode refresh = await PostStatusAsync(one + "refresh");
+        HttpStatusCode first = await PostStatusAsync("/ui/dashboards/" + DashboardLab.CustomerViewGuid);
+        using HttpResponseMessage total = await _http.GetAsync(Rel("/__late-total"), Ct);
+        string totalBody = await total.Content.ReadAsStringAsync(Ct);
+        using JsonDocument zero = await StructureAsync();
+        await _server.ResetSwitchesAsync();
+        using JsonDocument reset = await StructureAsync();
+
+        Assert.Equal(HttpStatusCode.OK, delay);
+        Assert.Equal(HttpStatusCode.OK, late);
+        Assert.Equal(HttpStatusCode.OK, rows.StatusCode);
+        Assert.Equal(3, rowsBody.RootElement.GetProperty("rows").GetArrayLength());
+        Assert.Equal("SO000101", rowsBody.RootElement.GetProperty("rows")[0][0].GetString());
+        Assert.Equal(5, rowsBody.RootElement.GetProperty("total").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, refresh);
+        Assert.Equal(HttpStatusCode.OK, first);
+        Assert.Equal("{\"total\":\"1,200\"}", totalBody);
+        Assert.Equal(0, zero.RootElement.GetProperty("fillMs").GetInt32());
+        Assert.Equal(DashboardLab.DataDelayMs, reset.RootElement.GetProperty("fillMs").GetInt32());
+    }
+
+    // The early request of a page answers its text at once, for every dashboard but the slow one; forget answers at
+    // once too.
+    [Fact]
+    public async Task Early_ForADashboardThatIsNotSlow_AnswersAtOnceAsync()
+    {
+        using StringContent empty = new("{}");
+        using HttpResponseMessage early = await _http.PostAsync(Rel("/ui/dashboard/" + DashboardLab.CustomerViewGuid + "/early"), empty, Ct);
+        string body = await early.Content.ReadAsStringAsync(Ct);
+        HttpStatusCode forget = await PostStatusAsync("/AcuDemo/ui/dashboard/" + DashboardLab.ForgetGuid + "/forget");
+
+        Assert.Equal(HttpStatusCode.OK, early.StatusCode);
+        Assert.Equal("{\"text\":\"early done\"}", body);
+        Assert.Equal(HttpStatusCode.OK, forget);
+    }
+
+    // A switch with a time that is not a whole number of milliseconds up to ten minutes is refused.
+    [Theory]
+    [InlineData("/__dashboard-delay?ms=-1")]
+    [InlineData("/__dashboard-delay?ms=x")]
+    [InlineData("/__dashboard-delay")]
+    [InlineData("/__late-total-ms?ms=600001")]
+    public async Task DelaySwitch_WithABadTime_IsRefusedAsync(string path)
+        => Assert.Equal(HttpStatusCode.BadRequest, await PostStatusAsync(path));
+
+    // A request of the dashboard prefixes that names no GUID is no data route: 404.
+    [Theory]
+    [InlineData("/ui/dashboards/not-a-guid/structure")]
+    [InlineData("/ui/dashboard/" + DashboardLab.CustomerViewGuid + "/nothing")]
+    public async Task Data_OfAnUnknownRoute_IsNotFoundAsync(string path)
+    {
+        using StringContent empty = new("{}");
+        using HttpResponseMessage response = await _http.PostAsync(Rel(path), empty, Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    private async Task<JsonDocument> StructureAsync()
+    {
+        using HttpResponseMessage response = await _http.GetAsync(Rel("/ui/dashboards/" + DashboardLab.CustomerViewGuid + "/structure"), Ct);
+        return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(Ct));
     }
 
     // The page of a dashboard id is no screen: 404, at the root and in the virtual directory.

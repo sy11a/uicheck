@@ -24,7 +24,8 @@ namespace Uicheck.Fixture;
 // - /__turn-late?ms=N: Customer Order of FV301000 shows PO-00 at load and PO-77 N ms later.
 // - /__cut-save: the save of TB301000 applies its posted fields, then its connection is cut before any answer; the page
 //   shows the applied values from then on.
-// - /__sitemap-add, /__sitemap-shadow, /__sitemap-500, /__sitemap-big: the site map of the dashboards (DashboardScreen), which this class
+// - /__sitemap-add, /__sitemap-shadow, /__sitemap-500, /__sitemap-big, /__dashboard-delay, /__dashboard-stuck,
+//   /__late-total-ms: the site map and the page of the dashboards and their data (DashboardScreen), which this class
 //   holds and serves in front of the screens.
 internal sealed class FaultSwitches
 {
@@ -177,6 +178,12 @@ internal sealed class FaultSwitches
 
     public void PadSiteMap() => _dashboards.Pad();
 
+    public void SetDashboardDelay(TimeSpan delay) => _dashboards.SetDataDelay(delay);
+
+    public void StickDashboards() => _dashboards.Stick();
+
+    public void SetLateTotalDelay(TimeSpan delay) => _dashboards.SetLateTotal(delay);
+
     public void CutSaveAnswer()
     {
         lock (_lock)
@@ -251,7 +258,13 @@ internal sealed class FaultSwitches
         string path = context.Request.Path.Value ?? "/";
         if (HttpMethods.IsPost(context.Request.Method))
         {
-            return path is ToolbarScreen.SaveRoute && await CutSaveAsync(context).ConfigureAwait(false);
+            if (path is ToolbarScreen.SaveRoute)
+            {
+                return await CutSaveAsync(context).ConfigureAwait(false);
+            }
+
+            // The data a page of a dashboard posts for.
+            return await _dashboards.HandleAsync(context, _server.SignedIn(context)).ConfigureAwait(false);
         }
 
         if (!HttpMethods.IsGet(context.Request.Method))

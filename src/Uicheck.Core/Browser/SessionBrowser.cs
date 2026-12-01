@@ -167,7 +167,7 @@ public sealed class SessionBrowser : ISessionBrowser
             }
 
             making = context!.NewPageAsync();
-            Hold(context, await making.WaitAsync(cancellationToken).ConfigureAwait(false), generation);
+            Hold(context, await ListenedAsync(context, making, cancellationToken).ConfigureAwait(false), generation);
             return null;
         }
         catch (TimeoutException) when (Host.IsAlive)
@@ -203,6 +203,30 @@ public sealed class SessionBrowser : ISessionBrowser
         Generation = generation;
         Dead = false;
         Listen(page);
+    }
+
+    // The page that came, given to the layer of the site when it follows pages, before the
+    // session holds the page and before it navigates. A layer that fails fails the command: the
+    // session holds neither the page nor its context, which goes away.
+    private async Task<IPage> ListenedAsync(IBrowserContext context, Task<IPage> making, CancellationToken cancellationToken)
+    {
+        IPage page = await making.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (Session.Context.Options.SiteLayer is not IPageListener listener)
+        {
+            return page;
+        }
+
+        try
+        {
+            listener.Listen(page);
+        }
+        catch (Exception)
+        {
+            await CloseQuietlyAsync(context, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
+        return page;
     }
 
     // The context of the session, with the generation of the browser it belongs to. A browser

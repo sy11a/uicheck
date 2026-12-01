@@ -117,6 +117,57 @@ public static class DashboardLab
     public const string ShadowTitle = "Shadow Board";
 
     /// <summary>
+    /// A GUID no site map lists whose page builds the container of the widgets and no widget in it: a dashboard that
+    /// shows nothing.
+    /// </summary>
+    public const string EmptyGuid = "e0e0e0e0-1111-4222-8333-444455556666";
+
+    /// <summary>
+    /// A GUID no site map lists whose page shows one tile, #early, filled with no loader by a request that starts while
+    /// the document loads and is answered after the data delay.
+    /// </summary>
+    public const string SlowGuid = "5a5a5a5a-1111-4222-8333-444455556666";
+
+    /// <summary>
+    /// A GUID no site map lists whose page shows one tile, #forget, and makes a request under the request prefixes whose
+    /// answer it never reads.
+    /// </summary>
+    public const string ForgetGuid = "f0f0f0f0-1111-4222-8333-444455556666";
+
+    /// <summary>
+    /// A GUID no site map lists whose page shows one tile, #poll, and holds a request outside the request prefixes open
+    /// for as long as the page lives.
+    /// </summary>
+    public const string PollGuid = "babababa-1111-4222-8333-444455556666";
+
+    /// <summary>
+    /// The time the data answers of the dashboards take unless /__dashboard-delay sets another, in milliseconds.
+    /// </summary>
+    public const int DataDelayMs = 1500;
+
+    /// <summary>
+    /// The time GET &lt;root&gt;__late-total takes unless /__late-total-ms sets another, in milliseconds.
+    /// </summary>
+    public const int LateTotalMs = 800;
+
+    /// <summary>
+    /// The requests the button #burst of <see cref="CustomerViewId"/> sends at once.
+    /// </summary>
+    public const int Burst = 200;
+
+    /// <summary>
+    /// The requests the button #burst-edge of <see cref="CustomerViewId"/> sends at once and aborts together 1 s later:
+    /// the 4096 the acuui layer counts at a time.
+    /// </summary>
+    public const int EdgeBurst = 4096;
+
+    /// <summary>
+    /// The requests the button #burst-max of <see cref="CustomerViewId"/> sends at once and aborts together 1 s later:
+    /// one more than the 4096 the acuui layer counts at a time.
+    /// </summary>
+    public const int OverflowBurst = 4097;
+
+    /// <summary>
     /// The path of the site map under the root of a site.
     /// </summary>
     public const string SiteMapPath = "frameset/sitemap";
