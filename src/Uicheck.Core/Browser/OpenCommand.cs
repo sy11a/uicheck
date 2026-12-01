@@ -158,7 +158,7 @@ public sealed class OpenCommand : BrowserCommand
         ISiteLayer? layer,
         CancellationToken cancellationToken)
     {
-        string line = "opened " + shown;
+        string line = "opened " + NoTrailingSemicolon(shown);
         if (response?.Status is { } status && status >= 400)
         {
             line += " status=" + status.ToString(CultureInfo.InvariantCulture);
@@ -184,6 +184,15 @@ public sealed class OpenCommand : BrowserCommand
         return notReady is null
             ? new Answer(line, ExitCode.Ok)
             : new Answer(line + "; " + notReady.Line, notReady.Code);
+    }
+
+    // The address as the answer line shows it: each ';' at its end is written as %3B, so the
+    // address never ends with ';' and never runs into the "; " before a note, where the
+    // readers of the answer would miss the status right after the address.
+    private static string NoTrailingSemicolon(string shown)
+    {
+        string bare = shown.TrimEnd(';');
+        return bare + string.Concat(Enumerable.Repeat("%3B", shown.Length - bare.Length));
     }
 
     // The options of a navigation of the open: the time the page may take, and the load.

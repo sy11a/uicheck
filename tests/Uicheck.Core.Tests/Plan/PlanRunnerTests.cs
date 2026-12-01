@@ -340,6 +340,37 @@ public sealed class PlanRunnerTests
         Assert.Equal("p\"51c8bbfc\"", result.Build);
     }
 
+    // The core writes the build of an open before the first "; " of its answer, the notes after it: a build key past
+    // that point is a note's text and names no build. The quote of a real build may itself hold "; ", and the head of a
+    // restart is no part of the answer of the open.
+    [Theory]
+    [InlineData("opened x build=p\"24.1\"", "p\"24.1\"")]
+    [InlineData("opened x build=p\"24.1\"; a note", "p\"24.1\"")]
+    [InlineData("opened x status=404 kind=dash build=p\"24.1\"; a note", "p\"24.1\"")]
+    [InlineData("opened x build=p\"24.1; rc\"; a note", "p\"24.1; rc\"")]
+    [InlineData("browser restarted: reopened http://h/SO301000, marks lost; opened x build=p\"24.1\"", "p\"24.1\"")]
+    [InlineData("page restarted: reopened http://h/SO301000, marks lost; opened x build=p\"24.1\"; a note", "p\"24.1\"")]
+    [InlineData("opened x; build=p\"24.1\"", null)]
+    [InlineData("opened x kind=dash; a note build=p\"24.1\"", null)]
+    [InlineData("browser restarted: reopened http://h/SO301000, marks lost; opened x; build=p\"24.1\"", null)]
+    [InlineData("opened x", null)]
+    public void Build_OnlyAKeyBeforeTheNotes_IsTheBuild(string line, string? build) =>
+        Assert.Equal(build, AnswerReading.Build(line));
+
+    [Theory]
+    [InlineData("opened http://h/SO301000; build=p\"9.9\"", null)]
+    [InlineData("opened http://h/SO301000 kind=dash; note build=p\"9.9\"", null)]
+    [InlineData("opened http://h/SO301000 build=p\"24.1\"; note build=p\"9.9\"", "p\"24.1\"")]
+    [InlineData("browser restarted: reopened http://h/SO301000, marks lost; opened http://h/SO301000 build=p\"24.1\"", "p\"24.1\"")]
+    public async Task Run_OpenWithABuildKeyInItsNote_KeepsOnlyTheBuildOfTheCoreAsync(string line, string? build)
+    {
+        ScriptHost host = new ScriptHost().On("open SO301000", line);
+
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(Json(Open)), host, host.Clock, asks: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(build, result.Build);
+    }
+
     [Fact]
     public async Task Run_CancelledInAStep_IsAnErrorStoppedAndSkipsTheRestAsync()
     {

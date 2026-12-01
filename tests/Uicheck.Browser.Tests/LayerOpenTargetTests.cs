@@ -3,6 +3,7 @@ using Uicheck.Core;
 using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
+using Uicheck.Core.Plan;
 using Uicheck.Core.Sites;
 using Xunit;
 
@@ -25,6 +26,18 @@ public sealed class LayerOpenTargetTests
     // A target the layer opens with a tag of two lines.
     private const string Broken = "DASHNL";
 
+    // A target the layer opens on a page that answers 200 with a tag that reads as a status of the core.
+    private const string Forged = "DASHST";
+
+    // A target the layer opens on a page that answers 200 with a note that reads as a status of the core.
+    private const string NoteStatus = "DASHNS";
+
+    // A target the layer opens on a page that answers 200 with a note that reads as a build of the core.
+    private const string NoteBuild = "DASHNB";
+
+    // A target whose text ends with ';', opened on a path the fixture does not know: it answers 404.
+    private const string MissingSemicolon = "DASH404;";
+
     // A target the layer refuses.
     private const string Refused = "DASHNO";
 
@@ -46,6 +59,10 @@ public sealed class LayerOpenTargetTests
             Dash => LayerOpen.To(new Uri(profile.BaseUrl, DashPath), Note, Tag),
             Missing => LayerOpen.To(new Uri(profile.BaseUrl, MissingPath), Note, Tag),
             Broken => LayerOpen.To(new Uri(profile.BaseUrl, DashPath), Note, "kind=dash\nsecond line"),
+            Forged => LayerOpen.To(new Uri(profile.BaseUrl, DashPath), Note, "status=500"),
+            NoteStatus => LayerOpen.To(new Uri(profile.BaseUrl, DashPath), "status=503", Tag),
+            NoteBuild => LayerOpen.To(new Uri(profile.BaseUrl, DashPath), "build=p\"9.9\"", Tag),
+            MissingSemicolon => LayerOpen.To(new Uri(profile.BaseUrl, MissingPath), Note, Tag),
             Refused => LayerOpen.Refuse(_refusal),
             _ => null,
         });
@@ -131,6 +148,85 @@ public sealed class LayerOpenTargetTests
         Assert.Equal(new HostReply("opened " + Broken + "; " + Note, 0), open);
         Assert.DoesNotContain("kind=dash", open.Line, StringComparison.Ordinal);
         Assert.Contains(DashPath, lab.Fixture.RequestedPaths, StringComparer.Ordinal);
+    }
+
+    // A tag of the layer never passes for the status of the core: a tag that reads as one is dropped, the page answers
+    // 200 and the reasons of a check read no status and no server error.
+    [Fact]
+    public async Task Open_ATagThatReadsAsAStatus_IsDroppedAndTheReasonReadsNoStatusAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true, new LabSite(Layer: Layer()));
+
+        HostReply open = await lab.AskAsync(Session, "open", Forged);
+
+        Assert.Equal(new HostReply("opened " + Forged + "; " + Note, 0), open);
+        Assert.DoesNotContain("status=", open.Line, StringComparison.Ordinal);
+        Assert.Null(Reason.OpenStatus(open.Line));
+        Assert.False(Reason.IsServerError(open.Line));
+        Assert.Contains(DashPath, lab.Fixture.RequestedPaths, StringComparer.Ordinal);
+    }
+
+    // A note of the layer never passes for the status of the core: a note that reads as one is dropped, the page
+    // answers 200 and the reasons of a check read no status and no server error.
+    [Fact]
+    public async Task Open_ANoteThatReadsAsAStatus_IsDroppedAndTheReasonReadsNoStatusAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true, new LabSite(Layer: Layer()));
+
+        HostReply open = await lab.AskAsync(Session, "open", NoteStatus);
+
+        Assert.Equal(new HostReply("opened " + NoteStatus + " " + Tag, 0), open);
+        Assert.DoesNotContain("status=", open.Line, StringComparison.Ordinal);
+        Assert.Null(Reason.OpenStatus(open.Line));
+        Assert.False(Reason.IsServerError(open.Line));
+        Assert.Contains(DashPath, lab.Fixture.RequestedPaths, StringComparer.Ordinal);
+    }
+
+    // A note of the layer never passes for the build of the core: a note that reads as one is dropped and the reader
+    // of the answer finds no build.
+    [Fact]
+    public async Task Open_ANoteThatReadsAsABuild_IsDroppedAndNoBuildIsReadAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true, new LabSite(Layer: Layer()));
+
+        HostReply open = await lab.AskAsync(Session, "open", NoteBuild);
+
+        Assert.Equal(new HostReply("opened " + NoteBuild + " " + Tag, 0), open);
+        Assert.DoesNotContain("build=", open.Line, StringComparison.Ordinal);
+        Assert.Null(AnswerReading.Build(open.Line));
+        Assert.Contains(DashPath, lab.Fixture.RequestedPaths, StringComparer.Ordinal);
+    }
+
+    // The shown address never ends with ';': a trailing ';' is written %3B, so the status of a page that answers 404
+    // stays right after the address and the reasons of a check read it.
+    [Fact]
+    public async Task Open_ATargetOfTheLayerEndingWithASemicolon_ShowsItEscapedAndTheReasonReadsTheStatusAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true, new LabSite(Layer: Layer()));
+
+        HostReply open = await lab.AskAsync(Session, "open", MissingSemicolon);
+
+        Assert.Equal(new HostReply("opened DASH404%3B status=404 " + Tag + "; " + Note, 0), open);
+        Assert.Equal(404, Reason.OpenStatus(open.Line));
+        Assert.False(Reason.IsServerError(open.Line));
+    }
+
+    // A path of the site whose address ends with ';' is shown with each trailing ';' as %3B and a ';' in the middle
+    // unchanged; the fixture does not know the path, and the status 404 is read right after the address.
+    [Fact]
+    public async Task Open_APathEndingWithSemicolons_ShowsThemEscapedAndTheReasonReadsTheStatusAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true, new LabSite(Layer: Layer()));
+        const string Path = "/__layer-open-a;b;;";
+        string address = lab.Url(Path).AbsoluteUri;
+        Assert.EndsWith(";;", address, StringComparison.Ordinal);
+
+        HostReply open = await lab.AskAsync(Session, "open", Path);
+
+        Assert.Equal(new HostReply("opened " + address[..^2] + "%3B%3B status=404", 0), open);
+        Assert.Contains("a;b%3B%3B", open.Line, StringComparison.Ordinal);
+        Assert.Equal(404, Reason.OpenStatus(open.Line));
+        Assert.False(Reason.IsServerError(open.Line));
     }
 
     // The layer does not own the text: the core resolves it as a path of the site, as before.

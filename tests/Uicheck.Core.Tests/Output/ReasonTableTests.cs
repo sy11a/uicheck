@@ -167,6 +167,7 @@ public sealed class ReasonTableTests
     [InlineData("2 matches: Save (ambiguous)", 2, "s1 fail ambiguous")]
     [InlineData("opened http://h/SO301000 status=503", 0, "s1 error site-error")]
     [InlineData("opened http://h/SO301000 status=404", 0, "s1 pass")]
+    [InlineData("opened http://h/SO301000; status=503", 0, "s1 pass")]
     public async Task CheckRun_TheStepWordsOfACheckAsync(string line, int code, string record)
     {
         ScriptHost host = new ScriptHost().On("open SO301000", line, code);
@@ -175,5 +176,23 @@ public sealed class ReasonTableTests
         PlanRunResult result = await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(record, PlanKit.Records(result)[0]);
+    }
+
+    // The status of an open is the token right after the address. An address that ran straight into the "; " before a
+    // note names no status: a status= in the note is the note's text, never the core's status.
+    [Theory]
+    [InlineData("opened http://h/SO301000 status=503", 503, true)]
+    [InlineData("opened http://h/SO301000 status=503; a note", 503, true)]
+    [InlineData("opened http://h/SO301000 status=404 kind=dash; a note", 404, false)]
+    [InlineData("opened http://h/SO301000%3B status=503; a note", 503, true)]
+    [InlineData("opened http://h/SO301000; status=503", null, false)]
+    [InlineData("opened DASH1; status=503", null, false)]
+    [InlineData("opened DASH1; status=503 x", null, false)]
+    [InlineData("opened http://h/SO301000; a note", null, false)]
+    [InlineData("opened http://h/SO301000", null, false)]
+    public void OpenStatus_TheTokenRightAfterTheAddress_IsTheStatus(string line, int? status, bool serverError)
+    {
+        Assert.Equal(status, Reason.OpenStatus(line));
+        Assert.Equal(serverError, Reason.IsServerError(line));
     }
 }

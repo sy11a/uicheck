@@ -180,7 +180,8 @@ public static class Reason
 
     /// <summary>
     /// The status the answer of an open names (<c>opened &lt;url&gt; status=NNN</c>, right after
-    /// the address); null when it names none (an open names a status from 400 on only).
+    /// the address); null when it names none (an open names a status from 400 on only). An
+    /// address that ends with <c>;</c> ran into the note of the answer: no status follows it.
     /// </summary>
     /// <param name="line">The answer line of the open.</param>
     /// <returns>The status, or null.</returns>
@@ -188,7 +189,7 @@ public static class Reason
     {
         ArgumentNullException.ThrowIfNull(line);
         int space = line.StartsWith(OpenedHead, StringComparison.Ordinal) ? line.IndexOf(' ', OpenedHead.Length) : -1;
-        if (space < 0 || !line.AsSpan(space).StartsWith(StatusKey, StringComparison.Ordinal))
+        if (space < 0 || line[space - 1] == ';' || !line.AsSpan(space).StartsWith(StatusKey, StringComparison.Ordinal))
         {
             return null;
         }

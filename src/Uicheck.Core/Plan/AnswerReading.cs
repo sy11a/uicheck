@@ -137,11 +137,16 @@ internal static class AnswerReading
     // of the reason table.
     internal static string? Miss(string line) => Reason.MissOf(line);
 
-    // The build an open answered, as its quote: build=p"..." ; null when it named none.
+    // The build an open answered, as its quote: build=p"..." ; null when it named none. The
+    // core writes the build before the first "; " of the answer (the notes follow it), so a key
+    // past that point is a note's text, never the build; the quote of the build may itself hold
+    // "; " after its key. The head of a restart is no part of the answer of the open.
     internal static string? Build(string line)
     {
+        line = WithoutRestart(line, out _);
         int at = line.IndexOf(" build=p\"", StringComparison.Ordinal);
-        if (at < 0)
+        int notes = line.IndexOf("; ", StringComparison.Ordinal);
+        if (at < 0 || (notes >= 0 && notes < at))
         {
             return null;
         }
