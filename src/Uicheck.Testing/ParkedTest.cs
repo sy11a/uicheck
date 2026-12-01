@@ -285,6 +285,34 @@ public abstract class ParkedTest : PageTest
     }
 
     /// <summary>
+    /// Presses a key or a chord as the press command does: on the element of the address,
+    /// or on the element that has the focus when the step has no address.
+    /// </summary>
+    /// <param name="args">The arguments of the step: the key, then maybe the address.</param>
+    /// <returns>The task of the step.</returns>
+    protected internal async Task PressAsync(params string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ParkedSite site = Opened();
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        Answer answer = await StepAsync(
+            "press",
+            async () => PressCommand.Usage(args) ?? (args.Length is 2
+                ? await ElementCommand
+                    .RunOnPageAsync(
+                        Page,
+                        site.Layer,
+                        "press",
+                        [args[1], args[0]],
+                        async resolved => await PressCommand.PressOnAsync(resolved, args[0], cancellationToken).ConfigureAwait(false),
+                        cancellationToken)
+                    .ConfigureAwait(false)
+                : await PressCommand.PressFocusedAsync(Page, site.Layer, args[0], cancellationToken).ConfigureAwait(false)))
+            .ConfigureAwait(false);
+        Pass(answer);
+    }
+
+    /// <summary>
     /// Reads an element as the get command does and asserts that its answer line is the
     /// expected one.
     /// </summary>

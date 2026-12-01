@@ -29,6 +29,7 @@ public sealed class ParkedTestSurfaceTests
         "protected internal Task ExpectTreeAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
         "protected internal Task MarkAsync()",
         "protected internal Task OpenAsync(params string[] args)",
+        "protected internal Task PressAsync(params string[] args)",
         "protected internal Task SetAsync(params string[] args)",
         "public const string SiteVariable",
         "public override BrowserNewContextOptions ContextOptions()",
@@ -97,7 +98,7 @@ public sealed class ParkedTestSurfaceTests
                     && !string.Equals(m.Name, LaunchOptions, StringComparison.Ordinal)),
         ];
 
-        Assert.Equal(9, helpers.Length);
+        Assert.Equal(10, helpers.Length);
         Assert.All(helpers, m => Assert.True(m.IsFamilyOrAssembly && !m.IsPublic, m.Name));
         Assert.All(helpers, m => Assert.Equal(typeof(Task), m.ReturnType));
     }

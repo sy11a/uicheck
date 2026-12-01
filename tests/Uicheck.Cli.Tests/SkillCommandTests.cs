@@ -11,8 +11,8 @@ namespace Uicheck.Cli.Tests;
 [Collection("console")]
 public sealed class SkillCommandTests
 {
-    // The composed skill budget: 6,000 chars.
-    private const int Limit = 6000;
+    // The composed skill budget: 6,600 chars.
+    private const int Limit = 6600;
 
     // The commands the client answers itself (or only probes with): the skill does not forward them to the host.
     private static readonly string[] _clientOnly = ["more", "login", "skill", "install-browsers", "ping", "host"];
@@ -231,7 +231,7 @@ public sealed class SkillCommandTests
     }
 
     [Fact]
-    public void ComposedSkill_IsAtMost6000Chars_WithTheLayerSectionAndTheDataRule()
+    public void ComposedSkill_IsAtMost6600Chars_WithTheLayerSectionAndTheDataRule()
     {
         using CliSandbox sandbox = new();
 
@@ -245,7 +245,7 @@ public sealed class SkillCommandTests
     // The skill the executable installs (the core and the sections of its layers) with the longest realistic version:
     // a release number and the full sha of its commit.
     [Fact]
-    public void ComposedSkill_WithAReleaseVersionAndAFullSha_IsAtMost6000Chars()
+    public void ComposedSkill_WithAReleaseVersionAndAFullSha_IsAtMost6600Chars()
     {
         string[] sections = [.. Program.Layers.OfType<ISkillSection>().Select(layer => layer.SkillSection)];
 

@@ -269,6 +269,36 @@ public sealed partial class CheckControllerTests : IDisposable
         }
     }
 
+    // A press is a write for the guard (a key may save, delete or cancel); marked "effect": "read" it is none and the
+    // rerun runs.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Guard_APressUnmarkedRefusesTheRerun_MarkedReadAllowsItAsync(bool markedRead)
+    {
+        CheckHosts hosts = Green();
+        _ = hosts["check-c1-1"].On("get Order.Total", Stalled, 4);
+        string press = "{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"Control+s\"" + (markedRead ? ",\"effect\":\"read\"" : string.Empty) + "}";
+        string steps = Open + "," + press + "," + Get("s3", "Order.Total", "1");
+        _ = hosts.On("get Order.Total", "p\"1\"");
+
+        using Ran ran = await RunAsync(Doc(Limits(3, 5), PlanOf(steps)), hosts, jitter: 0);
+
+        Assert.Equal(1, hosts["check-c1-1"].Calls.Count(call => call is "press Control+s"));
+        if (markedRead)
+        {
+            Assert.Equal(("unverified", null, null, "single-route", "2", "human"), Line(ran.First));
+            Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1", "check-c1-2"], hosts.Asked);
+        }
+        else
+        {
+            Assert.Equal(("unverified", "s2", "press", "write-ran", "1", "human"), Line(ran.First));
+            Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
+            JsonElement write = ran.Verdict.RootElement.GetProperty("write");
+            Assert.Equal(("s2", "press"), (write.GetProperty("step").GetString(), write.GetProperty("cmd").GetString()));
+        }
+    }
+
     // "rerun": "safe": allowed when every cleanup step of that attempt passed; refused when one failed, and refused
     // for a check with no cleanup at all.
     [Theory]

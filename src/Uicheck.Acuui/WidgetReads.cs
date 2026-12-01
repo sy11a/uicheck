@@ -18,7 +18,8 @@ internal static class WidgetReads
 
     /// <summary>
     /// The refusal of a command that takes no such widget address, before the page is read:
-    /// <c>act</c> and <c>set</c> take none, <c>shot</c> takes no attribute address.
+    /// <c>act</c>, <c>set</c> and <c>press</c> take none (a widget is no element that takes the
+    /// focus: a key would go elsewhere), <c>shot</c> takes no attribute address.
     /// </summary>
     /// <param name="command">The name of the command.</param>
     /// <param name="address">The widget address.</param>
@@ -27,7 +28,7 @@ internal static class WidgetReads
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(address);
-        if (command is "act" or "set")
+        if (command is "act" or "set" or "press")
         {
             return AcuuiLayer.Failure(command + " takes no widget address in v1", ExitCode.Usage);
         }

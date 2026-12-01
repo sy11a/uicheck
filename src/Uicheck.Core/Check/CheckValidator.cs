@@ -4,7 +4,7 @@ using Uicheck.Core.Plan;
 namespace Uicheck.Core.Check;
 
 // The rules of a check beyond its schema: ids used
-// once, a premise a step names exists, an effect only on an act, a verify route stands for a main
+// once, a premise a step names exists, an effect only on an act or a press, a verify route stands for a main
 // step with an expectation and reads only. Each breach refuses the whole check (exit 2). The
 // before-read rule is no refusal: it caps the best verdict (no-before), and "before": "none"
 // lifts the cap.
@@ -71,7 +71,7 @@ internal static class CheckValidator
         }
     }
 
-    // The effect of a step: "read", and on an act alone.
+    // The effect of a step: "read", and on an act or a press alone.
     private static void Effect(PlanStep step)
     {
         if (step.Effect is null)
@@ -79,9 +79,9 @@ internal static class CheckValidator
             return;
         }
 
-        if (step.Command is not "act")
+        if (step.Command is not ("act" or "press"))
         {
-            throw new PlanRefusedException("step " + step.Id + ": effect is for an act only");
+            throw new PlanRefusedException("step " + step.Id + ": effect is for an act or a press only");
         }
 
         if (step.Effect is "read")

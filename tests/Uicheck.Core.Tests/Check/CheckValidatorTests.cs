@@ -47,9 +47,10 @@ public sealed class CheckValidatorTests
         Assert.Equal("check refused: verify 1: for s1 names no main step with an expectation", Refusal(json));
     }
 
-    // Verify steps are reads only: an act and a set write.
+    // Verify steps are reads only: an act, a set and a press write.
     [Theory]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"act\",\"addr\":\"save\"}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"press\",\"value\":\"Escape\"}")]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"set\",\"addr\":\"Order.Description\",\"value\":\"x\"}")]
     public void Validate_VerifyStepThatWrites_IsRefused(string step)
     {
@@ -122,12 +123,30 @@ public sealed class CheckValidatorTests
     }
 
     [Theory]
-    [InlineData("{\"id\":\"s2\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\"},\"effect\":\"read\"}", "check refused: step s2: effect is for an act only")]
-    [InlineData("{\"id\":\"s2\",\"cmd\":\"set\",\"addr\":\"Order.Description\",\"value\":\"x\",\"effect\":\"read\"}", "check refused: step s2: effect is for an act only")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\"},\"effect\":\"read\"}", "check refused: step s2: effect is for an act or a press only")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"set\",\"addr\":\"Order.Description\",\"value\":\"x\",\"effect\":\"read\"}", "check refused: step s2: effect is for an act or a press only")]
     [InlineData("{\"id\":\"s2\",\"cmd\":\"act\",\"addr\":\"save\",\"effect\":\"write\"}", "check refused: step s2: effect takes read")]
     [InlineData("{\"id\":\"s2\",\"cmd\":\"act\",\"addr\":\"save\",\"effect\":\"none\"}", "check refused: step s2: effect takes read")]
     public void Validate_EffectOnANonActOrOtherThanRead_IsRefused(string step, string expected) =>
         Assert.Equal(expected, Refusal(Doc(plan: PlanOf(Open + "," + step))));
+
+    // A press takes "effect": "read" as an act does, and nothing else.
+    [Theory]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"Tab\",\"effect\":\"read\"}")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"ArrowDown\",\"addr\":\"Order.Lines\",\"effect\":\"read\"}")]
+    public void Validate_EffectReadOnAPress_IsAccepted(string step) =>
+        Assert.Equal("read", Compiled(Doc(plan: PlanOf(Open + "," + step))).Plan.Steps[1].Effect);
+
+    [Theory]
+    [InlineData("write")]
+    [InlineData("none")]
+    [InlineData("Read")]
+    public void Validate_EffectOtherThanReadOnAPress_IsRefused(string effect)
+    {
+        string press = "{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"Tab\",\"effect\":\"" + effect + "\"}";
+
+        Assert.Equal("check refused: step s2: effect takes read", Refusal(Doc(plan: PlanOf(Open + "," + press))));
+    }
 
     [Fact]
     public void Validate_DuplicatePremiseIds_AreRefused()
@@ -247,6 +266,42 @@ public sealed class CheckValidatorTests
             Open + "," + Act("s2", "tab:Details") + "," + Get("s3", "Order.Status", "Open"))));
 
         Assert.Equal(("no-before", "s3"), (check.Cap, check.CapStep));
+    }
+
+    // A press is a write for the before-read rule: a read after it with no read before it caps the check, with or
+    // without an address.
+    [Theory]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"Control+s\"}")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"Escape\",\"addr\":\"Order.Description\"}")]
+    public void Cap_PressThenAssertedReadWithNoEarlierRead_IsNoBefore(string press)
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(Open + "," + press + "," + Get("s3", "Order.Status", "Open"))));
+
+        Assert.Equal(("no-before", "s3"), (check.Cap, check.CapStep));
+    }
+
+    // A press marked "effect": "read" (Tab, an arrow, F2) is no write: no before-read needed.
+    [Fact]
+    public void Cap_PressMarkedEffectReadBetween_IsNoWriteAndNeedsNoBeforeRead()
+    {
+        const string press = "{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"Tab\",\"effect\":\"read\"}";
+
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(Open + "," + press + "," + Get("s3", "Order.Status", "Open"))));
+
+        Assert.Null(check.Cap);
+        Assert.Null(check.CapStep);
+    }
+
+    // A differing read before the press covers the read after it, as before an act.
+    [Fact]
+    public void Cap_DifferingReadBeforeAPress_IsNone()
+    {
+        const string press = "{\"id\":\"s3\",\"cmd\":\"press\",\"value\":\"Control+s\"}";
+
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Get("s2", "Order.Status", "On Hold") + "," + press + "," + Get("s4", "Order.Status", "Open"))));
+
+        Assert.Null(check.Cap);
     }
 
     // A plan with reads alone writes nothing: no cap.

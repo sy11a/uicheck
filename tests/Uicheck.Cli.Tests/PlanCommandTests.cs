@@ -40,7 +40,7 @@ public sealed class PlanCommandTests
 
     // A refused plan runs nothing: the state of the site is not even made.
     [Theory]
-    [InlineData("{\"id\":\"s1\",\"cmd\":\"tree\",\"addr\":\"css:body\"}", "plan refused: step s1: cmd tree is not allowed (open get set act mark net errors find cache shot)")]
+    [InlineData("{\"id\":\"s1\",\"cmd\":\"tree\",\"addr\":\"css:body\"}", "plan refused: step s1: cmd tree is not allowed (open get set act press mark net errors find cache shot)")]
     [InlineData("{\"id\":\"s1\",\"cmd\":\"get\",\"addr\":\"@/etc/passwd\"}", "plan refused: step s1: a field may not start with '@'")]
     [InlineData("{\"id\":\"s1\",\"cmd\":\"open\",\"addr\":\"http://evil.example/x\"}", "plan refused: step s1: open takes a target of the plan or a site-relative path, never an absolute URL")]
     [InlineData("{\"id\":\"s7\",\"intent\":\"pick one\"}", "plan refused: step s7 is intent-only")]
@@ -133,7 +133,7 @@ public sealed class PlanCommandTests
 
     // do is unchanged by the split of its parser: a plan is no browser command for a step of do.
     [Theory]
-    [InlineData("plan run x.json", "bad step 1: not a browser command (open get set act mark find tree net errors cache shot map)")]
+    [InlineData("plan run x.json", "bad step 1: not a browser command (open get set act press mark find tree net errors cache shot map)")]
     [InlineData("get 'a", "bad step 1: unbalanced quote")]
     [InlineData("get --site other x", "bad step 1: bad arguments")]
     public void Do_StepThatIsNoBrowserCommand_IsRefusedAsBefore(string step, string line)

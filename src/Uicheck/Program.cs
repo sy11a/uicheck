@@ -275,6 +275,7 @@ internal static partial class Program
             ("get", "Reads the value of an element of the page.", true, false),
             ("set", "Writes the value of an element of the page.", true, false),
             ("act", "Acts on an element of the page.", true, false),
+            ("press", "Presses a key or a chord on an element of the page, or on the focused one.", true, false),
             ("mark", "Marks the session and takes its tables away.", false, false),
             ("find", "Finds the elements of the page.", true, false),
             ("tree", "Shows the tree of a region of the page.", true, true),

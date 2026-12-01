@@ -170,7 +170,8 @@ public sealed class DashboardWidgetReadTests
     [Theory]
     [InlineData("act", "act takes no widget address in v1")]
     [InlineData("set", "set takes no widget address in v1")]
-    public void Refusal_ActAndSet_TakeNoWidgetAddress(string command, string line)
+    [InlineData("press", "press takes no widget address in v1")]
+    public void Refusal_ActSetAndPress_TakeNoWidgetAddress(string command, string line)
     {
         string[] texts = ["Widget['Revenue']", "Widget[#" + G + "]", "Widget['a'][1].X", "Widget['a'][1].X@title"];
         foreach (string text in texts)

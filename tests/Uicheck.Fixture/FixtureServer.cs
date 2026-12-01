@@ -232,6 +232,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 || await server.HandleLoadingScreenAsync(context).ConfigureAwait(false)
                 || await server.HandleNetLabAsync(context).ConfigureAwait(false)
                 || await HandleQueryDropAsync(context).ConfigureAwait(false)
+                || await HandleKeysAsync(context).ConfigureAwait(false)
                 || await server.HandleNavLabAsync(context).ConfigureAwait(false))
             {
                 return;

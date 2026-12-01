@@ -1,6 +1,6 @@
 namespace Uicheck.Core.Park;
 
-// The open, set and act steps: the step is replayed with its arguments, in order. The
+// The open, set, act and press steps: the step is replayed with its arguments, in order. The
 // logical address is replayed, never the locator: the layer resolves it again at run time.
 // A ref is the exception: it names an element of the table of a session, and a parked test
 // has none, so the css address of the locator of the journal stands for it (RefAddress).
@@ -23,5 +23,29 @@ internal static class ReplayCall
 
         string? call = new CallText(method).Texts(args).Build();
         return StepCall.Of(step, command, call, isAssert: false);
+    }
+
+    // The call of a press step: the key, then the address when the step had one; the key
+    // goes first, so the address is the second argument.
+    internal static StepCall OfPress(ParkStep step)
+    {
+        if (step.Args.Count is not (1 or 2))
+        {
+            return StepCall.Unreadable(step);
+        }
+
+        string[] args = [.. step.Args];
+        if (args.Length is 2)
+        {
+            if (RefAddress.Of(step, args[1]) is not { } address)
+            {
+                return StepCall.NoLocator(step);
+            }
+
+            args[1] = address;
+        }
+
+        string? call = new CallText("PressAsync").Texts(args).Build();
+        return StepCall.Of(step, "press", call, isAssert: false);
     }
 }

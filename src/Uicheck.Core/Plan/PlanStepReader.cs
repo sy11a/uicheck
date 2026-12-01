@@ -12,7 +12,7 @@ internal static class PlanStepReader
         ["id", "cmd", "addr", "value", "glob", "path", "expect", "src", "keep", "intent"];
 
     // The keys a step of the plan of a check may hold besides: the premise it rests on, and the
-    // effect of an act. A plan run refuses both.
+    // effect of an act or a press. A plan run refuses both.
     private static readonly string[] _checkStepKeys = [.. _stepKeys, "premise", "effect"];
 
     // The keys of an expectation, for every command and for each command.
@@ -102,6 +102,7 @@ internal static class PlanStepReader
         {
             "open" or "get" or "act" or "shot" => (true, false, false, false, "addr"),
             "set" => (true, true, false, false, "addr and value"),
+            "press" => (step.Addr is not null, true, false, false, "value (the key) and maybe addr"),
             "net" => (false, false, true, step.Path is not null, "glob and maybe path"),
             "find" => (false, true, false, false, "value (the text)"),
             _ => (false, false, false, false, "no fields"),

@@ -274,7 +274,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandOffTheAllowList_IsRefused(string cmd)
     {
         Assert.Equal(
-            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act mark net errors find cache shot)",
+            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press mark net errors find cache shot)",
             Refusal(Json(Step("s1", cmd, ",\"addr\":\"A\""))));
     }
 
@@ -282,7 +282,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandThatIsNoWord_IsNotShown()
     {
         Assert.Equal(
-            "plan refused: step s1: cmd (not shown) is not allowed (open get set act mark net errors find cache shot)",
+            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press mark net errors find cache shot)",
             Refusal(Json(Step("s1", "Zq9 planted"))));
     }
 

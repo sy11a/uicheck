@@ -32,16 +32,16 @@ internal sealed class PlanStep
     // refuses the key).
     internal string? Premise { get; init; }
 
-    // The effect of an act as the author of a check wrote it: "read" for an act that changes
-    // nothing on the server; null otherwise (a plan run refuses the key).
+    // The effect of an act or a press as the author of a check wrote it: "read" for a step that
+    // changes nothing on the server; null otherwise (a plan run refuses the key).
     internal string? Effect { get; init; }
 
     // Tells whether the step only reads.
     internal bool IsRead => PlanContract.Reads.Contains(Command, StringComparer.Ordinal);
 
-    // Tells whether the step writes: a set, or
-    // an act its author did not mark "effect": "read". Never inferred.
-    internal bool IsWrite => Command is "set" || (Command is "act" && Effect is not "read");
+    // Tells whether the step writes: a set, or an act or a press (a key may save, delete or
+    // cancel) its author did not mark "effect": "read". Never inferred.
+    internal bool IsWrite => Command is "set" || (Command is "act" or "press" && Effect is not "read");
 
     // The words of the step as a command line: the command, then "--" and the fields, so no
     // field is ever read as an option.
@@ -71,6 +71,17 @@ internal sealed class PlanStep
                 {
                     fields.Add(Addr!);
                     fields.Add(Value!);
+                    break;
+                }
+
+            case "press":
+                {
+                    fields.Add(Value!);
+                    if (Addr is not null)
+                    {
+                        fields.Add(Addr);
+                    }
+
                     break;
                 }
 

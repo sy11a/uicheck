@@ -165,6 +165,13 @@ public static class PlanCompiler
             CheckOpen(step, targets);
         }
 
+        // The key of a press fits the grammar of keys once its placeholders are filled in: a
+        // key the browser would refuse refuses the plan. The key is not echoed.
+        if (step.Command is "press" && !PressKey.IsValid(step.Value))
+        {
+            throw new PlanRefusedException("step " + step.Id + ": bad key");
+        }
+
         Words(step, parser);
     }
 

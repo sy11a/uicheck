@@ -26,6 +26,7 @@ public static class BrowserRegistration
             new GetCommand(browser),
             new SetCommand(browser),
             new ActCommand(browser),
+            new PressCommand(browser),
             new NetCommand(browser),
             new ErrorsCommand(browser),
             new CacheCommand(browser),

@@ -251,8 +251,8 @@ public sealed partial class AcuuiDashboardWidgetTests(LoggedInAcuuiLab fixture) 
         Assert.InRange(BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)), DashboardLab.MarginHeight, DashboardLab.MarginHeight + 1);
     }
 
-    // act and set take no widget address, shot no attribute address: refused before the page is read, on a dashboard and
-    // on a form screen alike, and the page is not touched.
+    // act, set and press take no widget address, shot no attribute address: refused before the page is read, on a
+    // dashboard and on a form screen alike, and the page is not touched.
     [Fact]
     public async Task ActSetAndAttributeShot_OfAWidget_AreRefusedAsync()
     {
@@ -261,17 +261,21 @@ public sealed partial class AcuuiDashboardWidgetTests(LoggedInAcuuiLab fixture) 
         HostReply act = await AskAsync("w-act", "act", "Widget['Revenue']");
         HostReply set = await AskAsync("w-act", "set", "Widget['Revenue']", "1");
         HostReply shot = await AskAsync("w-act", "shot", "Widget['Open Orders'][1].OrderNbr@title");
+        HostReply press = await AskAsync("w-act", "press", "Enter", "Widget['Revenue']");
         HostReply revenue = await AskAsync("w-act", "get", "css:#revenue");
         HostReply form = await AskAsync("w-act", "open", DashboardLab.ScreenId);
         HostReply actOnForm = await AskAsync("w-act", "act", "Widget[#" + DashboardLab.MarginWidgetGuid + "]");
+        HostReply pressOnForm = await AskAsync("w-act", "press", "Control+s", "Widget[#" + DashboardLab.MarginWidgetGuid + "]");
 
         Assert.Equal(new HostReply("act takes no widget address in v1", 2), act);
         Assert.Equal(new HostReply("set takes no widget address in v1", 2), set);
         Assert.Equal(new HostReply("shot takes no attribute address", 2), shot);
+        Assert.Equal(new HostReply("press takes no widget address in v1", 2), press);
+        Assert.Equal(new HostReply("press takes no widget address in v1", 2), pressOnForm);
         Assert.Equal(new HostReply("p\"249,900\"", 0), revenue);
         Assert.Equal(0, form.Code);
         Assert.Equal(new HostReply("act takes no widget address in v1", 2), actOnForm);
-        HostReply[] refused = [act, set, shot];
+        HostReply[] refused = [act, set, shot, press, pressOnForm];
         Assert.All(refused, reply => Assert.Equal("usage", Reason.Of(reply.Code, reply.Line, inCheck: true)));
     }
 

@@ -24,13 +24,14 @@ public sealed partial class ParkedTestWriterTests
         "^        await (?:OpenAsync\\(" + Args + "\\)"
         + "|SetAsync\\(" + Args + "\\)"
         + "|ActAsync\\(" + Args + "\\)"
+        + "|PressAsync\\(" + Args + "\\)"
         + "|ExpectGetAsync\\(" + L + "(?:, " + L + ")+\\)"
         + "|ExpectNetAsync\\(" + L + ", (?:" + L + "|null), " + N + "(?:, " + Expect + ")*\\)"
         + "|ExpectFreshAsync\\(\\)"
         + "|ExpectTreeAsync\\(" + L + ", " + L + "\\)"
         + "|ExpectShotAsync\\(" + L + ", " + L + "\\)"
         + "|MarkAsync\\(\\)"
-        + "); // step [0-9]+ (?:open|set|act|get|net|cache|tree|shot|mark)\\z";
+        + "); // step [0-9]+ (?:open|set|act|press|get|net|cache|tree|shot|mark)\\z";
 
     // The fixed second line of the header: no journal text in it.
     internal const string SecretLine = "// Values typed with set are replayed as recorded: check that none is a secret.";
@@ -166,6 +167,63 @@ public sealed partial class ParkedTestWriterTests
         Assert.Equal("await ActAsync(\"a\", \"b\"); // step 3 act", One(Step(3, "act", ["a", "b"])));
     }
 
+    // A press replays its key first, then its address when it had one: the arguments as the agent typed them.
+    [Fact]
+    public void Write_Press_ReplaysTheKeyFirstThenTheAddress()
+    {
+        string focused = One(Step(2, "press", ["Escape"], "pressed Escape on focused p\"textbox Name\""));
+        string addressed = One(Step(2, "press", ["Control+s", "css:#grid"], "pressed Control+s on css:#grid"));
+        string bare = One(Step(2, "press", ["Enter", "Order.Lines[0].Qty"]));
+
+        Assert.Equal("await PressAsync(\"Escape\"); // step 2 press", focused);
+        Assert.Equal("await PressAsync(\"Control+s\", \"css:#grid\"); // step 2 press", addressed);
+        Assert.Equal("await PressAsync(\"Enter\", \"Order.Lines[0].Qty\"); // step 2 press", bare);
+        Assert.All(new[] { focused, addressed, bare }, line => Assert.Matches(AllowedLine, "        " + line));
+    }
+
+    // The answer of a press is never replayed: the focused element it named is page text.
+    [Fact]
+    public void Write_PressWithAHostileAnswer_LeavesTheAnswerOutOfTheSource()
+    {
+        ParkResult result = Write(
+        [
+            Step(1, "open", ["/"]),
+            Step(2, "press", ["Escape"], "pressed Escape on focused p\"textbox a\\\"); System.IO.File.Delete(\\\"x\""),
+        ]);
+
+        Assert.True(result.IsWritten, result.Error);
+        Assert.Equal(["await OpenAsync(\"/\"); // step 1 open", "await PressAsync(\"Escape\"); // step 2 press"], Trimmed(result.Source!));
+        Assert.DoesNotContain("System.IO", result.Source, StringComparison.Ordinal);
+    }
+
+    // The key is the agent's text: a quote or a line break reaches the source only escaped inside the literal.
+    [Fact]
+    public void Write_PressWithAHostileKey_ReachesTheSourceOnlyAsAnEscapedLiteral()
+    {
+        const string Key = "a\"); System.IO.File.Delete(\"x\n// z";
+
+        ParkResult result = Write([Step(1, "open", ["/"]), Step(2, "press", [Key, "css:#a"])]);
+
+        Assert.True(result.IsWritten, result.Error);
+        string[] body = BodyOf(result.Source!, "SalesOrderSave");
+        Assert.Equal("await PressAsync(" + CSharpLiteral.Of(Key) + ", \"css:#a\"); // step 2 press", body[1].TrimStart());
+        Assert.All(body, line => Assert.Matches(AllowedLine, line));
+        Assert.DoesNotContain("\"); System", result.Source, StringComparison.Ordinal);
+    }
+
+    // A press takes a key and maybe an address: none or more than two arguments are a journal park cannot read.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void Write_PressWithNoneOrThreeArguments_RefusesTheWholeTest(int count)
+    {
+        ParkResult result = Write([Step(1, "open", ["A"]), Step(2, "press", [.. Enumerable.Repeat("Escape", count)])]);
+
+        Assert.False(result.IsWritten);
+        Assert.Null(result.Source);
+        Assert.Equal("step 2 has an answer park cannot read", result.Error);
+    }
+
     // --- a ref address: the replay has no session, so the locator of the journal stands for the ref ---
 
     private const string SaveLocator = "role=button[name=\"Save\" s] >> nth=0";
@@ -189,6 +247,20 @@ public sealed partial class ParkedTestWriterTests
         Assert.All(new[] { act, set, get }, line => Assert.DoesNotContain("ref:", line, StringComparison.Ordinal));
         Assert.All(new[] { act, set, get }, line => Assert.Matches(AllowedLine, "        " + line));
         Assert.Contains("css:role=button[name=\\u0022Save\\u0022 s] ", act, StringComparison.Ordinal);
+    }
+
+    // The address of a press is its second argument: a ref there becomes the css address of the locator of the
+    // journal, the key stays as typed; a ref with no locator refuses the whole test.
+    [Fact]
+    public void Write_PressByARef_ReplaysTheCssAddressOfTheLocatorAsItsSecondArgument()
+    {
+        ParkStep press = new(2, "press", ["Enter", "ref:e1"], "ref:e1", SaveLocator, "pressed Enter on ref:e1", 0, 0);
+        ParkStep lost = new(2, "press", ["Enter", "ref:e1"], "ref:e1", locator: null, "pressed Enter on ref:e1", 0, 0);
+        ParkStep keyLikeARef = new(2, "press", ["ref:e1"], address: null, SaveLocator, "pressed ref:e1", 0, 0);
+
+        Assert.Equal("await PressAsync(\"Enter\", " + CSharpLiteral.Of("css:" + SaveLocator) + "); // step 2 press", One(press));
+        Assert.Equal("step 2 ref has no locator in the journal", Write([Step(1, "open", ["/"]), lost]).Error);
+        Assert.Equal("await PressAsync(\"ref:e1\"); // step 2 press", One(keyLikeARef));
     }
 
     // Fails on the base commit: the marked tree and shot copied "ref:e4" and "ref:e5".

@@ -92,6 +92,23 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
         Assert.Matches(LineOne("so-save", "unverified reason=no-before"), Assert.Single(lines));
     }
 
+    // A press is a write for the before-read rule: a read after it with no read before it caps the pass at no-before;
+    // marked "effect": "read" it is no write and the pass is unverified single-route.
+    [Theory]
+    [InlineData("", "unverified reason=no-before")]
+    [InlineData(",\"effect\":\"read\"", "unverified reason=single-route")]
+    public void CheckRun_PressThenARead_IsCappedUnlessThePressIsMarkedRead(string effect, string middle)
+    {
+        string plan = PlanHead + "\"id\":\"so-press-plan\",\"steps\":[" + OpenStep + ","
+            + "{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"Tab\",\"addr\":\"Order.Description\"" + effect + "},"
+            + "{\"id\":\"s3\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"value\":\"Open\"}}]}";
+
+        (int code, string[] lines, _) = Run(Check("so-press", plan));
+
+        Assert.Equal(1, code);
+        Assert.Matches(LineOne("so-press", middle), Assert.Single(lines));
+    }
+
     // A value miss, the same in the triage rerun, on a step with no premise: verified-mismatch, next=human, attempts=2,
     // no reason=. Line 1 names the step and its kind, then the non-pass lines of the last attempt exactly as plan run
     // prints them for the same plan.
