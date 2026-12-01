@@ -101,7 +101,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     }
 
     // The line of a layer that is asked about a page before it has a site.
-    private const string NoSite = "the layer has no site";
+    internal const string NoSite = "the layer has no site";
 
     // The line of a layer that is given a profile on another origin than its site.
     private const string OtherSite = "the layer serves another site";
@@ -130,10 +130,12 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     {
         ArgumentNullException.ThrowIfNull(addr);
 
-        // View.Field, View[n].Field or a bare view or grid name; else an action name.
-        return ScreenAddress.Parse(addr) is not null || IsActionName(addr)
+        // View.Field, View[n].Field, a widget address or a bare view or grid name; else an action name.
+        return ScreenAddress.Parse(addr) is not null
+            || DashboardWatches.IsWidgetAddress(addr)
+            || IsActionName(addr)
             ? null
-            : "acuui takes View.Field, View[n].Field, a grid name or an action name";
+            : "acuui takes View.Field, View[n].Field, Widget[...], a grid name or an action name";
     }
 
     // Tells whether the text is an action name of an answer: [A-Za-z_][A-Za-z0-9_]*, at most 128.
@@ -170,13 +172,15 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(command);
 
-        // A text that is not an address of the layer is never fetched for. An action name
-        // may hold more than a view name does (a menu item, CopyPaste@SaveTemplate).
-        LayerAddress? address = ScreenAddress.Parse(text)
-            ?? (string.Equals(command, "act", StringComparison.Ordinal) && ScreenAddress.IsSafeActionName(text)
-                ? new LayerAddress(View: text, Row: null, Field: null)
-                : null);
-        if (address is null)
+        // A widget address is the layer's whatever page is open: a malformed one is refused and
+        // never becomes a find of the core.
+        if (await _dashboards.WidgetAsync(page, command, text, Volatile.Read(ref _site), cancellationToken).ConfigureAwait(false) is { } widget)
+        {
+            return widget;
+        }
+
+        // A text that is not an address of the layer is never fetched for.
+        if (AddressOf(command, text) is not { } address)
         {
             return null;
         }
@@ -224,6 +228,16 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         return await ScreenField
             .FieldAsync(page, command, text, address.View, address.Field, wrapper, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    // The address of the layer a text is: a screen address, or for act an action name, which
+    // may hold more than a view name does (a menu item, CopyPaste@SaveTemplate); null otherwise.
+    private static LayerAddress? AddressOf(string command, string text)
+    {
+        return ScreenAddress.Parse(text)
+            ?? (string.Equals(command, "act", StringComparison.Ordinal) && ScreenAddress.IsSafeActionName(text)
+                ? new LayerAddress(View: text, Row: null, Field: null)
+                : null);
     }
 
     /// <summary>

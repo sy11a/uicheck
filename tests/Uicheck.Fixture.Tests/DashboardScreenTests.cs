@@ -288,6 +288,39 @@ public sealed class DashboardScreenTests : IAsyncLifetime
         Assert.Equal(body, await bare.Content.ReadAsStringAsync(Ct));
     }
 
+    // The page of the dashboards builds the widgets the widget reads name, with the GUIDs of the lab in the case the lab
+    // writes them, the size of the tile Margin, the class that hides a widget, a widget id that holds no GUID and a
+    // type token no reader knows. The page asks for nothing for them: the requests of the page stay as they were.
+    [Fact]
+    public async Task DashboardPage_HoldsTheWidgetsOfTheWidgetReadsAsync()
+    {
+        using HttpResponseMessage response = await _http.GetAsync(Rel("/" + DashboardLab.PagePath), Ct);
+        string body = await response.Content.ReadAsStringAsync(Ct);
+
+        string[] guids =
+        [
+            DashboardLab.OrdersTableWidgetGuid, DashboardLab.MarginWidgetGuid, DashboardLab.TwinShownWidgetGuid,
+            DashboardLab.TwinHiddenWidgetGuid, DashboardLab.EmptySlotWidgetGuid, DashboardLab.HeaderWidgetGuid,
+        ];
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.All(guids, guid => Assert.Contains("id: '" + guid + "'", body, StringComparison.Ordinal));
+        Assert.Contains(
+            "width:" + DashboardLab.MarginWidth.ToString(CultureInfo.InvariantCulture) + "px;height:"
+                + DashboardLab.MarginHeight.ToString(CultureInfo.InvariantCulture) + "px",
+            body,
+            StringComparison.Ordinal);
+        // The stock grid Open Orders is the first widget of kind a: the counted GUID 1.
+        Assert.Equal("00000000-0000-4000-8000-000000000001", DashboardLab.OrdersGridWidgetGuid);
+        Assert.Contains("'00000000-0000-4000-8000-' + String(widgets).padStart(12, '0')", body, StringComparison.Ordinal);
+        int grid = body.IndexOf("const orders = widget(box, 'Open Orders', 'grid');", StringComparison.Ordinal);
+        Assert.InRange(grid, 0, body.IndexOf("widget(box, 'Revenue', 'kpi')", StringComparison.Ordinal));
+        Assert.Contains(".aurelia-hide{display:none !important}", body, StringComparison.Ordinal);
+        Assert.Contains("{ id: 'not-a-guid' }", body, StringComparison.Ordinal);
+        Assert.Contains("'brand-new-kind'", body, StringComparison.Ordinal);
+        Assert.Contains("widget(box, 'Open Orders', 'table'", body, StringComparison.Ordinal);
+        Assert.Contains("readsA(box);", body, StringComparison.Ordinal);
+    }
+
     // The structure names the kind of the dashboard of a GUID (any case) and the links below the root it was asked at.
     [Theory]
     [InlineData("/", DashboardLab.CustomerViewGuid, "a")]

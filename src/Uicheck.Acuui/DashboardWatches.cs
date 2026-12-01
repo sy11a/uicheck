@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Playwright;
+using Uicheck.Core;
 using Uicheck.Core.Output;
 
 namespace Uicheck.Acuui;
@@ -156,6 +157,32 @@ internal sealed class DashboardWatches
             ?? ScreenAddress.DashboardFromUrl(await DashboardPage.NavigationUrlAsync(page, AcuuiLayer.ReadyTimeout, cancellationToken).ConfigureAwait(false), site);
         cancellationToken.ThrowIfCancellationRequested();
         return loaded is { } dashboard && StillOn(page, site, dashboard) ? Recover(page, site, dashboard) : null;
+    }
+
+    /// <summary>
+    /// Tells whether a text is a widget address the grammar takes.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <returns>True when the text is a widget address and is not refused.</returns>
+    public static bool IsWidgetAddress(string? text) => DashboardAddress.Parse(text) is { Address: not null };
+
+    /// <summary>
+    /// Resolves a widget address (<see cref="WidgetReads.ResolveAsync"/>) against the dashboard
+    /// the page shows.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="command">The name of the command.</param>
+    /// <param name="text">The address as the agent typed it.</param>
+    /// <param name="site">The base URL of the site; null when the layer has none yet.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>Null when the text is not a widget address; otherwise its resolution.</returns>
+    public async Task<AddressResolution?> WidgetAsync(IPage page, string command, string text, Uri? site, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        AddressResolution? resolution = await WidgetReads
+            .ResolveAsync(page, command, text, site, this, cancellationToken)
+            .ConfigureAwait(false);
+        return resolution;
     }
 
     // Tells whether the page is still on the page of the dashboards, with no other dashboard in

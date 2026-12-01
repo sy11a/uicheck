@@ -11,7 +11,8 @@ namespace Uicheck.Fixture;
 //   screenID, title, url, favorite, pinned, canAddNewRecord). At the root it is a flat array; in the virtual directory
 //   it is a tree (folders with children, no url of their own), the same nodes in it.
 // - GET <root>Scripts/Screens/Dashboard.html, any query: the static page of DashboardShell, which builds the shell of
-//   a dashboard by its script. Its query is never written into the page.
+//   a dashboard by its script. Its query is never written into the page. The widgets of DB000031 the widget reads use
+//   (their captions, texts and GUIDs) are static in that page; DashboardShell lists them.
 // - GET <root>ui/dashboards/<GUID>/structure: the kind of the dashboard of the GUID for the page (a for DB000031, b for
 //   DB000032, empty for DashboardLab.EmptyGuid, plain for any other GUID), the links of its widgets, the fill time of a
 //   timer-filled grid and the sizes of the bursts. POST <root>ui/dashboards/<GUID> answers {} at once.

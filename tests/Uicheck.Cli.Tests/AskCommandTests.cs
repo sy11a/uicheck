@@ -211,6 +211,42 @@ public sealed class AskCommandTests
         Assert.Equal((0, "q1 accepted\n"), (code, output));
     }
 
+    // A widget of a dashboard answers an ask by its GUID, its caption or a cell of it.
+    [Theory]
+    [InlineData("{\"addr\":\"Widget[#0f8fad5b-d9cb-469f-a165-70867728950e]\"}")]
+    [InlineData("{\"addr\":\"Widget['Recent Bills']\"}")]
+    [InlineData("{\"addr\":\"Widget[\\\"Recent Bills\\\"][1].Amount@title\"}")]
+    public async Task Answer_EntryAWidgetAddressOfTheAcuuiLayer_IsAcceptedAsync(string json)
+    {
+        using CliSandbox sandbox = new();
+        sandbox.WriteSites(Sites("\"layer\": \"acuui\", "));
+        await SeedAsync(sandbox);
+
+        (int code, string output, _) = sandbox.Run("answer", "q1", WriteEntry(sandbox, json), "--site", "lab");
+
+        Assert.Equal((0, "q1 accepted\n"), (code, output));
+        Assert.Equal("accepted", State(sandbox, 1));
+    }
+
+    // A text that starts as a widget address and breaks its grammar is no answer.
+    [Theory]
+    [InlineData("{\"addr\":\"Widget['Recent Bills']x\"}")]
+    [InlineData("{\"addr\":\"Widget[#1234]\"}")]
+    [InlineData("{\"addr\":\"Widget['a'][1].X@class\"}")]
+    public async Task Answer_EntryAMalformedWidgetAddress_IsRefusedExitTwoAsync(string json)
+    {
+        using CliSandbox sandbox = new();
+        sandbox.WriteSites(Sites("\"layer\": \"acuui\", "));
+        await SeedAsync(sandbox);
+
+        (int code, string output, _) = sandbox.Run("answer", "q1", WriteEntry(sandbox, json), "--site", "lab");
+
+        Assert.Equal(
+            (2, "entry refused: acuui takes View.Field, View[n].Field, Widget[...], a grid name or an action name\n"),
+            (code, output));
+        Assert.Equal("open", State(sandbox, 1));
+    }
+
     [Fact]
     public async Task Answer_SiteWithoutALayer_TakesAnyAddressOfThePlanSchemaAsync()
     {

@@ -11,13 +11,20 @@ internal static class LabPlan
 {
     public static async Task<PlanRunResult> RunAsync(LabHost lab, string session, string steps, CancellationToken cancellationToken)
     {
+        PlanRunResult result = await RunAsync(lab, session, steps, asks: null, cancellationToken);
+        return result;
+    }
+
+    // The same with the ask queue of the site: a main step that missed its address files an ask there.
+    public static async Task<PlanRunResult> RunAsync(LabHost lab, string session, string steps, IAskStore? asks, CancellationToken cancellationToken)
+    {
         string json = "{\"contract\":\"uicheck-plan/1\",\"id\":\"p1\",\"site\":\"lab\",\"targets\":[\"SO301000\"],\"steps\":[" + steps + "]}";
         PlanCompileResult compiled = PlanCompiler.Compile(
             Encoding.UTF8.GetBytes(json),
             new PlanCompileOptions { Now = TimeProvider.System.GetUtcNow() },
             new Forwarding());
         Assert.True(compiled.Plan is not null, compiled.Refusal);
-        PlanRunResult result = await PlanRunner.RunAsync(compiled.Plan, new Sender(lab, session), TimeProvider.System, asks: null, cancellationToken);
+        PlanRunResult result = await PlanRunner.RunAsync(compiled.Plan, new Sender(lab, session), TimeProvider.System, asks, cancellationToken);
         return result;
     }
 

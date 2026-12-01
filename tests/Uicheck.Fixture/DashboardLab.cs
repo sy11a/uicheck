@@ -141,6 +141,53 @@ public static class DashboardLab
     public const string PollGuid = "babababa-1111-4222-8333-444455556666";
 
     /// <summary>
+    /// The GUID of the stock grid widget Open Orders of <see cref="CustomerViewId"/>, as its page writes it.
+    /// </summary>
+    public const string OrdersGridWidgetGuid = "00000000-0000-4000-8000-000000000001";
+
+    /// <summary>
+    /// The GUID of the second widget Open Orders of <see cref="CustomerViewId"/>, a plain table, as its page writes it
+    /// (upper case).
+    /// </summary>
+    public const string OrdersTableWidgetGuid = "C0FFEE00-AAAA-4BBB-8CCC-0000000000A2";
+
+    /// <summary>
+    /// The GUID of the tile Margin of <see cref="CustomerViewId"/>, as its page writes it (upper case). The widget is
+    /// <see cref="MarginWidth"/> x <see cref="MarginHeight"/> px.
+    /// </summary>
+    public const string MarginWidgetGuid = "AB12CD34-0000-4000-8000-00000000C0DE";
+
+    /// <summary>
+    /// The width of the tile Margin, in CSS pixels.
+    /// </summary>
+    public const int MarginWidth = 240;
+
+    /// <summary>
+    /// The height of the tile Margin, in CSS pixels.
+    /// </summary>
+    public const int MarginHeight = 96;
+
+    /// <summary>
+    /// The GUID of the shown tile Twin KPI of <see cref="CustomerViewId"/>.
+    /// </summary>
+    public const string TwinShownWidgetGuid = "7a1a0000-0000-4000-8000-000000000001";
+
+    /// <summary>
+    /// The GUID of the tile Twin KPI of <see cref="CustomerViewId"/> that is not shown.
+    /// </summary>
+    public const string TwinHiddenWidgetGuid = "7a1a0000-0000-4000-8000-000000000002";
+
+    /// <summary>
+    /// The GUID of the empty slot of <see cref="CustomerViewId"/>: no caption, no content.
+    /// </summary>
+    public const string EmptySlotWidgetGuid = "e3e3e3e3-0000-4000-8000-000000000001";
+
+    /// <summary>
+    /// The GUID of the header-like widget of <see cref="CustomerViewId"/>: text and no caption.
+    /// </summary>
+    public const string HeaderWidgetGuid = "4ead0000-0000-4000-8000-000000000001";
+
+    /// <summary>
     /// The time the data answers of the dashboards take unless /__dashboard-delay sets another, in milliseconds.
     /// </summary>
     public const int DataDelayMs = 1500;

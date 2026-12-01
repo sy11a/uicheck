@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Playwright;
 using Uicheck.Core.Output;
 
@@ -85,6 +86,103 @@ internal static class DashboardPage
           return entry && typeof entry.name === 'string' ? entry.name.slice(0, MAX_URL) : null;
         }
         """;
+
+    // The widgets of the dashboard: every element of the container whose id is
+    // DashboardWidget-<GUID>, in the order of the page; one whose id holds no GUID is counted and
+    // skipped. For each one: the GUID as found, the title of its caption element
+    // (DashboardWidgetCaption-<GUID>, in the widget first, else anywhere in the page), whether it is
+    // shown (the widget element and its content element both), the class dashboard-widget--<token> of its content element (.dashboard-widget, else
+    // the widget element), whether that element holds a table-like structure, and its visible
+    // text without the caption element. The text is the rendered text of each part that is shown;
+    // an SVG part gives the text of its text nodes. Every text is cut in the page as well.
+    private const string WidgetsScript = """
+        (arg) => {
+          const vis = e => typeof e.checkVisibility === 'function' ? e.checkVisibility() : e.getClientRects().length > 0;
+          const box = document.getElementById('dashboard-container');
+          const out = [];
+          let skipped = 0;
+          if (!box) {
+            return JSON.stringify({ w: out, k: skipped });
+          }
+          const guid = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
+          const prefix = 'DashboardWidget-';
+          const read = (root, cap) => {
+            const parts = [];
+            let size = 0;
+            const walk = node => {
+              if (node === cap || size > arg.text) {
+                return;
+              }
+              if (node.nodeType === Node.TEXT_NODE) {
+                parts.push(node.data);
+                size += node.data.length;
+                return;
+              }
+              if (node.nodeType !== Node.ELEMENT_NODE) {
+                return;
+              }
+              const contents = getComputedStyle(node).display === 'contents';
+              if (!contents && !vis(node)) {
+                return;
+              }
+              if (!contents && node instanceof HTMLElement && !(cap && node.contains(cap)) && !node.querySelector('svg')) {
+                const shown = node.innerText || '';
+                parts.push(shown);
+                size += shown.length;
+                return;
+              }
+              for (const child of node.childNodes) {
+                walk(child);
+              }
+            };
+            walk(root);
+            return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, arg.text);
+          };
+          for (const el of box.querySelectorAll('[id^="DashboardWidget-"]')) {
+            const g = el.id.slice(prefix.length);
+            if (!guid.test(g)) {
+              skipped++;
+              continue;
+            }
+            if (out.length >= arg.max) {
+              continue;
+            }
+            const capId = 'DashboardWidgetCaption-' + g;
+            const cap = el.querySelector('[id="' + capId + '"]') || document.getElementById(capId);
+            const content = el.matches('.dashboard-widget') ? el : (el.querySelector('.dashboard-widget') || el);
+            const token = [...content.classList].find(c => c.startsWith('dashboard-widget--'));
+            out.push({
+              g,
+              c: cap ? (cap.getAttribute('title') || '').slice(0, arg.caption + 1) : '',
+              s: vis(el) && vis(content),
+              k: token ? token.slice('dashboard-widget--'.length, 'dashboard-widget--'.length + 65) : '',
+              t: !!content.querySelector(arg.tables),
+              x: read(content, cap && content.contains(cap) ? cap : null),
+            });
+          }
+          return JSON.stringify({ w: out, k: skipped });
+        }
+        """;
+
+    /// <summary>
+    /// The elements in a widget that make it hold rows: a stock grid, an HTML table, or an
+    /// element with the ARIA role of a grid or a table.
+    /// </summary>
+    public const string TableSelector = "qp-grid, table, [role=\"grid\"], [role=\"table\"]";
+
+    /// <summary>
+    /// The most widgets the layer reads from a dashboard.
+    /// </summary>
+    public const int MaxWidgets = 200;
+
+    // The longest caption and text of a widget the layer takes, and the longest answer of the
+    // widgets script.
+    private const int MaxCaption = 256;
+    private const int MaxWidgetText = 2048;
+    private const int MaxWidgetsJson = 4 * 1024 * 1024;
+
+    // The largest count of skipped widget elements the layer takes from the page.
+    private const int MaxSkipped = 1_000_000;
 
     // The longest fingerprint the layer takes: three numbers.
     private const int MaxFingerprint = 64;
@@ -376,5 +474,145 @@ internal static class DashboardPage
         }
 
         return url is { Length: > 0 and <= MaxUrl } && Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed) ? parsed : null;
+    }
+
+    /// <summary>
+    /// The widgets of the dashboard of the page as it shows them now, in one read.
+    /// </summary>
+    /// <param name="page">The page of the dashboard.</param>
+    /// <param name="wait">The time the page may take to answer.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The widgets; null when the page did not answer in time, or answered beyond the bound.</returns>
+    public static async Task<DashboardWidgetList?> WidgetsAsync(IPage page, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (wait <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        string? json;
+        try
+        {
+            json = await page
+                .EvaluateAsync<string?>(
+                    WidgetsScript,
+                    new { max = MaxWidgets, caption = MaxCaption, text = MaxWidgetText, tables = TableSelector })
+                .WaitAsync(wait, TimeProvider.System, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            return null;
+        }
+
+        return json is { Length: > 0 and <= MaxWidgetsJson } ? ReadWidgets(json) : null;
+    }
+
+    /// <summary>
+    /// The widgets of an answer of the widgets script. The page is untrusted: every bound is
+    /// checked again, an item that breaks a rule is skipped and counted, and a token that breaks
+    /// the rule of the tokens is <c>-</c>.
+    /// </summary>
+    /// <param name="json">The answer of the script.</param>
+    /// <returns>The widgets; null when the answer is not the shape of the script.</returns>
+    public static DashboardWidgetList? ReadWidgets(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            if (document.RootElement is not { ValueKind: JsonValueKind.Object } root
+                || !root.TryGetProperty("w", out JsonElement items)
+                || items.ValueKind is not JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            int skipped = root.TryGetProperty("k", out JsonElement count) && count.ValueKind is JsonValueKind.Number && count.TryGetInt32(out int value) && value > 0
+                ? Math.Min(value, MaxSkipped)
+                : 0;
+            List<DashboardWidget> widgets = [];
+            foreach (JsonElement item in items.EnumerateArray().Take(MaxWidgets))
+            {
+                if (ReadWidget(item) is { } widget)
+                {
+                    widgets.Add(widget);
+                }
+                else
+                {
+                    skipped++;
+                }
+            }
+
+            return new(widgets, skipped);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // One widget of the answer; null when the item breaks a rule.
+    private static DashboardWidget? ReadWidget(JsonElement item)
+    {
+        if (item.ValueKind is not JsonValueKind.Object
+            || StringOf(item, "g") is not { } id
+            || !WidgetAddress.IsGuidText(id))
+        {
+            return null;
+        }
+
+        string caption = WidgetAddress.Visible(Cut(StringOf(item, "c") ?? string.Empty, MaxCaption));
+        string text = WidgetAddress.Visible(Cut(StringOf(item, "x") ?? string.Empty, MaxWidgetText));
+        bool shown = item.TryGetProperty("s", out JsonElement flag) && flag.ValueKind is JsonValueKind.True;
+        bool rows = item.TryGetProperty("t", out JsonElement table) && table.ValueKind is JsonValueKind.True;
+        string token = StringOf(item, "k") is { } found && IsToken(found) ? found : "-";
+        WidgetContent content = WidgetContent.Empty;
+        if (rows)
+        {
+            content = WidgetContent.Rows;
+        }
+        else if (caption.Length > 0 || text.Length > 0)
+        {
+            content = WidgetContent.Text;
+        }
+
+        return new(id, Guid.ParseExact(id, "D"), caption.Length > 0 ? caption : null, shown, token, content, text);
+    }
+
+    // Tells whether a type token passes its rule: a lowercase ASCII letter, then at most 63
+    // lowercase ASCII letters, digits and dashes.
+    private static bool IsToken(string token)
+    {
+        if (token.Length is 0 or > 64 || !char.IsAsciiLetterLower(token[0]))
+        {
+            return false;
+        }
+
+        foreach (char character in token)
+        {
+            if (!char.IsAsciiLetterLower(character) && !char.IsAsciiDigit(character) && character is not '-')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The text of a string property; null otherwise.
+    private static string? StringOf(JsonElement item, string name) =>
+        item.TryGetProperty(name, out JsonElement value) && value.ValueKind is JsonValueKind.String ? value.GetString() : null;
+
+    // A text cut to a bound; the cut never splits a pair of surrogates.
+    private static string Cut(string text, int max)
+    {
+        if (text.Length <= max)
+        {
+            return text;
+        }
+
+        return char.IsHighSurrogate(text[max - 1]) ? text[..(max - 1)] : text[..max];
     }
 }
