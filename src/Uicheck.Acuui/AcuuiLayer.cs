@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
@@ -36,9 +35,6 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     // The number of the script srcs of a page the layer reads, and the length of each.
     private const int MaxScripts = 500;
     private const int MaxScriptSource = 2048;
-
-    // The wait of a GET of the layer.
-    private const float FetchTimeoutMilliseconds = 10_000;
 
     // The time a screen may take to build itself after its page loaded, and the pause
     // before the page is asked again after a wait that failed.
@@ -78,6 +74,27 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
 
     // The wrappers of the screens, for the life of the host.
     private readonly WrapperCache _wrappers = new();
+
+    // The open targets of the layer that need the site: the probe of a screen and the site map.
+    private readonly OpenTargets _targets;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AcuuiLayer"/> class on the clock of the system.
+    /// </summary>
+    public AcuuiLayer()
+        : this(TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AcuuiLayer"/> class.
+    /// </summary>
+    /// <param name="timeProvider">The clock of the age of the site map the layer keeps.</param>
+    public AcuuiLayer(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        _targets = new OpenTargets(timeProvider);
+    }
 
     // The line of a layer that is asked about a page before it has a site.
     private const string NoSite = "the layer has no site";
@@ -233,9 +250,23 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
     /// </summary>
     internal const string ShellNote = "opened the screen, not the shell";
 
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<LayerOpen?> OpenTargetAsync(
+        IPage page,
+        SiteProfile profile,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(profile);
+        LayerOpen? open = await _targets.OpenAsync(page, SiteFor(profile), text, cancellationToken).ConfigureAwait(false);
+        return open;
+    }
+
     // The screen of a target that is a URL of the shell on the origin of the site, absolute
     // or relative to the base URL; null for any other text.
-    private static (string Screen, string Query)? Shell(Uri site, string? text)
+    internal static (string Screen, string Query)? Shell(Uri site, string? text)
     {
         if (string.IsNullOrEmpty(text)
             || text.StartsWith("//", StringComparison.Ordinal)
@@ -514,47 +545,6 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         return ScreenAddress.ScreenFromUrl(url) is { } screen ? (site, screen, url) : null;
     }
 
-    // The options of a GET of the layer: no redirect is followed, and the wait is bounded.
-    private static APIRequestContextOptions GetOptions(bool noCache)
-    {
-        APIRequestContextOptions options = new()
-        {
-            MaxRedirects = 0,
-            Timeout = FetchTimeoutMilliseconds,
-        };
-        if (noCache)
-        {
-            options.Headers = new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["Cache-Control"] = "no-cache",
-            };
-        }
-
-        return options;
-    }
-
-    // The body of a 2xx response from the origin of the site, or null: another origin, a
-    // body above the limit, or an answer that is not a success.
-    private static async Task<string?> BodyAsync(IAPIResponse response, Uri origin, int maxBytes)
-    {
-        if (!response.Ok
-            || !Uri.TryCreate(response.Url, UriKind.Absolute, out Uri? url)
-            || !SiteOrigin.Same(url, origin))
-        {
-            return null;
-        }
-
-        if (response.Headers.TryGetValue("content-length", out string? length)
-            && (!long.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out long declared)
-                || declared > maxBytes))
-        {
-            return null;
-        }
-
-        byte[] body = await response.BodyAsync().ConfigureAwait(false);
-        return body.Length > maxBytes ? null : Encoding.UTF8.GetString(body);
-    }
-
     // The hash of the bundle of the screen in a text: a script path, or the body of a page.
     private static string? Hash(string screen, string? text)
     {
@@ -585,11 +575,11 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         try
         {
             IAPIResponse response = await context.APIRequest
-                .GetAsync(url.AbsoluteUri, GetOptions(noCache: true))
+                .GetAsync(url.AbsoluteUri, SiteFetch.Options(noCache: true))
                 .ConfigureAwait(false);
             await using (response.ConfigureAwait(false))
             {
-                return Hash(screen, await BodyAsync(response, url, MaxPageBytes).ConfigureAwait(false));
+                return Hash(screen, await SiteFetch.BodyAsync(response, url, MaxPageBytes).ConfigureAwait(false));
             }
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
@@ -731,11 +721,11 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer
         try
         {
             IAPIResponse response = await context.APIRequest
-                .GetAsync(url.AbsoluteUri, GetOptions(noCache: false))
+                .GetAsync(url.AbsoluteUri, SiteFetch.Options(noCache: false))
                 .ConfigureAwait(false);
             await using (response.ConfigureAwait(false))
             {
-                return ScreenWrapper.Parse(await BodyAsync(response, url, MaxWrapperBytes).ConfigureAwait(false));
+                return ScreenWrapper.Parse(await SiteFetch.BodyAsync(response, url, MaxWrapperBytes).ConfigureAwait(false));
             }
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)

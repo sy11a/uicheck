@@ -305,6 +305,16 @@ public sealed partial class FixtureServer : IAsyncDisposable
         await Respond(context, 404, "text/plain; charset=utf-8").WriteAsync("not found", Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
     }
 
+    // Tells whether the request carries the cookie of a valid login session.
+    internal bool SignedIn(HttpContext context)
+    {
+        string? cookie = context.Request.Cookies[LoginCookie];
+        lock (_lock)
+        {
+            return cookie is not null && _sessions.Contains(cookie);
+        }
+    }
+
     public Task DeployAsync()
     {
         _ = NextBuild();
@@ -600,7 +610,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     // and the screen with real-shaped actions with the routes its toolbar posts to.
     private async Task<bool> HandleLoadingScreenAsync(HttpContext context)
     {
-        if (_faults.ServeSideScreen(context.Request.Method, context.Request.Path.Value ?? "/", ScreenBuildDelay)
+        if (_faults.ServeSideScreen(context.Request.Method, context.Request.Path.Value ?? "/", RequestRecord.IsPageLoad(context.Request), ScreenBuildDelay)
             is not (int status, string body, string contentType))
         {
             return false;

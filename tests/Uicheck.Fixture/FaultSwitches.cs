@@ -18,10 +18,14 @@ namespace Uicheck.Fixture;
 // - /__move-field-stale: TS301000 shows Ship Via on the tab Totals (edTotals-ShipVia) with a new value, and keeps a stale
 //   copy with the old value on Shipping (edShipping-ShipVia).
 // - /__swap-action: the Save button of TB301000 posts to the route of Hold.
-// - /__alternate: External Ref of FV301000 is EXT-1 on odd loads, EXT-2 on even ones.
+// - /__alternate: External Ref of FV301000 is EXT-1 on odd loads, EXT-2 on even ones. A load is a page load of the
+//   browser (RequestRecord.IsPageLoad); another GET of the page (a fetch of the browser context that reads the page
+//   without showing it) moves nothing and gets the page as it is off.
 // - /__turn-late?ms=N: Customer Order of FV301000 shows PO-00 at load and PO-77 N ms later.
 // - /__cut-save: the save of TB301000 applies its posted fields, then its connection is cut before any answer; the page
 //   shows the applied values from then on.
+// - /__sitemap-add, /__sitemap-shadow, /__sitemap-500, /__sitemap-big: the site map of the dashboards (DashboardScreen), which this class
+//   holds and serves in front of the screens.
 internal sealed class FaultSwitches
 {
     public const string LoginHome = "/__login/home";
@@ -39,6 +43,9 @@ internal sealed class FaultSwitches
 
     private readonly Lock _lock = new();
     private readonly FixtureServer _server;
+
+    // The site map of the dashboards and its switches.
+    private readonly DashboardScreen _dashboards = new();
     private readonly HashSet<string> _failedScreens = [with(StringComparer.Ordinal)];
     private readonly Dictionary<string, string> _landed = [with(StringComparer.Ordinal)];
     private TimeSpan _stallDelay;
@@ -162,6 +169,14 @@ internal sealed class FaultSwitches
         }
     }
 
+    public void AddLateDashboard() => _dashboards.AddLate();
+
+    public void ShadowScreen() => _dashboards.Shadow();
+
+    public void FailSiteMap() => _dashboards.Fail();
+
+    public void PadSiteMap() => _dashboards.Pad();
+
     public void CutSaveAnswer()
     {
         lock (_lock)
@@ -189,20 +204,23 @@ internal sealed class FaultSwitches
             _saveAnswerCut = false;
             _landed.Clear();
         }
+
+        _dashboards.Reset();
     }
 
     // A side screen (SideScreens) of the request with the switches of now: the status, the body and the content type, or
     // null when no side screen has the path.
-    public (int Status, string Body, string ContentType)? ServeSideScreen(string method, string path, TimeSpan buildDelay) =>
-        SideScreens.Serve(method, path, buildDelay, ScreenFaultsFor(method, path));
+    public (int Status, string Body, string ContentType)? ServeSideScreen(string method, string path, bool pageLoad, TimeSpan buildDelay) =>
+        SideScreens.Serve(method, path, buildDelay, ScreenFaultsFor(method, path, pageLoad));
 
-    // The switches of the side screens for this request; a GET of FV301000 while the value alternates counts a load.
-    private ScreenFaults ScreenFaultsFor(string method, string path)
+    // The switches of the side screens for this request; a page load of FV301000 while the value alternates counts a
+    // load.
+    private ScreenFaults ScreenFaultsFor(string method, string path, bool pageLoad)
     {
         lock (_lock)
         {
             bool? odd = null;
-            if (_valueAlternates && HttpMethods.IsGet(method) && path is FieldValueScreen.PagePath)
+            if (_valueAlternates && pageLoad && HttpMethods.IsGet(method) && path is FieldValueScreen.PagePath)
             {
                 _alternateLoads++;
                 odd = _alternateLoads % 2 is 1;
@@ -244,6 +262,11 @@ internal sealed class FaultSwitches
         if (path is StallPath)
         {
             await StallAsync(context).ConfigureAwait(false);
+            return true;
+        }
+
+        if (await _dashboards.HandleAsync(context, _server.SignedIn(context)).ConfigureAwait(false))
+        {
             return true;
         }
 
@@ -294,7 +317,7 @@ internal sealed class FaultSwitches
         };
         if (set is null)
         {
-            return false;
+            return await _dashboards.HandleSwitchAsync(context, path).ConfigureAwait(false);
         }
 
         (int status, string body) = set.Value ? (200, "{}") : (400, "{\"status\":\"Error\"}");

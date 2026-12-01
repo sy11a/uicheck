@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Uicheck.Core.Sites;
 
 namespace Uicheck.Acuui;
 
@@ -17,6 +18,10 @@ internal static partial class ScreenAddress
 
     // The name of the query value that names the screen of the shell.
     private const string ScreenIdKey = "ScreenId";
+
+    // The page of the dashboards under the root, and the query key that names the dashboard.
+    private const string DashboardFile = "Scripts/Screens/Dashboard.html";
+    private const string DashboardKey = "id";
 
     /// <summary>
     /// Tells whether the text is a screen id, for example <c>SO301000</c>.
@@ -196,10 +201,147 @@ internal static partial class ScreenAddress
         return (screen, string.Join('&', rest));
     }
 
+    /// <summary>
+    /// The URL of the site map of the site: <c>frameset/sitemap</c> under the root of the
+    /// application of the site (the root of <see cref="WrapperUrl"/>).
+    /// </summary>
+    /// <param name="site">The base URL of the site.</param>
+    /// <returns>The URL of the site map.</returns>
+    public static Uri SiteMapUrl(Uri site)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        return new Uri(Root(site) + "frameset/sitemap");
+    }
+
+    /// <summary>
+    /// The path of the page of the dashboards: <c>Scripts/Screens/Dashboard.html</c> under the
+    /// root of the application of the site (the root of <see cref="WrapperUrl"/>), without the
+    /// authority, for example <c>/AcuDemo/Scripts/Screens/Dashboard.html</c>.
+    /// </summary>
+    /// <param name="site">The base URL of the site.</param>
+    /// <returns>The path, starting with a slash.</returns>
+    public static string DashboardPath(Uri site)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        return RootPath(site) + DashboardFile;
+    }
+
+    /// <summary>
+    /// The URL of a dashboard: <see cref="DashboardPath"/> on the origin of the site, with the
+    /// one query key <c>id</c> that holds the GUID in its lower-case <c>D</c> form. The layer
+    /// builds it from a GUID it parsed; no URL of the site map or of the agent is opened as it is.
+    /// </summary>
+    /// <param name="site">The base URL of the site.</param>
+    /// <param name="dashboard">The GUID of the dashboard.</param>
+    /// <returns>The URL of the dashboard.</returns>
+    public static Uri DashboardUrl(Uri site, Guid dashboard)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        return new Uri(
+            site.GetLeftPart(UriPartial.Authority) + DashboardPath(site) + "?" + DashboardKey + "="
+            + dashboard.ToString("D", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// The dashboard of a URL: an absolute URL on the origin of the site whose path is
+    /// <see cref="DashboardPath"/> (compared ignoring case) and whose query holds exactly one key
+    /// <c>id</c> (the name in any case) with a GUID in the <c>D</c> form. Other keys of the query
+    /// change nothing.
+    /// </summary>
+    /// <param name="url">The URL.</param>
+    /// <param name="site">The base URL of the site.</param>
+    /// <returns>The GUID of the dashboard, or null when the URL is not one of a dashboard of the site.</returns>
+    public static Guid? DashboardFromUrl(Uri? url, Uri site)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        return url is not null && IsDashboardPage(url, site) ? DashboardQuery(url.Query, out _) : null;
+    }
+
+    /// <summary>
+    /// The dashboard of an open target typed as the URL of the page of the dashboards:
+    /// <c>Scripts/Screens/Dashboard.html?id=&lt;GUID&gt;</c>, relative to the root of the
+    /// application of the site, path-absolute, or absolute on the origin of the site. The path
+    /// is compared ignoring case; the fragment is dropped.
+    /// </summary>
+    /// <param name="site">The base URL of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <returns>Null when the text is not the page of the dashboards of the site; otherwise the
+    /// GUID (null when the query does not hold exactly one <c>id</c> with a GUID) and whether
+    /// the query held other keys.</returns>
+    public static (Guid? Dashboard, bool OtherKeys)? DashboardTarget(Uri site, string? text)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        if (string.IsNullOrEmpty(text)
+            || text.StartsWith("//", StringComparison.Ordinal)
+            || text.Contains('\\', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        Uri? url;
+        if (text.Contains("://", StringComparison.Ordinal))
+        {
+            _ = Uri.TryCreate(text, UriKind.Absolute, out url);
+        }
+        else
+        {
+            // A relative target belongs to the root of the application, whatever page the
+            // base URL names.
+            _ = Uri.TryCreate(new Uri(Root(site)), text, out url);
+        }
+
+        if (url is null || !IsDashboardPage(url, site))
+        {
+            return null;
+        }
+
+        Guid? dashboard = DashboardQuery(url.Query, out bool otherKeys);
+        return (dashboard, otherKeys);
+    }
+
+    // Tells whether an absolute URL is the page of the dashboards of the site: an http or https
+    // URL on the origin of the site, without userinfo, whose path is the dashboard path.
+    private static bool IsDashboardPage(Uri url, Uri site)
+    {
+        return url.IsAbsoluteUri
+            && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps)
+            && url.UserInfo.Length is 0
+            && SiteOrigin.Same(url, site)
+            && string.Equals(url.AbsolutePath, DashboardPath(site), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The GUID of the query of a dashboard: exactly one key id (the name in any case) whose
+    // value is a GUID in the D form; null for no id, a repeated id or another value. Tells
+    // whether the query held other keys.
+    private static Guid? DashboardQuery(string query, out bool otherKeys)
+    {
+        otherKeys = false;
+        string text = query.StartsWith('?') ? query[1..] : query;
+        string? value = null;
+        int ids = 0;
+        foreach (string pair in text.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!string.Equals(Key(pair), DashboardKey, StringComparison.OrdinalIgnoreCase))
+            {
+                otherKeys = true;
+                continue;
+            }
+
+            ids++;
+            int split = pair.IndexOf('=', StringComparison.Ordinal);
+            value = split < 0 ? null : pair[(split + 1)..];
+        }
+
+        return ids is 1 && Guid.TryParseExact(value, "D", out Guid dashboard) ? dashboard : null;
+    }
+
     // The root of the application of the site, with the authority: the path of the base URL,
     // a directory whether it ends with a slash or not, without the tail of a screen or the
     // shell. It ends with a slash.
-    private static string Root(Uri site)
+    private static string Root(Uri site) => site.GetLeftPart(UriPartial.Authority) + RootPath(site);
+
+    // The path of the root of the application of the site (Root without the authority).
+    private static string RootPath(Uri site)
     {
         List<string> parts = [.. site.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)];
         int tail = parts.Count switch
@@ -211,8 +353,7 @@ internal static partial class ScreenAddress
             _ => 0,
         };
         parts.RemoveRange(parts.Count - tail, tail);
-        string root = parts.Count is 0 ? "/" : "/" + string.Join('/', parts) + "/";
-        return site.GetLeftPart(UriPartial.Authority) + root;
+        return parts.Count is 0 ? "/" : "/" + string.Join('/', parts) + "/";
     }
 
     // The name of a pair of a query: the text before its '=', or the whole pair.

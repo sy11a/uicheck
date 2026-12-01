@@ -77,7 +77,8 @@ public sealed partial class FixtureServer
 
     /// <summary>
     /// From now on External Ref of FV301000 is EXT-1 on the odd loads of the page and EXT-2 on the even ones, counted
-    /// from here. The route is POST /__alternate.
+    /// from here. A load is a page load of the browser (Sec-Fetch-Mode navigate, Sec-Fetch-Dest document); any other GET
+    /// of the page counts nothing and shows EXT-1. The route is POST /__alternate.
     /// </summary>
     public Task AlternateValueAsync()
     {

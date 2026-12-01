@@ -74,6 +74,17 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         return await response.Content.ReadAsStringAsync(Ct);
     }
 
+    // The body of a page load of the path by a browser (a document navigation), which must be 200.
+    private async Task<string> LoadAsync(string path)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Get, Rel(path));
+        request.Headers.Add("Sec-Fetch-Mode", "navigate");
+        request.Headers.Add("Sec-Fetch-Dest", "document");
+        using HttpResponseMessage response = await _http.SendAsync(request, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStringAsync(Ct);
+    }
+
     // The time a GET of the path takes until its whole answer, which must be 200.
     private async Task<TimeSpan> TimedGetAsync(string path)
     {
@@ -348,26 +359,27 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(off, after);
     }
 
-    // 7. A value that alternates per load: External Ref is EXT-1 on odd loads and EXT-2 on even ones while on.
+    // 7. A value that alternates per load: External Ref is EXT-1 on odd loads and EXT-2 on even ones while on. A load is
+    // a page load of the browser (a document navigation).
     [Fact]
     public async Task AlternateValue_ExternalRefAlternatesPerLoadWhileOnAsync()
     {
-        string off = await PageAsync(FieldPage);
-        string offAgain = await PageAsync(FieldPage);
+        string off = await LoadAsync(FieldPage);
+        string offAgain = await LoadAsync(FieldPage);
 
         await _server.AlternateValueAsync();
         List<string> on = [];
         for (int load = 0; load < 4; load++)
         {
-            on.Add(ExternalRefValue.Match(await PageAsync(FieldPage)).Groups["v"].Value);
+            on.Add(ExternalRefValue.Match(await LoadAsync(FieldPage)).Groups["v"].Value);
         }
 
         HttpStatusCode reset = await PostStatusAsync("/__reset");
-        string after = await PageAsync(FieldPage);
-        string afterAgain = await PageAsync(FieldPage);
+        string after = await LoadAsync(FieldPage);
+        string afterAgain = await LoadAsync(FieldPage);
         HttpStatusCode route = await PostStatusAsync("/__alternate");
-        string routeFirst = ExternalRefValue.Match(await PageAsync(FieldPage)).Groups["v"].Value;
-        string routeSecond = ExternalRefValue.Match(await PageAsync(FieldPage)).Groups["v"].Value;
+        string routeFirst = ExternalRefValue.Match(await LoadAsync(FieldPage)).Groups["v"].Value;
+        string routeSecond = ExternalRefValue.Match(await LoadAsync(FieldPage)).Groups["v"].Value;
 
         Assert.Equal("EXT-1", ExternalRefValue.Match(off).Groups["v"].Value);
         Assert.Equal(off, offAgain);
@@ -378,6 +390,27 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, route);
         Assert.Equal("EXT-1", routeFirst);
         Assert.Equal("EXT-2", routeSecond);
+    }
+
+    // A GET of the page that is no page load (a fetch of the browser context, which reads the page without showing it)
+    // moves the alternation by nothing and shows the value of the switch off; the page loads around it alternate as if
+    // it had not come.
+    [Fact]
+    public async Task AlternateValue_AGetThatIsNoPageLoad_CountsNoLoadAsync()
+    {
+        await _server.AlternateValueAsync();
+
+        string first = ExternalRefValue.Match(await LoadAsync(FieldPage)).Groups["v"].Value;
+        string fetched = ExternalRefValue.Match(await PageAsync(FieldPage)).Groups["v"].Value;
+        string fetchedAgain = ExternalRefValue.Match(await PageAsync(FieldPage)).Groups["v"].Value;
+        string second = ExternalRefValue.Match(await LoadAsync(FieldPage)).Groups["v"].Value;
+        string third = ExternalRefValue.Match(await LoadAsync(FieldPage)).Groups["v"].Value;
+
+        Assert.Equal(("EXT-1", "EXT-2", "EXT-1"), (first, second, third));
+        Assert.Equal(("EXT-1", "EXT-1"), (fetched, fetchedAgain));
+        Assert.Equal(
+            [true, false, false, true, true],
+            _server.RequestLog.Where(request => request.Path is FieldPage).Select(request => request.Navigation));
     }
 
     // 8. A value that turns right after N ms: Customer Order is PO-00 at load and the page sets PO-77 N ms later. The
@@ -486,8 +519,8 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         Assert.Equal(TimeSpan.Zero, _server.StallDelay);
         Assert.Equal(HttpStatusCode.OK, await GetStatusAsync("/screen/AR301000"));
         Assert.Equal(HttpStatusCode.OK, await GetStatusAsync("/screen/SO301000"));
-        Assert.Equal(field, await PageAsync(FieldPage));
-        Assert.Equal(field, await PageAsync(FieldPage));
+        Assert.Equal(field, await LoadAsync(FieldPage));
+        Assert.Equal(field, await LoadAsync(FieldPage));
         Assert.Equal(tab, await PageAsync(TabPage));
         Assert.Equal(toolbar, await PageAsync(ToolbarPage));
     }
