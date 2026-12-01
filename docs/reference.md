@@ -1,9 +1,9 @@
 # uicheck reference
 
 This is the reference for the files you write for `uicheck` and the files it writes back: the site profiles in
-`sites.json`, plan files (`uicheck plan run`), check files (`uicheck check run`, `uicheck check report`), and the
-reason words and exit codes they report. For the commands themselves and the address forms, see `README.md` and the
-agent guide (`SKILL.md`, `SKILL.acuui.md`).
+`sites.json`, plan files (`uicheck plan run`), check files (`uicheck check run`, `uicheck check report`), the
+reason words and exit codes they report, and what the `acuui` layer does on an Acumatica dashboard. For the commands
+themselves and the other address forms, see `README.md` and the agent guide (`SKILL.md`, `SKILL.acuui.md`).
 
 Conventions used below:
 
@@ -173,7 +173,7 @@ or `takes a whole number`).
 | `within_s` | `get net errors find cache` | number, > 0 and <= 30 | Not a comparison: the read is retried every 250 ms until it passes or the time is up. |
 | `value` | `get` | string | The answer is one quote whose unquoted text equals it exactly. A cut quote never equals (why `cut`). |
 | `not` | `get` | string | The quoted text is not exactly this. May be combined with one of the next four. |
-| `num` | `get` | number | The quoted text, parsed as an invariant decimal with `,` separators dropped, is within `tol` of it. |
+| `num` | `get` | number | The quoted text, read as a shown number (below), is within `tol` of it. |
 | `tol` | `get` | number >= 0 | Tolerance of `num` (default 0). Only together with `num`. |
 | `rows` / `min_rows` | `get` | whole number >= 0 | A grid read answered exactly / at least `N rows`. |
 | `status` | `net` | whole number 100-599 | At least one request matched and every listed match has this status. |
@@ -186,6 +186,20 @@ or `takes a whole number`).
 
 A `get` compares at most one of `value`, `num`, `rows`, `min_rows`. `value` and `not` (for `get` and `net`) may hold
 placeholders.
+
+How `num` reads the quoted text: an invariant decimal with an optional leading ASCII `+` or `-`, with every `,`
+dropped, and with at most one suffix written right after the number (no space between):
+
+| Shown | Read as |
+|---|---|
+| `249,900`, `+20`, `-0.05` | 249900, 20, -0.05 |
+| `-45%`, `0%` | -45, 0: the number as shown, not divided by 100, and exact |
+| `24.99K`, `1.2M`, `3B` (upper case only) | A range: the number times 10^3, 10^6 or 10^9, plus or minus half a unit of its last shown digit. `24.99K` is 24985-24995, `1.2M` is 1,150,000-1,250,000. |
+| `24.99 K`, `K`, `%`, `20%%`, `1e3`, `−45%` (U+2212), another group separator | not a number (why `num`) |
+
+A compact number passes only when its whole range lies within `num` +- `tol`: `"num": 1200000, "tol": 50000` passes
+on `1.2M`, and with `tol` 0 a compact number never passes. The `want` of a failed step is written as before
+(`120.5 ±0.01`).
 
 How a step is judged: when the step's exit equals `expect.exit`, or `exit` is not given and the exit is 0 or 1, the
 content keys decide (with no content keys, the exit must be 0). So `errors`, `find` and `cache`, which answer exit 1
@@ -590,7 +604,208 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `untriaged` | The plan run failed internally; see `check failed: <kind>`. |
 | any step word | The first non-pass's own word, for `blocked` (env-terminal, grounding), `usage`, and env-transient words other than the `site-*` ones when attempts were used up. |
 
-## 5. Worked examples
+## 5. Dashboards (`acuui`)
+
+On a site whose profile has `"layer": "acuui"`, the layer opens Modern UI dashboards, waits until a dashboard is
+ready, and reads its widgets with `Widget[...]` addresses. A dashboard is shown by the page
+`<root>Scripts/Screens/Dashboard.html?id=<GUID>`, where `<root>` is the application root of the site: the path of
+`baseUrl` taken as a directory, without a screen or `Main` at its end (for example `/AcuDemo/`). `map` does not read a
+dashboard, and the rows and cells of a widget are not read yet.
+
+### Opening a dashboard
+
+| Target | What `open` does |
+|---|---|
+| A screen id: `DB000031`, `DB000031?<query>`, `Main?ScreenId=DB000031` | Resolved as below: the screen itself, or the dashboard the site map lists for the id. |
+| The dashboard page: `Scripts/Screens/Dashboard.html?id=<GUID>` relative to the application root, path-absolute (`/AcuDemo/Scripts/Screens/Dashboard.html?id=<GUID>`), or absolute on the origin of the site | That dashboard. The path is compared ignoring case and the fragment is ignored. The query must hold exactly one `id` (the name in any case) with a GUID in the 8-4-4-4-12 form. |
+
+The layer builds the URL it opens itself, `<root>Scripts/Screens/Dashboard.html?id=<guid>` with the GUID in lower
+case; it never opens a URL of the site map or of the target as written. Any query other than the `id` is dropped.
+
+A screen id is resolved in this order:
+
+1. An id a probe has found served opens as a screen. An id the site map read earlier lists as a dashboard opens that
+   dashboard without a probe.
+2. A probe: `GET <root>Scripts/Screens/<id>.html` through the browser context of the session (so with the login),
+   following no redirect, for at most 10 s; the body is not read, the page stays where it is, and `net` does not list
+   the probe. A 2xx answer opens the screen and the id is remembered as a screen for the life of the host. A 404 goes
+   to step 3. Any other answer, or none, opens the screen as before, and the open answer shows what the site said.
+3. The site map: `GET <root>frameset/sitemap` through the same context, without cache and following no redirect. One
+   dashboard for the id opens it. A node of the id that is no dashboard opens the screen as before (its `status=404`
+   shows). Otherwise the open answers one of the lines below and the page goes nowhere.
+
+The site map is kept for the life of the host. An id it does not list makes it read once more, unless it was read less
+than 10 s ago; a read that failed is not tried again for 10 s (`site map not readable`). The map is data of the site
+and read within bounds: at most 8 MiB, 64 levels deep and 100,000 objects. An answer that is not a success or comes
+from another origin, a body beyond the bounds, not JSON, with a node property given twice in one object, or with no
+node at all is not readable. Any JSON object with the string properties `screenID` and `url` is a node (`title` is
+optional and cut to 256 characters); a `screenID` that is not a screen id (`A-Z 0-9`, 6-10 characters) is skipped. A
+node whose `url` names `Dashboard.html` (any case) is a dashboard only when that URL is path-absolute, or an absolute
+`http`/`https` URL without user or password, on the origin of the site, its path is
+`<root>Scripts/Screens/Dashboard.html` (any case), and its query holds exactly one `id` with a GUID. A `url` with `//`
+at its start, `\`, `~`, white space or control characters, more than 2,048 characters, or `Dashboard.html` written
+only in percent escapes is refused, and so is the id.
+
+The answer line of an open is `opened <target>[ status=<n>][ build=p"..."][ <tag>][; <note>]`:
+
+```text
+opened DB000031 dashboard=p"Controller" guid=00000000-0000-0000-0000-000000049984
+```
+
+- A target typed as a name shows as typed up to its `?` (`DB000031`; `Main` for `Main?ScreenId=DB000031`); a URL
+  shows as its scheme, host, port and path.
+- The tag of a dashboard is `dashboard=p"<title>" guid=<GUID>`, with the title from the site map (quoted, cut to 80
+  characters, every `=` in it written as `\u003d`), or `dashboard=unknown guid=<GUID>` when the site map does
+  not list the GUID or could not be read. A tag longer than 256 characters is left out.
+- Notes: `query dropped: a dashboard takes only its id` when the target held a query; `opened the screen, not the
+  shell` for a `Main?ScreenId=` target; both, joined by `; `, when both hold.
+- The dashboard page has no build marker of the layer: `build=` appears only when the profile has `build.page`.
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `a dashboard URL needs one id=<GUID>` | 2 | `usage` |
+| `no screen or dashboard for <id>` | 3 | `site` |
+| `site map not readable` | 3 | `site` |
+| `dashboard url refused: <id>` | 3 | `site` |
+| `site map holds <n> dashboards for <id>` | 3 | `site` |
+| `opened ...; screen not ready: <id> after 20s` | 4 | `timeout` |
+
+### When a dashboard is ready
+
+`open`, `find` and every command that takes an address (`get`, `set`, `act`, `shot`, `tree` with a region) first wait
+until the dashboard of the page is ready, for at most 20 s. The wait runs before the address is looked at. The
+layer follows every page of the session from its start: a navigation of the main frame to the dashboard page with one
+`id` names the dashboard, the page dropping its query in place keeps it, and any other navigation clears it. A page
+the layer did not see navigate is named by the URL its document was loaded with. The dashboard is ready when all three
+rules hold, in this order; when one fails, the wait starts over at the first:
+
+1. **The page.** A `qp-dashboard-container` is there, `#dashboard-container` holds at least one
+   `DashboardWidget-<GUID>` element, no loader (`qp-loader-indicator`) in it is shown, and no shown stock grid in it
+   has its content table with no data row and no empty message shown. A loader or grid that is not shown never holds
+   the wait. A dashboard with no widget is never ready.
+2. **The dashboard's own requests.** None of the page's requests to `<root>ui/dashboards/<GUID>` (the end of the path
+   or a `/` after it) or `<root>ui/dashboard/<GUID>/...` on the origin of the site is on its way. A request leaves the
+   count when it finished or failed, or 2 s after its response came when the browser never reports it finished.
+   Requests to other paths are not counted.
+3. **Quiet.** The text of `#dashboard-container`, its widget count and its row count read the same three times,
+   150 ms apart, and no request of rule 2 is on its way after the third read.
+
+When the 20 s pass first, the answer is `screen not ready: <id> after 20s`, or `screen not ready: dashboard <GUID>
+after 20s` when no screen id is known (exit 4, why `not-ready` in a check, `timeout` in a plain plan run). The wait
+fails closed in two cases, which both end so:
+
+- The layer started to follow the page after its document had begun loading, so requests may have started unseen.
+  Such a page is never ready until it loads a new document: open the dashboard again.
+- More than 4,096 requests of the dashboard are on their way at once. The count is never trusted again until the page
+  shows another dashboard.
+
+A page on the dashboard page whose dashboard the layer cannot name is not waited for; a widget address on it answers
+`dashboard not identified: open it again`. A page that leaves the dashboard page during the wait has nothing to wait
+for.
+
+The residual risk: the layer knows no widget types. A widget that shows a value of its own (for example `0`) before
+its data arrives, with no loader shown and no request of rule 2 on its way (its data comes from another path, or its
+request starts after the quiet reads), can be read before its data, and `get` then answers that value with exit 0. The
+guards a check author has: expect the specific value the widget must show (`value`, or `num` with a `tol`), with
+`within_s` so the read retries until it shows; read the server's answer with a `net` expectation on the request that
+carries the widget's data (in a check, as a `net` route: a check with no second route never reaches `verified-pass`);
+and read the widget again later in the plan. An expected value that equals what the widget shows before its data (an
+expected `0`) is proven only by the `net` expectation.
+
+### Widget addresses
+
+```text
+address   = "Widget[" key "]" [ row cell ]
+key       = string | "#" guid
+row       = "[" ( index | string ) "]"
+cell      = "." column [ "@" attribute ]
+attribute = "title" | "aria-label"
+column    = word | string
+word      = ASCII letter { ASCII letter | digit | "_" }
+index     = 1-999999999, no leading zero
+string    = "'" ... "'" | '"' ... '"', with the escapes \' \" \\
+guid      = 8-4-4-4-12 hexadecimal digits, either case
+```
+
+- `Widget` is case-sensitive. A text that does not start with `Widget[` followed at once by `'`, `"`, `#` or `]` is
+  not a widget address, and the other addresses of the layer and the core take it (`Widget[2].Current` stays a
+  `View[row].Field` address).
+- An address is at most 256 characters, with no white space outside its strings and nothing after its end. A string
+  (after its escapes) and a bare column are each 1-128 characters and not blank. A string holds no control or format
+  character, no line or paragraph separator and no lone surrogate. Lengths count UTF-16 units: a character outside
+  the Basic Multilingual Plane counts 2.
+- A caption is the `title` of the widget's `DashboardWidgetCaption-<GUID>` element. The caption of the address and of
+  the page are compared trimmed, with every run of white space as one space, and case-sensitive. A caption longer than
+  128 characters can be named only by its GUID. A GUID is compared as a GUID, in either case.
+- Rows, columns and attributes are parsed, but no widget's rows are read yet (see the answers below).
+- An ask can be answered with a widget address.
+
+Quote an address for the shell: `uicheck get 'Widget["Recent Bills"]'` or `uicheck get "Widget['Recent Bills']"`; in
+a plan the `addr` is written as it is, `"addr": "Widget['Recent Bills']"`.
+
+| Text | Result |
+|---|---|
+| `Widget['Recent Bills']`, `Widget["Recent Bills"]` | the widget by its caption |
+| `Widget[#0f8fad5b-d9cb-469f-a165-70867728950e]` | the widget by its GUID |
+| `Widget['It\'s "big"']`, `Widget["Sales & Margin"]` | accepted (an escape; `&` inside a string) |
+| `Widget['Recent Bills'][3].Amount`, `Widget['Recent Bills']['AP000123'].'Due Date'`, `Widget['Recent Bills'][1].Amount@title`, `...Amount@aria-label` | accepted; rows are not read yet |
+| `Widget[2].Current`, `Widget`, `widget['a']`, `Widget[ 'a']` | not a widget address |
+| `Widget[]`, `Widget['']`, `Widget['  ']` | `empty caption` |
+| `Widget[#1234]` | `not a GUID` |
+| `Widget['a'`, `Widget[#<GUID>` | `no ] after the widget` |
+| `Widget['a'] `, `Widget['a']x` | `text after the address` |
+| `Widget['a'].Amount`, `Widget['a']@title` | `a column or attribute needs a row` |
+| `Widget['a']@parameters`, `Widget['a']@filters`, `Widget['a'][1].X@state` | `not in v1` |
+| `Widget['a'][x].X` | `a row is an index from 1 or a quoted name` |
+| `Widget['a'][0].X`, `Widget['a'][1234567890].X` | `index outside 1-999999999` |
+| `Widget['a']['  '].X` | `empty row name` |
+| `Widget['a'][1.X` | `no ] after the row` |
+| `Widget['a']['b']`, `Widget['a'][2]` | `a row needs .Column` |
+| `Widget['a'][1]@title` | `an attribute follows a column` |
+| `Widget['a'][1].`, `Widget['a'][1].''` | `empty column` |
+| `Widget['a'][1].1st` | `a bare column starts with a letter` |
+| a bare column of 129 characters | `a column is over 128 characters` |
+| `Widget['a'][1].X@class` | `attribute not in v1: title or aria-label` |
+| `Widget['unclosed]` | `bad string: no closing quote` |
+| `Widget['a\x']` | `bad string: an escape is \' \" or \\` |
+| a string with a control or format character | `bad string: a control or format character` |
+| a string of 129 characters | `bad string: over 128 characters` |
+| an address of 257 characters | `over 256 characters` |
+
+A refused address answers `bad widget address: <reason>` (exit 2) and never becomes a text search of the core.
+
+What the commands get, once the dashboard is ready and the address names one shown widget:
+
+- `get Widget[...]` answers the widget's visible text as one quote, `p"..."`: the text of its content without the
+  caption, white space collapsed, cut to 80 characters (`…(+N)`). A KPI tile gives its value, a chart its visible
+  labels. The widget's type plays no part, and a widget that holds a table answers its text too.
+- `shot Widget[...]` takes a picture of the widget element (`#dashboard-container [id="DashboardWidget-<GUID>"]`).
+- `act` and `set` take no widget address; `shot` takes no attribute address.
+- On the dashboard page, a bare word and an action name go to the core as on any page; a field address answers
+  `unknown field` (below).
+
+The layer reads the first 200 widgets of a dashboard; an element whose id holds no GUID is skipped. A widget with no
+caption, no text and no table is an empty slot and is never named. A widget is shown when its element and its content
+element are both visible.
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `bad widget address: <reason>` | 2 | `usage` |
+| `act takes no widget address in v1`, `set takes no widget address in v1` | 2 | `usage` |
+| `shot takes no attribute address` | 2 | `usage` |
+| `not a dashboard page: <addr>` (the page is not the dashboard page) | 2 | `usage` |
+| `dashboard not identified: open it again` | 3 | `site` |
+| `screen not ready: <id> after 20s`, `screen not ready: dashboard <GUID> after 20s` | 4 | `not-ready` (`timeout` in a plain plan run) |
+| `not found: <addr> (no such widget)` | 1 | `miss` (files an ask) |
+| `<n> widgets match <addr>: #<GUID> #<GUID> ... (ambiguous)` (at most 8 GUIDs, then `+<k> more`) | 2 | `ambiguous` (`usage` in a plain plan run) |
+| `not shown: <addr>` | 1 | `hidden` (files an ask) |
+| `widget rows not read yet: <addr>` (a row address on a widget that holds a table) | 2 | `usage` |
+| `not found: <addr> (no rows)` (a row address on a widget without a table) | 1 | `miss` (files an ask) |
+| `unknown field: <addr> (a dashboard has no fields; use Widget[...])` | 1 | `miss` (files an ask) |
+
+Two widgets of one caption are ambiguous even when one of them is not shown; the `#<GUID>` form names one of them.
+
+## 6. Worked examples
 
 ### A site profile with `build`
 
