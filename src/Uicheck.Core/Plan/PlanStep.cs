@@ -36,15 +36,21 @@ internal sealed class PlanStep
     // changes nothing on the server; null otherwise (a plan run refuses the key).
     internal string? Effect { get; init; }
 
-    // Tells whether the step only reads.
-    internal bool IsRead => PlanContract.Reads.Contains(Command, StringComparer.Ordinal);
+    // Tells whether the step only reads: a switch of the tab only changes which tab the next
+    // steps read.
+    internal bool IsRead => PlanContract.Reads.Contains(Command, StringComparer.Ordinal) && !ChangesTabs;
 
-    // Tells whether the step writes: a set, or an act or a press (a key may save, delete or
-    // cancel) its author did not mark "effect": "read". Never inferred.
-    internal bool IsWrite => Command is "set" || (Command is "act" or "press" && Effect is not "read");
+    // Tells whether the step writes: a set, an act or a press (a key may save, delete or
+    // cancel) its author did not mark "effect": "read", or a tab step that opens a tab (it loads
+    // a page of the site) or closes one (the page may tell the site it goes). Never inferred.
+    internal bool IsWrite => Command is "set" || (Command is "act" or "press" && Effect is not "read") || ChangesTabs;
+
+    // Tells whether the step is a tab step that opens or closes a tab.
+    internal bool ChangesTabs => Command is "tab" && Value is "new" or "close";
 
     // The words of the step as a command line: the command, then "--" and the fields, so no
-    // field is ever read as an option.
+    // field is ever read as an option. A press and a tab step give their value first, then their
+    // address (the key, then the element; new or close, then the target or the tab).
     internal string[] Words()
     {
         List<string> fields = [];
@@ -74,7 +80,7 @@ internal sealed class PlanStep
                     break;
                 }
 
-            case "press":
+            case "press" or "tab":
                 {
                     fields.Add(Value!);
                     if (Addr is not null)

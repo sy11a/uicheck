@@ -58,6 +58,13 @@ public interface ISessionBrowser : IDisposable
     void Reset();
 
     /// <summary>
+    /// The answer of a command while the current tab of the session is gone and other tabs are
+    /// open; null when the commands may run. A browser without tabs has none.
+    /// </summary>
+    /// <returns>The answer; null when the commands may run.</returns>
+    Answer? CurrentClosed() => null;
+
+    /// <summary>
     /// Takes the browser out of its session and closes it. The close holds the queue of the
     /// host: it is waited for a short time only, or until the token stops the wait, and goes
     /// on alone after it. A browser without a close of its own is disposed.

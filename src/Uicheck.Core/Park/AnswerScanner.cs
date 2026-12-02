@@ -116,6 +116,27 @@ internal sealed class AnswerScanner
         return true;
     }
 
+    // Reads a run of plain marks: the characters up to a space, a semicolon, a double quote,
+    // the start of a quote of page text or the end. Null when the run is empty.
+    internal string? Plain()
+    {
+        int index = _at;
+        while (index < _text.Length && _text[index] is not (' ' or ';' or '"')
+            && !_text.AsSpan(index).StartsWith(QuoteStart, StringComparison.Ordinal))
+        {
+            index++;
+        }
+
+        if (index == _at)
+        {
+            return null;
+        }
+
+        string run = _text[_at..index];
+        _at = index;
+        return run;
+    }
+
     // Reads a value: a quote of page text whole, or a word. Null when neither is there.
     internal string? QuoteOrWord() => AtQuote ? Quote() : Word();
 }

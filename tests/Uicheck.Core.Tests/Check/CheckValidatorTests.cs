@@ -47,16 +47,18 @@ public sealed class CheckValidatorTests
         Assert.Equal("check refused: verify 1: for s1 names no main step with an expectation", Refusal(json));
     }
 
-    // Verify steps are reads only: an act, a set and a press write.
+    // Verify steps are reads only: an act, a set, a press, a new tab and a closed tab write.
     [Theory]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"act\",\"addr\":\"save\"}")]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"press\",\"value\":\"Escape\"}")]
     [InlineData("{\"id\":\"v1\",\"cmd\":\"set\",\"addr\":\"Order.Description\",\"value\":\"x\"}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"tab\",\"value\":\"new\",\"addr\":\"SO301000\"}")]
+    [InlineData("{\"id\":\"v1\",\"cmd\":\"tab\",\"value\":\"close\",\"addr\":\"t1\"}")]
     public void Validate_VerifyStepThatWrites_IsRefused(string step)
     {
         string json = Doc("\"verify\":[" + Route("s2", "field", step) + "]");
 
-        Assert.Equal("check refused: verify 1: step v1 is not a read (get net errors find cache)", Refusal(json));
+        Assert.Equal("check refused: verify 1: step v1 is not a read (get net errors find cache tab)", Refusal(json));
     }
 
     // A write anywhere in a route refuses it, also behind a read.
@@ -65,7 +67,7 @@ public sealed class CheckValidatorTests
     {
         string json = Doc("\"verify\":[" + Route("s2", "field", RouteRead() + "," + Act("v2")) + "]");
 
-        Assert.Equal("check refused: verify 1: step v2 is not a read (get net errors find cache)", Refusal(json));
+        Assert.Equal("check refused: verify 1: step v2 is not a read (get net errors find cache tab)", Refusal(json));
     }
 
     // A route whose steps hold no expectation (any exit 0 agrees), only an exit, or compare only errors or cache says
@@ -319,5 +321,44 @@ public sealed class CheckValidatorTests
             + "," + Act("s3") + "," + Get("s4", "Order.Status", "Open"))));
 
         Assert.Equal(("no-before", "s4"), (check.Cap, check.CapStep));
+    }
+
+    // A new tab and a close are writes for the before-read rule: a judged read after one, with no differing read of its
+    // address before it, caps the check at no-before. A switch of the tab is no write: nothing is capped.
+    [Theory]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"tab\",\"value\":\"new\",\"addr\":\"SO301000\"}", "no-before")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"tab\",\"value\":\"close\",\"addr\":\"t1\"}", "no-before")]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"tab\",\"value\":\"t2\"}", null)]
+    public void Cap_ANewTabOrACloseBeforeAnyRead_IsNoBefore_ASwitchIsNot(string tab, string? cap)
+    {
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(Open + "," + tab + "," + Get("s3", "Order.Status", "Open"))));
+
+        Assert.Equal(cap, check.Cap);
+        Assert.Equal(cap is null ? null : "s3", check.CapStep);
+    }
+
+    // A differing read before the new tab lifts the cap, as before any write.
+    [Fact]
+    public void Cap_ADifferingReadBeforeTheNewTab_IsNone()
+    {
+        const string tab = "{\"id\":\"s3\",\"cmd\":\"tab\",\"value\":\"new\",\"addr\":\"SO301000\"}";
+
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(
+            Open + "," + Get("s2", "Order.Status", "On Hold") + "," + tab + "," + Get("s4", "Order.Status", "Open"))));
+
+        Assert.Null(check.Cap);
+    }
+
+    // A verify route may switch the tab before its read; a route of a switch alone compares nothing of the fact.
+    [Fact]
+    public void Validate_ARouteThatSwitchesTheTabThenReads_IsAccepted_ASwitchAloneIsRefused()
+    {
+        const string tab = "{\"id\":\"v1\",\"cmd\":\"tab\",\"value\":\"t2\"}";
+
+        CompiledCheck check = Compiled(Doc("\"verify\":[" + Route("s2", "field", tab + "," + RouteRead("v2")) + "]"));
+        string alone = Refusal(Doc("\"verify\":[" + Route("s2", "field", tab) + "]"));
+
+        Assert.Equal(["t2"], Assert.Single(check.Routes).Steps[0].Args);
+        Assert.Equal("check refused: verify 1: no step compares an answer of the fact (errors and cache do not count)", alone);
     }
 }

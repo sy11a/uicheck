@@ -386,7 +386,7 @@ public sealed class PlanRunner
     // stops the run (its marks are lost); before any mark it is a warning.
     private StepVerdict Verdict(PlanStep step, HostReply reply, out string line)
     {
-        line = AnswerReading.WithoutRestart(reply.Line, out bool restarted);
+        line = AnswerReading.Own(reply.Line, out bool restarted);
 
         // A restart a shot of a check met is the next step's to meet, as if no shot had run: the
         // shot never changes what the run judges.

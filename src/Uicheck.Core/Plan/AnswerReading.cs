@@ -32,6 +32,11 @@ internal static class AnswerReading
         return line;
     }
 
+    // The answer of the command itself: without the head of a restart and without the notes of
+    // the tabs at its end (TabNoteReader); restarted tells whether a head was there.
+    internal static string Own(string line, out bool restarted) =>
+        TabNoteReader.Without(WithoutRestart(line, out restarted));
+
     // The text of a get whose whole answer is one quote of page text p"...": the unescaped text,
     // and whether the quote was cut (…(+N)). Null when the answer is no such quote.
     internal static string? Quote(string line, out bool cut)

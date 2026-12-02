@@ -195,6 +195,41 @@ public sealed class CheckRouteTests : IDisposable
         Assert.DoesNotContain(Status, hosts[Reopened].Calls, StringComparer.Ordinal);
     }
 
+    // A switch of the tab reads no fact: a route whose switch fails (the tab is not open) missed, never differs, and its
+    // read is never sent; a route whose switch passes reads on and agrees.
+    [Theory]
+    [InlineData("no tab t2: open tabs t1", 2, "miss")]
+    [InlineData("switched to t2 http://h/SO301000", 0, "agree")]
+    public async Task Tab_ARouteThatSwitchesTheTab_MissesWhenTheSwitchFailsAsync(string reply, int code, string note)
+    {
+        CheckHosts hosts = Green().On("tab t2", reply, code);
+        string route = Route("s2", "field", "{\"id\":\"v1\",\"cmd\":\"tab\",\"value\":\"t2\"}," + Get("v2", "Order.StatusText", "Open"));
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(route) + "," + Limits()), hosts);
+
+        Assert.Equal(note, Assert.Single(ran.Routes).GetProperty("note").GetString());
+        Assert.Equal(note is "agree", hosts["check-c1-1"].Calls.Contains(StatusText, StringComparer.Ordinal));
+        if (note is not "miss")
+        {
+            return;
+        }
+
+        AssertRouteMiss(ran);
+    }
+
+    // The notes of the tabs at the end of an answer are no part of what a route read: a net route whose answer ends
+    // with notes agrees.
+    [Fact]
+    public async Task Tab_ANetRouteWhoseAnswerEndsWithNotes_AgreesAsync()
+    {
+        CheckHosts hosts = Green().On(NetAsk, NetOpen + "; opened tab t2 http://h/x; closed tab t2");
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf("net")) + "," + Limits()), hosts);
+
+        Assert.Equal("agree", Assert.Single(ran.Routes).GetProperty("note").GetString());
+        Assert.Equal(0, ran.Exit);
+    }
+
     // ---- the steps of a route, and its place before cleanup ----
 
     // A verify step stops its route at its first non-pass: the next step of the route is never sent.

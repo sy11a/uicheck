@@ -31,6 +31,21 @@ public sealed class NetRecorder
     // it.
     private readonly ConditionalWeakTable<IRequest, object> _before = [];
 
+    // The generation of the table: an event stamped with an older generation arrived before the
+    // reset that started this table, and its request is a request of an earlier table. Under the
+    // gate.
+    private long _generation;
+
+    /// <summary>
+    /// Starts an empty table.
+    /// </summary>
+    public NetRecorder()
+    {
+    }
+
+    // Starts an empty table of a generation: the events stamped older belong to earlier tables.
+    internal NetRecorder(long generation) => _generation = generation;
+
     /// <summary>
     /// The requests and the responses the page saw since the start or the last reset.
     /// </summary>
@@ -55,20 +70,29 @@ public sealed class NetRecorder
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        page.Request += (_, request) => AddRequest(request);
-        page.RequestFailed += (_, request) => FailRequest(request);
-        page.Response += (_, answer) => AddResponse(answer);
+        page.Request += (_, request) => AddRequest(request, long.MaxValue);
+        page.RequestFailed += (_, request) => FailRequest(request, long.MaxValue);
+        page.Response += (_, answer) => AddResponse(answer, long.MaxValue);
     }
 
     /// <summary>
     /// Empties the table: the requests that were on their way are gone, and their waiters
     /// wake up. Their answers and their failures, when they come, stay out of the table.
     /// </summary>
-    public void Reset()
+    public void Reset() => Reset(generation: null);
+
+    // Empties the table as Reset does and, with a generation, starts the table of that generation:
+    // an event stamped older that comes later is an event of an earlier table.
+    internal void Reset(long? generation)
     {
         List<Flight> flights;
         lock (_gate)
         {
+            if (generation is { } next)
+            {
+                _generation = Math.Max(_generation, next);
+            }
+
             _net.Clear();
             flights = [.. _flights.Values];
             foreach (IRequest request in _flights.Keys)
@@ -93,8 +117,12 @@ public sealed class NetRecorder
         }
     }
 
-    // Notes a request that starts: it is in the table until it gets its answer or fails.
-    private void AddRequest(IRequest request)
+    // Notes a request that starts: it is in the table until it gets its answer or fails. An event
+    // stamped with a generation older than the table's arrived before the reset that started the
+    // table: its request is one of an earlier table, and its answer and failure stay out too. The
+    // stamp is compared under the gate, in the same step as the add, so a reset can never fall
+    // between them.
+    internal void AddRequest(IRequest request, long generation)
     {
         if (!Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? url))
         {
@@ -105,6 +133,12 @@ public sealed class NetRecorder
         NetEntry entry = new(request.Method, url, 0, request.ResourceType, Response: null, done.Task);
         lock (_gate)
         {
+            if (generation < _generation)
+            {
+                _before.AddOrUpdate(request, _earlier);
+                return;
+            }
+
             _net.Add(entry);
             _flights[request] = new Flight(entry, done);
         }
@@ -112,7 +146,7 @@ public sealed class NetRecorder
 
     // Notes a request and its response in the table: the request that is on its way gets
     // its answer.
-    private void AddResponse(IResponse answer)
+    internal void AddResponse(IResponse answer, long generation)
     {
         if (!Uri.TryCreate(answer.Request.Url, UriKind.Absolute, out Uri? url))
         {
@@ -126,12 +160,12 @@ public sealed class NetRecorder
             answer.Request.ResourceType,
             answer,
             Task.CompletedTask);
-        Settle(answer.Request, entry);
+        Settle(answer.Request, entry, generation);
     }
 
     // Notes a request that failed: it has no answer and it is over, and it stays in the
     // table as failed.
-    private void FailRequest(IRequest request)
+    internal void FailRequest(IRequest request, long generation)
     {
         if (!Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? url))
         {
@@ -142,7 +176,7 @@ public sealed class NetRecorder
         {
             Failed = true,
         };
-        Settle(request, entry);
+        Settle(request, entry, generation);
     }
 
     // Puts the end of a request in the table, by the request itself only: the request that
@@ -150,11 +184,19 @@ public sealed class NetRecorder
     // it (a failure after the answer, when the body was cut off, leaves the answer alone); a
     // request of a table before the last reset stays out; a request the recorder never saw
     // is added to the table as it is, and never takes the place of another request.
-    private void Settle(IRequest request, NetEntry entry)
+    private void Settle(IRequest request, NetEntry entry, long generation)
     {
         Flight? flight;
         lock (_gate)
         {
+            if (generation < _generation)
+            {
+                // The end arrived before the reset that started the table: it belongs to an
+                // earlier table, and so does its request.
+                _before.AddOrUpdate(request, _earlier);
+                return;
+            }
+
             if (_settled.ContainsKey(request) || _before.TryGetValue(request, out _))
             {
                 return;

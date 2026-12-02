@@ -10,16 +10,27 @@ internal static class NetCall
     // The name of the command in the fixed list.
     internal const string Command = "net";
 
-    // The call of a net step; an answer that cannot be read whole refuses the step.
+    // The option of a net step that read every tab: a parked test reads the net of its current
+    // tab only.
+    private const string AllTabs = "--all-tabs";
+
+    // The call of a net step; an answer that cannot be read whole refuses the step. A net step
+    // that read every tab is skipped. The notes of the tabs at the end of the answer are left
+    // out.
     internal static StepCall Of(ParkStep step)
     {
+        if (step.Args.Contains(AllTabs, StringComparer.Ordinal))
+        {
+            return StepCall.Skip;
+        }
+
         if (step.Args.Count is 0)
         {
             return StepCall.Unreadable(step);
         }
 
         string? path = step.Args.Count > 1 ? step.Args[1] : null;
-        NetReading? reading = NetAnswerReader.Read(step.Answer, path);
+        NetReading? reading = NetAnswerReader.Read(TabNoteReader.Without(step.Answer), path);
         if (reading is null)
         {
             return StepCall.Unreadable(step);

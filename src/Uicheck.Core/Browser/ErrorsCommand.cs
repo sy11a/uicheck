@@ -1,3 +1,4 @@
+using Microsoft.Playwright;
 using System.Globalization;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -5,8 +6,8 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The errors command: it tells the errors of the console and the errors of the page
-/// since the mark.
+/// The errors command: it tells the errors of the console and the errors of the page of the
+/// current tab since the mark.
 /// </summary>
 public sealed class ErrorsCommand : BrowserCommand
 {
@@ -37,7 +38,11 @@ public sealed class ErrorsCommand : BrowserCommand
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        IReadOnlyList<ErrorEntry> errors = session.Browser?.Errors ?? [];
+        // The tab is taken once: its errors and the mark they start at come from it together.
+        // No current tab is no list: the failure is answered as a page that closed.
+        (IReadOnlyList<ErrorEntry> errors, int? tableMark) = session.Browser is SessionBrowser { Tabs: { } tabs }
+            ? tabs.ErrorsOf(tabs.Current ?? throw new PlaywrightException("no current tab"))
+            : (session.Browser?.Errors ?? [], (int?)null);
         int console = 0;
         int page = 0;
         foreach (ErrorEntry error in errors)
@@ -53,10 +58,12 @@ public sealed class ErrorsCommand : BrowserCommand
         }
 
         // The mark tells how far back the errors go: the mark zero means that the page
-        // was opened.
+        // was opened. The tables of a tab start at the mark that reset them, or at the mark
+        // of the session when the tab came.
+        int mark = tableMark ?? session.Mark;
         string line = string.Create(
             CultureInfo.InvariantCulture,
-            $"{console} console, {page} page errors since mark {session.Mark}");
+            $"{console} console, {page} page errors since mark {mark}");
 
         int shown = Math.Min(errors.Count, Shown);
         for (int index = 0; index < shown; index++)

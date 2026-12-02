@@ -188,7 +188,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
     /// The login sessions of the site, copied under its lock: a site started again on the same
     /// address with them keeps its logins.
     /// </summary>
-    public IReadOnlyCollection<string> LoginSessions
+    public IReadOnlyList<string> LoginSessions
     {
         get
         {
@@ -233,6 +233,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
                 || await server.HandleNetLabAsync(context).ConfigureAwait(false)
                 || await HandleQueryDropAsync(context).ConfigureAwait(false)
                 || await HandleKeysAsync(context).ConfigureAwait(false)
+                || await TabsLab.HandleAsync(context).ConfigureAwait(false)
                 || await server.HandleNavLabAsync(context).ConfigureAwait(false))
             {
                 return;

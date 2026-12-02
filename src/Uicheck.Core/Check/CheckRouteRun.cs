@@ -68,7 +68,8 @@ internal sealed class CheckRouteRun
     }
 
     // Tells whether the step read its fact: a net found a matching request whose JSON path is
-    // there (not missing, not JSON that is no JSON); any other read has an answer.
+    // there (not missing, not JSON that is no JSON); a switch of the tab never; any other read
+    // has an answer.
     private static bool WasRead(StepRecord record)
     {
         if (record.Answer is not { } answer)
@@ -77,12 +78,18 @@ internal sealed class CheckRouteRun
         }
 
         PlanStep step = record.Step;
+        if (step.Command is "tab")
+        {
+            // A switch of the tab reads no fact: it only picks the tab the next steps read.
+            return false;
+        }
+
         if (step.Command is not "net")
         {
             return true;
         }
 
-        NetReading? reading = AnswerReading.Net(AnswerReading.WithoutRestart(answer, out _), step.Path);
+        NetReading? reading = AnswerReading.Net(AnswerReading.Own(answer, out _), step.Path);
         if (reading is null || reading.Count is 0 || reading.Matches.Count is 0)
         {
             return false;

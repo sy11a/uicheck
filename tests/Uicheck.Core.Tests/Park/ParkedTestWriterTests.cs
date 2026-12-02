@@ -25,13 +25,14 @@ public sealed partial class ParkedTestWriterTests
         + "|SetAsync\\(" + Args + "\\)"
         + "|ActAsync\\(" + Args + "\\)"
         + "|PressAsync\\(" + Args + "\\)"
+        + "|TabAsync\\(" + Args + "\\)"
         + "|ExpectGetAsync\\(" + L + "(?:, " + L + ")+\\)"
         + "|ExpectNetAsync\\(" + L + ", (?:" + L + "|null), " + N + "(?:, " + Expect + ")*\\)"
         + "|ExpectFreshAsync\\(\\)"
         + "|ExpectTreeAsync\\(" + L + ", " + L + "\\)"
         + "|ExpectShotAsync\\(" + L + ", " + L + "\\)"
         + "|MarkAsync\\(\\)"
-        + "); // step [0-9]+ (?:open|set|act|press|get|net|cache|tree|shot|mark)\\z";
+        + "); // step [0-9]+ (?:open|set|act|press|tab|get|net|cache|tree|shot|mark)\\z";
 
     // The fixed second line of the header: no journal text in it.
     internal const string SecretLine = "// Values typed with set are replayed as recorded: check that none is a secret.";
@@ -222,6 +223,95 @@ public sealed partial class ParkedTestWriterTests
         Assert.False(result.IsWritten);
         Assert.Null(result.Source);
         Assert.Equal("step 2 has an answer park cannot read", result.Error);
+    }
+
+    // --- the tabs: the steps that switch, open or close a tab replay their words; the notes of the tabs at the end of an
+    // answer are the session's and are never asserted ---
+
+    // A tab step replays its words as the agent typed them; its answer is never replayed.
+    [Fact]
+    public void Write_TabSteps_ReplayTheirWords()
+    {
+        string newTab = One(Step(2, "tab", ["new", "SO301000"], "new tab t2: opened http://h/SO301000; opened tab t3 http://h/x"));
+        string switched = One(Step(3, "tab", ["t2"], "switched to t2 http://h/SO301000"));
+        string bare = One(Step(3, "tab", ["2"], "switched to t2 http://h/SO301000"));
+        string closed = One(Step(4, "tab", ["close", "t2"], "closed tab t2; current t1"));
+
+        Assert.Equal("await TabAsync(\"new\", \"SO301000\"); // step 2 tab", newTab);
+        Assert.Equal("await TabAsync(\"t2\"); // step 3 tab", switched);
+        Assert.Equal("await TabAsync(\"2\"); // step 3 tab", bare);
+        Assert.Equal("await TabAsync(\"close\", \"t2\"); // step 4 tab", closed);
+        Assert.All(new[] { newTab, switched, bare, closed }, line => Assert.Matches(AllowedLine, "        " + line));
+    }
+
+    // Words the tab command does not take are a journal park cannot read: the whole test is refused.
+    [Theory]
+    [InlineData("")]
+    [InlineData("t0")]
+    [InlineData("new")]
+    [InlineData("close|x")]
+    [InlineData("t2|t3")]
+    public void Write_TabWithWordsTheCommandDoesNotTake_RefusesTheWholeTest(string words)
+    {
+        string[] args = words.Length is 0 ? [] : words.Split('|');
+
+        ParkResult result = Write([Step(1, "open", ["A"]), Step(2, "tab", args)]);
+
+        Assert.False(result.IsWritten);
+        Assert.Equal("step 2 has an answer park cannot read", result.Error);
+    }
+
+    // The target of a new tab is the agent's text: it reaches the source only escaped inside the literal.
+    [Fact]
+    public void Write_TabNewWithAHostileTarget_ReachesTheSourceOnlyAsAnEscapedLiteral()
+    {
+        const string Target = "/a\"); System.IO.File.Delete(\"x\n// z";
+
+        ParkResult result = Write([Step(1, "open", ["/"]), Step(2, "tab", ["new", Target])]);
+
+        Assert.True(result.IsWritten, result.Error);
+        string[] body = BodyOf(result.Source!, "SalesOrderSave");
+        Assert.Equal("await TabAsync(\"new\", " + CSharpLiteral.Of(Target) + "); // step 2 tab", body[1].TrimStart());
+        Assert.All(body, line => Assert.Matches(AllowedLine, line));
+    }
+
+    // The list of the tabs and a net that read every tab are skipped: a parked test reads the net of its current tab.
+    [Fact]
+    public void Write_TabsAndANetOfEveryTab_AreSkipped()
+    {
+        ParkResult result = Write(
+        [
+            Step(1, "open", ["A"]),
+            Step(2, "tabs", [], "2 tabs, current t1: t1 http://h/A; t2 http://h/B"),
+            Step(3, "net", ["*save*", "status", "--all-tabs"], "1 match: t2 POST /api/save 200 12 B status=p\"Saved\""),
+            Step(4, "net", ["--all-tabs", "*save*"], "1 match: t1 POST /api/save 200 12 B"),
+        ]);
+
+        Assert.True(result.IsWritten, result.Error);
+        Assert.Equal(["await OpenAsync(\"A\"); // step 1 open"], Trimmed(result.Source!));
+        Assert.Equal(3, result.Skipped);
+    }
+
+    // A get is asserted on its own answer: the notes of the tabs at its end are left out, page text that imitates a
+    // note stays whole inside its quote.
+    [Theory]
+    [InlineData("p\"Open\"; opened tab t2 http://h/x; closed tab t3 (cap)", "p\\u0022Open\\u0022")]
+    [InlineData("p\"Open\"; 2 other tabs lost", "p\\u0022Open\\u0022")]
+    [InlineData("p\"Open; closed tab t2\"", "p\\u0022Open; closed tab t2\\u0022")]
+    public void Write_AGetWithTabNotes_AssertsItsOwnAnswer(string answer, string literal)
+    {
+        string line = One(Step(2, "get", ["Order.Status"], answer));
+
+        Assert.Equal("await ExpectGetAsync(\"" + literal + "\", \"Order.Status\"); // step 2 get", line);
+    }
+
+    // A net whose answer ends with notes is read whole without them.
+    [Fact]
+    public void Write_ANetWithTabNotes_IsReadWithoutThem()
+    {
+        string line = One(Step(4, "net", ["*save*", "status"], "1 match: POST /api/save 200 12 B status=p\"Saved\"; opened tab t2 http://h/x loading"));
+
+        Assert.Equal("await ExpectNetAsync(\"*save*\", \"status\", 1, new NetExpect(\"POST\", 200, \"p\\u0022Saved\\u0022\")); // step 4 net", line);
     }
 
     // --- a ref address: the replay has no session, so the locator of the journal stands for the ref ---

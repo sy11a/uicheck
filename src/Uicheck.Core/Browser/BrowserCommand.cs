@@ -72,6 +72,27 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     /// <returns>True when the command reads the page.</returns>
     protected virtual bool ReadsPageWith(IReadOnlyList<string> args) => ReadsPage;
 
+    /// <summary>
+    /// Tells whether the command works on the current tab: while the current tab is gone and
+    /// other tabs are open, it answers that the tab closed and runs nothing. The commands of
+    /// the tabs themselves do not.
+    /// </summary>
+    protected virtual bool NeedsCurrentTab => true;
+
+    /// <summary>
+    /// Tells whether the command is a gesture that may open a page (a click, a key): its answer
+    /// waits a moment for such a page, so the page is named by the answer of its gesture.
+    /// </summary>
+    protected virtual bool OpensPages => false;
+
+    /// <summary>
+    /// Tells whether the answer of the command is data of the tab it ran on (a read, an open):
+    /// when that tab went while the command ran, the answer is the closed tab's, never a result
+    /// of no tab or of another tab. A write (a click, a key, a value) keeps its own answer: it
+    /// says what it did, and the next answer says that the tab closed.
+    /// </summary>
+    protected virtual bool ReadsTab => true;
+
     /// <inheritdoc/>
     public async Task<Answer> RunAsync(
         HostSession session,
@@ -153,24 +174,49 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             }
         }
 
+        Answer answer = await AnswerAsync(session, browser, profile, args, restarted, cancellationToken)
+            .ConfigureAwait(false);
+
+        // The tabs that came and went since the last answer close the answer, once.
+        return await TabAnswers
+            .WithNotesAsync(session, Finish(session, args, what, reopened, answer), OpensPages, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // The answer of the command once its page is there: the probe of the login, the answer of a
+    // current tab that went, or the command in the page. The page of the session and the probe
+    // of the login fail: the answer names the failure.
+    private async Task<Answer> AnswerAsync(
+        HostSession session,
+        ISessionBrowser browser,
+        SiteProfile profile,
+        string[] args,
+        bool restarted,
+        CancellationToken cancellationToken)
+    {
         try
         {
             Answer? probe = await ProbeAsync(session, browser, profile, restarted, cancellationToken)
                 .ConfigureAwait(false);
             if (probe is not null)
             {
-                return Finish(session, args, what, reopened, probe);
+                return probe;
+            }
+
+            // The tab the command starts on, taken once with the check that it is there: a command
+            // never runs on no tab, and a read whose tab went meanwhile has no result.
+            Tab? start = null;
+            if (NeedsCurrentTab && TabAnswers.Start(browser, out start) is { } closed)
+            {
+                return closed;
             }
 
             Answer answer = await RunInPageAsync(session, args, cancellationToken).ConfigureAwait(false);
-            return Finish(session, args, what, reopened, answer);
+            return TabAnswers.AfterRead(session, browser, ReadsTab ? start : null) ?? answer;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            // The page of the session and the probe of the login fail: the answer names
-            // the failure, and the marks of the session are gone when it restarted.
-            Answer failure = await InPageFailureAsync(exception, session, cancellationToken).ConfigureAwait(false);
-            return Finish(session, args, what, reopened, failure);
+            return await InPageFailureAsync(exception, session, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -185,6 +231,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     {
         bool explained = exception is not TimeoutException
             && (SiteLogin.IsBrowserMissing(exception)
+                || TabClosed(exception, session) is not null
                 || IsClosed(exception, session)
                 || SelectorError.IsInvalidSelector(exception));
         if (explained || await _host.CheckDriverAsync(cancellationToken).ConfigureAwait(false))
@@ -306,7 +353,9 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         }
 
         // The close holds the queue of the host: it is waited for a short time only, and
-        // goes on alone after it.
+        // goes on alone after it. The tabs of the old browser other than the one reopened are
+        // lost: the next answer says so.
+        int lost = restarted ? Lost(browser) : 0;
         await browser.CloseAsync(cancellationToken).ConfigureAwait(false);
 
         // The session keeps its old browser, dead, until the new one is open: an open that
@@ -324,6 +373,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             }
 
             session.Browser = fresh;
+            fresh.Tabs.NoteLost(lost);
             ISessionBrowser opened = fresh;
             fresh = null;
             return (opened, null);
@@ -334,6 +384,15 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             fresh?.Dispose();
         }
     }
+
+    /// <summary>
+    /// The tabs a browser that replaces this one loses: every open tab, and every tab that went
+    /// with no answer saying so, but the one the new browser reopens.
+    /// </summary>
+    /// <param name="browser">The browser that is replaced.</param>
+    /// <returns>The number of the tabs lost.</returns>
+    internal static int Lost(ISessionBrowser browser) =>
+        browser is SessionBrowser { Tabs: { } tabs } ? Math.Max(tabs.Unsettled - 1, 0) : 0;
 
     // The restart of a session: the marks are gone, and the page comes back where it
     // was. The shown URL of the page is the answer when the page is there again.
@@ -398,8 +457,11 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             return null;
         }
 
+        // The page of the probe is the core's own: it is claimed in the window of its making,
+        // and never becomes a tab.
+        using TabMaking? window = (browser as SessionBrowser)?.Tabs.BeginMaking();
         Answer? expired = await LoginProbe
-            .CheckAsync(browser.Context!, profile, _probeTimeout, cancellationToken)
+            .CheckAsync(browser.Context!, profile, _probeTimeout, cancellationToken, page => window?.Claim(page))
             .ConfigureAwait(false);
         if (expired is not null)
         {
@@ -470,6 +532,13 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             return new Answer("browser not installed", ExitCode.Unavailable);
         }
 
+        if (TabClosed(exception, session) is { } closed)
+        {
+            // The current tab went in the middle of the command while other tabs stay open:
+            // the session goes on with them, and no other tab is read in its place.
+            return closed;
+        }
+
         if (IsClosed(exception, session))
         {
             // The page is gone in the middle of the command: the next command starts it
@@ -490,6 +559,11 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         // selector above.
         return new Answer("command failed: " + Name, ExitCode.Unavailable);
     }
+
+    // The answer of a failure of the browser under which the current tab went while other tabs
+    // stay open; null otherwise. The state of the tabs alone decides, never the message.
+    private static Answer? TabClosed(Exception exception, HostSession session) =>
+        exception is PlaywrightException ? TabAnswers.Closed(session) : null;
 
     /// <summary>
     /// Tells whether the page of the session is gone under a failure of the browser: the

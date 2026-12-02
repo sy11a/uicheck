@@ -16,12 +16,15 @@ public static class LoginProbe
     /// <summary>
     /// Checks the login of a site in a context of a browser. The probe opens a page of
     /// its own, goes to the URL of the probe and waits for the element of the probe to be
-    /// there. The page is closed again.
+    /// there. The page is closed again. A caller that follows the pages of the context gets the
+    /// page of the probe as soon as it is made, before it navigates, and knows it as the probe's
+    /// own.
     /// </summary>
     /// <param name="context">The context of the browser that holds the login.</param>
     /// <param name="profile">The profile of the site.</param>
     /// <param name="timeout">The time the probe waits for its element.</param>
     /// <param name="cancellationToken">The token that stops the probe.</param>
+    /// <param name="made">Gets the page of the probe once it is made; null for none.</param>
     /// <returns>
     /// Null when the login is alive; the answer of a lost login, of a site that did not
     /// answer in time or of a site that is not there otherwise.
@@ -31,7 +34,8 @@ public static class LoginProbe
         IBrowserContext context,
         SiteProfile profile,
         TimeSpan timeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<IPage>? made = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(profile);
@@ -39,6 +43,7 @@ public static class LoginProbe
 
         TimeSpan wait = timeout > TimeSpan.Zero ? timeout : _defaultTimeout;
         IPage page = await context.NewPageAsync().ConfigureAwait(false);
+        made?.Invoke(page);
         try
         {
             Answer? notThere = await GoAsync(page, profile.LoginProbe.Url, wait, cancellationToken)

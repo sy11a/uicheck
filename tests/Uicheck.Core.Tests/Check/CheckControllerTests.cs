@@ -324,6 +324,52 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.Equal(rerun ? "single-route" : "write-ran", Words(ran).Reason);
     }
 
+    // A new tab loads a page of the site and a close may tell the site the page goes: both are writes for the guard, and
+    // a stall after either refuses the rerun naming it. A switch of the tab writes nothing: the rerun runs.
+    [Theory]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"tab\",\"value\":\"new\",\"addr\":\"SO301000\"}", "tab new SO301000", true)]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"tab\",\"value\":\"close\",\"addr\":\"t2\"}", "tab close t2", true)]
+    [InlineData("{\"id\":\"s2\",\"cmd\":\"tab\",\"value\":\"t2\"}", "tab t2", false)]
+    public async Task Guard_ANewTabOrAClose_RefusesTheRerun_ASwitchAllowsItAsync(string tab, string call, bool write)
+    {
+        CheckHosts hosts = Green();
+        _ = hosts["check-c1-1"].On("get Order.Total", Stalled, 4);
+        string steps = Open + "," + tab + "," + Get("s3", "Order.Total", "1");
+        _ = hosts.On("get Order.Total", "p\"1\"");
+
+        using Ran ran = await RunAsync(Doc(Limits(3, 5), PlanOf(steps)), hosts, jitter: 0);
+
+        Assert.Equal(1, hosts["check-c1-1"].Calls.Count(sent => sent == call));
+        if (write)
+        {
+            Assert.Equal(("unverified", "s2", "tab", "write-ran", "1", "human"), Line(ran.First));
+            Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
+            JsonElement written = ran.Verdict.RootElement.GetProperty("write");
+            Assert.Equal(("s2", "tab"), (written.GetProperty("step").GetString(), written.GetProperty("cmd").GetString()));
+        }
+        else
+        {
+            Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1", "check-c1-2"], hosts.Asked);
+        }
+    }
+
+    // The note of a write that ran names the last read after it; a switch of the tab is no read of anything, so it is
+    // never named there, even when it is the last step that answered (here the switch itself stalls).
+    [Fact]
+    public async Task Guard_TheLastReadAfterTheWrite_IsNeverATabSwitchAsync()
+    {
+        CheckHosts hosts = Green();
+        _ = hosts["check-c1-1"].On("tab t1", Stalled, 4);
+        string steps = Open + "," + Act("s2") + "," + Get("s3", "Order.Status", "Open") + ",{\"id\":\"s4\",\"cmd\":\"tab\",\"value\":\"t1\"}";
+
+        using Ran ran = await RunAsync(Doc(Limits(3, 5), PlanOf(steps)), hosts, jitter: 0);
+
+        Assert.Equal(("unverified", "s2", "act", "write-ran", "1", "human"), Line(ran.First));
+        Assert.Contains("tab t1", hosts["check-c1-1"].Calls, StringComparer.Ordinal);
+        JsonElement write = ran.Verdict.RootElement.GetProperty("write");
+        Assert.Equal(("s3", Shown), (write.GetProperty("readStep").GetString(), write.GetProperty("read").GetString()));
+    }
+
     // ---- triage ----
 
     // Step 1, environment: a cache that says stale, errors the plan did not expect, a build other than the check's.

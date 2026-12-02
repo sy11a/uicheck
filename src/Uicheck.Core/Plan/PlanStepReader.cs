@@ -103,6 +103,7 @@ internal static class PlanStepReader
             "open" or "get" or "act" or "shot" => (true, false, false, false, "addr"),
             "set" => (true, true, false, false, "addr and value"),
             "press" => (step.Addr is not null, true, false, false, "value (the key) and maybe addr"),
+            "tab" => (step.Value is "new" or "close", true, false, false, "value t<n>, or new or close with addr"),
             "net" => (false, false, true, step.Path is not null, "glob and maybe path"),
             "find" => (false, true, false, false, "value (the text)"),
             _ => (false, false, false, false, "no fields"),
@@ -134,7 +135,7 @@ internal static class PlanStepReader
 
         if (within is not null && !step.IsRead)
         {
-            throw new PlanRefusedException(where + ": within_s is for reads only (get net errors find cache)");
+            throw new PlanRefusedException(where + ": within_s is for reads only (" + string.Join(' ', PlanContract.Reads) + ")");
         }
 
         string? stale = PlanJson.Text(expect, "stale", where, 3);

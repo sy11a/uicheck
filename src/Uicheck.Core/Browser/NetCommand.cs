@@ -7,8 +7,9 @@ using Uicheck.Core.Output;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The net command: it tells which requests the page made since the mark, and what the
-/// site answered to them. The body of an answer is read only when a
+/// The net command: it tells which requests the current tab made since the mark, and what the
+/// site answered to them; with <c>--all-tabs</c>, the requests of every open tab, each named by
+/// its tab. The body of an answer is read only when a
 /// path in it is asked for, and it never reaches the answer itself.
 /// </summary>
 public sealed class NetCommand : BrowserCommand
@@ -58,24 +59,27 @@ public sealed class NetCommand : BrowserCommand
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(args);
 
-        if (args.Length is 0)
+        // The option is the first word only: a glob or a path that reads like it stays a glob or
+        // a path.
+        bool allTabs = args.Length > 0 && string.Equals(args[0], AllTabs, StringComparison.Ordinal);
+        string[] words = allTabs ? args[1..] : args;
+        if (words.Length is 0)
         {
             return new Answer(NeedsGlob, ExitCode.Usage);
         }
 
-        string glob = args[0];
-        string? path = args.Length > 1 ? args[1] : null;
+        string glob = words[0];
+        string? path = words.Length > 1 ? words[1] : null;
 
-        ISessionBrowser? browser = session.Browser;
-        IReadOnlyList<NetEntry> matches = browser is null
-            ? []
-            : await CollectAsync(() => browser.Net, glob, 0, session.Context.Time, cancellationToken)
-                .ConfigureAwait(false);
+        IReadOnlyList<(string? Tab, NetEntry Entry)> matches = allTabs && session.Browser is SessionBrowser { Tabs: { } tabs }
+            ? await AcrossAsync(tabs, glob, session.Context.Time, cancellationToken).ConfigureAwait(false)
+            : await CurrentAsync(session.Browser, glob, session.Context.Time, cancellationToken).ConfigureAwait(false);
 
         List<string> items = [];
-        foreach (NetEntry match in matches)
+        foreach ((string? tab, NetEntry match) in matches)
         {
-            items.Add(await ItemAsync(match, path).ConfigureAwait(false));
+            string item = await ItemAsync(match, path).ConfigureAwait(false);
+            items.Add(tab is null ? item : tab + " " + item);
         }
 
         // The count comes first, and the rest of the matches go to a spill when there are
@@ -88,6 +92,70 @@ public sealed class NetCommand : BrowserCommand
     /// The line of a net command without a glob.
     /// </summary>
     public const string NeedsGlob = "net needs a glob";
+
+    /// <summary>
+    /// The option that reads the net tables of every open tab: each match is named by its tab. It
+    /// counts only as the first word of the command.
+    /// </summary>
+    public const string AllTabs = "--all-tabs";
+
+    // The matches of the net table of the current tab, untagged. The tab is taken once: every
+    // read of the wait reads its table, never the table of a tab made current since (a tab that
+    // went meanwhile has no result: the command answers that it closed).
+    private static async Task<IReadOnlyList<(string? Tab, NetEntry Entry)>> CurrentAsync(
+        ISessionBrowser? browser,
+        string glob,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        if (browser is null)
+        {
+            return [];
+        }
+
+        // No current tab is no table: the failure is answered as a page that closed.
+        Func<IReadOnlyList<NetEntry>> table = browser is SessionBrowser session
+            ? Table(session.Tabs.Current ?? throw new PlaywrightException("no current tab"))
+            : () => browser.Net;
+        IReadOnlyList<NetEntry> matches = await CollectAsync(table, glob, 0, time, cancellationToken)
+            .ConfigureAwait(false);
+        return [.. matches.Select(match => ((string?)null, match))];
+    }
+
+    // The table of a tab, read again at every call.
+    private static Func<IReadOnlyList<NetEntry>> Table(Tab tab) => () => tab.Net.Entries;
+
+    // The matches of the net tables of the open tabs, in the order of the tabs, then of each
+    // table, each named by its tab. The tables are read together with one wait, and each read
+    // notes the tab of every entry it gives: the last read gives the matches.
+    private static async Task<IReadOnlyList<(string? Tab, NetEntry Entry)>> AcrossAsync(
+        TabList tabs,
+        string glob,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Tab> open = tabs.Open;
+        Dictionary<NetEntry, string> owners = [with(ReferenceEqualityComparer.Instance)];
+        IReadOnlyList<NetEntry> matches = await CollectAsync(() => Table(), glob, 0, time, cancellationToken)
+            .ConfigureAwait(false);
+        return [.. matches.Select(match => (owners.TryGetValue(match, out string? id) ? id : "t?", match))];
+
+        IReadOnlyList<NetEntry> Table()
+        {
+            owners.Clear();
+            List<NetEntry> entries = [];
+            foreach (Tab tab in open)
+            {
+                foreach (NetEntry entry in tab.Net.Entries)
+                {
+                    owners[entry] = tab.Id;
+                    entries.Add(entry);
+                }
+            }
+
+            return entries;
+        }
+    }
 
     /// <summary>
     /// The requests of the table that match the glob, in the order of the table: a request

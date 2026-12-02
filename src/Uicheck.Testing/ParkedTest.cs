@@ -37,11 +37,12 @@ public abstract class ParkedTest : PageTest
     // The page the last open of the test went to: a new test has a new page.
     private IPage? _opened;
 
-    // The requests of the page of the test since its first open, as the net of the host
-    // records the requests of the page of a session.
-    private NetRecorder? _net;
+    // The tabs of the context of the test since its first open, as the session of the host keeps
+    // them: each with its own net table, recorded as the net of the host records the requests of
+    // a tab, and the current one the steps work on.
+    private TabList? _tabs;
 
-    // The page whose requests the recorder holds.
+    // The page of the test the tabs started with.
     private IPage? _recorded;
 
     // The trace of the test; null when the run asked for none.
@@ -65,8 +66,8 @@ public abstract class ParkedTest : PageTest
         _site = site;
         _opened = null;
 
-        // The recorder of the previous test holds its answers: none of them stays reachable.
-        _net = null;
+        // The tabs of the previous test hold their answers: none of them stays reachable.
+        _tabs = null;
         _recorded = null;
 
         StorageStateUse use = StorageState.TryOpenForUse(site.Paths);
@@ -215,17 +216,17 @@ public abstract class ParkedTest : PageTest
             }
 
             // The recording starts before the first goto: the net of the test sees what
-            // the net of the host sees, the requests of the page since it came.
-            NetRecorder recorder = new();
-            recorder.Listen(Page);
-            _net = recorder;
+            // the net of the host sees, the requests of the page since it came. The pages the
+            // site opens from then on are tabs, as in a session of the host.
+            _tabs = ParkedTabs.Start(Context, Page);
             _recorded = Page;
         }
 
+        IPage current = Current();
         Answer answer = await StepAsync(
             "open",
             async () => await OpenCommand
-                .RunOnPageAsync(Page, site.Profile, site.Layer, args, cancellationToken)
+                .RunOnPageAsync(current, site.Profile, site.Layer, args, cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);
         Pass(answer);
@@ -249,7 +250,7 @@ public abstract class ParkedTest : PageTest
                 ? new Answer("set needs a value", ExitCode.Usage)
                 : await ElementCommand
                     .RunOnPageAsync(
-                        Page,
+                        Current(),
                         site.Layer,
                         "set",
                         args,
@@ -273,7 +274,7 @@ public abstract class ParkedTest : PageTest
             "act",
             async () => await ElementCommand
                 .RunOnPageAsync(
-                    Page,
+                    Current(),
                     site.Layer,
                     "act",
                     args,
@@ -300,14 +301,34 @@ public abstract class ParkedTest : PageTest
             async () => PressCommand.Usage(args) ?? (args.Length is 2
                 ? await ElementCommand
                     .RunOnPageAsync(
-                        Page,
+                        Current(),
                         site.Layer,
                         "press",
                         [args[1], args[0]],
                         async resolved => await PressCommand.PressOnAsync(resolved, args[0], cancellationToken).ConfigureAwait(false),
                         cancellationToken)
                     .ConfigureAwait(false)
-                : await PressCommand.PressFocusedAsync(Page, site.Layer, args[0], cancellationToken).ConfigureAwait(false)))
+                : await PressCommand.PressFocusedAsync(Current(), site.Layer, args[0], cancellationToken).ConfigureAwait(false)))
+            .ConfigureAwait(false);
+        Pass(answer);
+    }
+
+    /// <summary>
+    /// Replays a tab step as the tab command does: a switch to a tab (a tab the site opens is
+    /// waited for a moment), a target opened in a new tab, or a tab closed. The tabs are those
+    /// of the context of the test, numbered in the order they came since its first open.
+    /// </summary>
+    /// <param name="args">The words of the step: a tab, new and a target, or close and a tab.</param>
+    /// <returns>The task of the step.</returns>
+    protected internal async Task TabAsync(params string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ParkedSite site = Opened();
+        TabList tabs = _tabs ?? throw ParkedSite.Failed(NoPage);
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        Answer answer = await StepAsync(
+            "tab",
+            async () => await ParkedTabs.RunAsync(tabs, Context, site, args, cancellationToken).ConfigureAwait(false))
             .ConfigureAwait(false);
         Pass(answer);
     }
@@ -327,7 +348,7 @@ public abstract class ParkedTest : PageTest
             "get",
             async () => await ElementCommand
                 .RunOnPageAsync(
-                    Page,
+                    Current(),
                     site.Layer,
                     "get",
                     args,
@@ -349,7 +370,7 @@ public abstract class ParkedTest : PageTest
     {
         if (_recorded is not null && ReferenceEquals(_recorded, Page))
         {
-            _net?.Reset();
+            _tabs?.ResetAll(0);
         }
 
         return Task.CompletedTask;
@@ -384,7 +405,10 @@ public abstract class ParkedTest : PageTest
             throw ParkedSite.Failed("net: more matches expected than the count");
         }
 
-        NetRecorder recorder = _net ?? throw ParkedSite.Failed(NoPage);
+        _ = Current();
+        TabList tabs = _tabs ?? throw ParkedSite.Failed(NoPage);
+        Tab tab = tabs.Current ?? throw ParkedSite.Failed(NoPage);
+        NetRecorder recorder = tab.Net;
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
         IReadOnlyList<NetEntry> matches = await StepAsync(
             "net",
@@ -393,6 +417,9 @@ public abstract class ParkedTest : PageTest
                 .ConfigureAwait(false))
             .ConfigureAwait(false);
 
+        // A tab that went while its requests were read has no result: the step fails as the host
+        // answers it.
+        ParkedTabs.StillThere(tabs, tab);
         Assert.That(matches.Count, Is.EqualTo(count), "net: the number of the matches");
         int listed = Math.Min(expected.Length, matches.Count);
         for (int index = 0; index < listed; index++)
@@ -413,7 +440,7 @@ public abstract class ParkedTest : PageTest
         Answer answer = await StepAsync(
             "cache",
             async () => await CacheCommand
-                .RunOnPageAsync(Page, site.Profile.Name, site.Profile, site.Layer, cancellationToken)
+                .RunOnPageAsync(Current(), site.Profile.Name, site.Profile, site.Layer, cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);
         if (CacheCommand.IsFresh(answer))
@@ -452,7 +479,7 @@ public abstract class ParkedTest : PageTest
             "shot",
             async () => await ElementCommand
                 .RunOnPageAsync(
-                    Page,
+                    Current(),
                     site.Layer,
                     "shot",
                     [address],
@@ -544,7 +571,7 @@ public abstract class ParkedTest : PageTest
             "tree",
             async () => await TreeCommand
                 .RunOnPageAsync(
-                    Page,
+                    Current(),
                     site.Layer,
                     address,
                     resolved =>
@@ -711,6 +738,15 @@ public abstract class ParkedTest : PageTest
 
     // The site of the test: the options of the context loaded it.
     private ParkedSite Loaded() => _site ??= ParkedSite.Load(SiteNameOf());
+
+    // The page of the current tab of the test: the page of the test until a tab step switched.
+    // A current tab that went while other tabs are open fails the step with the line of the
+    // host: no other tab is read in its place.
+    private IPage Current()
+    {
+        TabList? tabs = _tabs;
+        return tabs is null || !ReferenceEquals(_recorded, Page) ? Page : ParkedTabs.Current(tabs);
+    }
 
     // The site of a test whose page was opened.
     private ParkedSite Opened()

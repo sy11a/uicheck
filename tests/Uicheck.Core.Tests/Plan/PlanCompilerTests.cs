@@ -237,10 +237,12 @@ public sealed class PlanCompilerTests
     [InlineData("open", ",\"addr\":\"SO301000\"")]
     [InlineData("mark", "")]
     [InlineData("shot", ",\"addr\":\"A\"")]
+    [InlineData("tab", ",\"value\":\"new\",\"addr\":\"SO301000\"")]
+    [InlineData("tab", ",\"value\":\"close\",\"addr\":\"t2\"")]
     public void Compile_WithinOnAWrite_IsRefused(string cmd, string fields)
     {
         Assert.Equal(
-            "plan refused: step s1: within_s is for reads only (get net errors find cache)",
+            "plan refused: step s1: within_s is for reads only (get net errors find cache tab)",
             Refusal(Json(Step("s1", cmd, fields + ",\"expect\":{\"within_s\":1}"))));
     }
 
@@ -250,6 +252,7 @@ public sealed class PlanCompilerTests
     [InlineData("errors", "")]
     [InlineData("find", ",\"value\":\"A\"")]
     [InlineData("cache", "")]
+    [InlineData("tab", ",\"value\":\"t2\"")]
     public void Compile_WithinOnARead_Passes(string cmd, string fields) =>
         Assert.NotNull(Compile(Json(Step("s1", cmd, fields + ",\"expect\":{\"within_s\":1}"))).Plan);
 
@@ -274,7 +277,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandOffTheAllowList_IsRefused(string cmd)
     {
         Assert.Equal(
-            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press mark net errors find cache shot)",
+            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press tab mark net errors find cache shot)",
             Refusal(Json(Step("s1", cmd, ",\"addr\":\"A\""))));
     }
 
@@ -282,7 +285,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandThatIsNoWord_IsNotShown()
     {
         Assert.Equal(
-            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press mark net errors find cache shot)",
+            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press tab mark net errors find cache shot)",
             Refusal(Json(Step("s1", "Zq9 planted"))));
     }
 

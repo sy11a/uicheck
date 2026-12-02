@@ -21,6 +21,9 @@ One `css:` per list (`'css:.a, .b'`); `bad selector: <addr>` (exit 2): fix the a
 - `act <addr>` -> `clicked <addr>`; several elements add ` (1 of 3)`; none: `not found: <addr>` exit 1
 - `press <key> [<addr>]` (`Escape`, `Control+s`; no addr: focus) -> `pressed <key> on ...`; a check write
   unless `"effect": "read"`
+- A new tab or popup ends an answer `; opened tab t2 <url>`. `tab t2` -> `switched to t2 <url>`;
+  `tab new <target>`, `tab close t2`; `tabs` lists them. Commands, `net`, `errors`, `mark` act on the
+  current tab (`net --all-tabs`); `tab t2 closed: ...` (exit 3): switch with `tab <n>`
 - `mark` -> `mark 3`; `errors` -> `0 console, 0 page errors since mark 3`
 - `net '<glob>' [json path]`, e.g. `net '*save*' status`
   -> `1 match: POST /api/save 200 ... status=p"Saved"`; also `pending`, `<path>=missing`, `<path>=not-json`

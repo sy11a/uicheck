@@ -26,6 +26,12 @@ public sealed class ActCommand : ElementCommand
     public override string Name => "act";
 
     /// <inheritdoc/>
+    protected override bool ReadsTab => false;
+
+    /// <inheritdoc/>
+    protected override bool OpensPages => true;
+
+    /// <inheritdoc/>
     protected override async Task<Answer> RunElementAsync(
         Address address,
         string[] args,

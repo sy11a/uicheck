@@ -272,7 +272,7 @@ public static class CheckController
         {
             List<StepRecord> main = [.. attempt.Main];
             if (main.Exists(record => record.Step.Command is "cache" && record.Answer is { } answer
-                && AnswerReading.Stale(AnswerReading.WithoutRestart(answer, out _)) is "yes"))
+                && AnswerReading.Stale(AnswerReading.Own(answer, out _)) is "yes"))
             {
                 return Reason.Stale;
             }
@@ -280,7 +280,7 @@ public static class CheckController
             bool expected = check.Plan.Pre.Concat(check.Plan.Steps)
                 .Any(step => step.Command is "errors" && (step.Expect.Console > 0 || step.Expect.Page > 0));
             bool errors = main.Exists(record => record.Step.Command is "errors" && record.Answer is { } answer
-                && AnswerReading.Errors(AnswerReading.WithoutRestart(answer, out _)) is { } counts
+                && AnswerReading.Errors(AnswerReading.Own(answer, out _)) is { } counts
                 && counts.Console + counts.Page > 0);
             if (!expected && errors)
             {
@@ -522,12 +522,14 @@ public static class CheckController
         }
 
         // The last read that answered after the write, in any phase of the attempt; null when none did.
+        // A switch of the tab reads no fact: it is never that read.
         private static StepRecord? LastReadAfter(CheckAttempt attempt, StepRecord write)
         {
             IReadOnlyList<StepRecord> records = attempt.Result!.Records;
             int index = records.ToList().IndexOf(write);
             return records.Skip(index + 1).LastOrDefault(
-                record => record.Step.IsRead && record.Status is not StepStatus.Skipped && record.Answer is not null);
+                record => record.Step.IsRead && record.Step.Command is not "tab"
+                    && record.Status is not StepStatus.Skipped && record.Answer is not null);
         }
 
         // The attempts are used up on an env-transient reason: a site that kept timing out,
@@ -690,7 +692,7 @@ public static class CheckController
                 return new CheckShot(evidence, number) { Failed = shot.Why ?? CheckContract.EvidenceNotSaved };
             }
 
-            string answer = AnswerReading.WithoutRestart(shot.Answer, out _);
+            string answer = AnswerReading.Own(shot.Answer, out _);
             string pictures = Path.Combine(stateDirectory, "out", HostPaths.SafeName(CheckContract.Session(check.Id, number)));
             if (!ShotAnswer(answer, out string source, out string size, out long tokens) || Picture(source, pictures) is not { } bytes)
             {

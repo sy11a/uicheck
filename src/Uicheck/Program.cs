@@ -276,6 +276,8 @@ internal static partial class Program
             ("set", "Writes the value of an element of the page.", true, false),
             ("act", "Acts on an element of the page.", true, false),
             ("press", "Presses a key or a chord on an element of the page, or on the focused one.", true, false),
+            ("tab", "Switches to a tab, opens a target in a new tab, or closes a tab.", true, false),
+            ("tabs", "Lists the tabs of the session and names the current one.", false, false),
             ("mark", "Marks the session and takes its tables away.", false, false),
             ("find", "Finds the elements of the page.", true, false),
             ("tree", "Shows the tree of a region of the page.", true, true),
@@ -297,7 +299,8 @@ internal static partial class Program
                 description,
                 startIfMissing: true,
                 withArgs,
-                withDepth);
+                withDepth,
+                allTabs: name is "net");
         }
 
         return forwards;
@@ -313,11 +316,13 @@ internal static partial class Program
         string description,
         bool startIfMissing,
         bool withArgs = false,
-        bool withDepth = false)
+        bool withDepth = false,
+        bool allTabs = false)
     {
         Command command = new(name) { Description = description };
         Argument<string[]>? args = null;
         Option<int>? depth = null;
+        Option<bool>? across = null;
         if (withArgs)
         {
             args = new Argument<string[]>("args")
@@ -334,22 +339,35 @@ internal static partial class Program
             command.Add(depth);
         }
 
+        if (allTabs)
+        {
+            across = new Option<bool>(Uicheck.Core.Browser.NetCommand.AllTabs) { Description = "Reads the requests of every open tab." };
+            command.Add(across);
+        }
+
         command.SetAction(async (result, cancellationToken) =>
             await RunHostCommandAsync(
-                result, site, session, name, startIfMissing, Forwarded(result, args, depth), cancellationToken)
+                result, site, session, name, startIfMissing, Forwarded(result, args, depth, across), cancellationToken)
                 .ConfigureAwait(false));
         rootCommand.Add(command);
-        return result => Forwarded(result, args, depth);
+        return result => Forwarded(result, args, depth, across);
     }
 
-    // The words a command of the host forwards to the host: its arguments, and the depth
-    // of the tree when the command line gave one.
-    private static string[] Forwarded(ParseResult result, Argument<string[]>? args, Option<int>? depth)
+    // The words a command of the host forwards to the host: its arguments, the depth of the
+    // tree when the command line gave one, and the option of the net that reads every tab.
+    private static string[] Forwarded(
+        ParseResult result, Argument<string[]>? args, Option<int>? depth, Option<bool>? across)
     {
         string[] forwarded = args is null ? [] : result.GetValue(args) ?? [];
         if (depth is not null && result.GetResult(depth) is { Implicit: false })
         {
             forwarded = [.. forwarded, "--depth", result.GetValue(depth).ToString(CultureInfo.InvariantCulture)];
+        }
+
+        if (across is not null && result.GetValue(across))
+        {
+            // The option goes first: the host reads it there only.
+            forwarded = [Uicheck.Core.Browser.NetCommand.AllTabs, .. forwarded];
         }
 
         return forwarded;

@@ -127,6 +127,7 @@ public static class ParkedTestWriter
             "set" => ReplayCall.Of(step, "set", "SetAsync", needed: 2, addressed: true),
             "act" => ReplayCall.Of(step, "act", "ActAsync", needed: 1, addressed: true),
             "press" => ReplayCall.OfPress(step),
+            "tab" => ReplayCall.OfTab(step),
             GetCall.Command => GetCall.Of(step),
             NetCall.Command => NetCall.Of(step),
             CacheCall.Command when MarkCall.IsReset(step) => MarkCall.Of(request.Steps, index),

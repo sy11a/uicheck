@@ -17,6 +17,11 @@ public sealed class HostSession
 
     private int _ref;
 
+    // The tab whose URL the session follows, and the number of the note of the URL it holds;
+    // under the gate.
+    private object? _owner;
+    private long _sequence = long.MinValue;
+
     internal HostSession(string name, AnswerWriter writer, HostContext context)
     {
         Name = name;
@@ -146,6 +151,48 @@ public sealed class HostSession
                 return;
             }
 
+            Url = url;
+        }
+    }
+
+    /// <summary>
+    /// Follows the URL of a tab of the session from now on: the tab the commands work on. The
+    /// last URL stays until the tab notes one; a URL of another tab is never kept.
+    /// </summary>
+    /// <param name="owner">The tab the session follows.</param>
+    internal void Follow(object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        lock (_gate)
+        {
+            _owner = owner;
+            _sequence = long.MinValue;
+        }
+    }
+
+    /// <summary>
+    /// Notes the URL of the main frame of a tab, by the rule of <see cref="NoteUrl"/> as the tab
+    /// applied it: the session keeps it only for the tab it follows, and only when the number of
+    /// the note is greater than the one of the URL it holds. The events of the page and the switch
+    /// of the tab may note in any order: the latest note wins.
+    /// </summary>
+    /// <param name="owner">The tab of the URL.</param>
+    /// <param name="url">The URL of the main frame of the tab; null for a tab with none, which
+    /// clears the last URL.</param>
+    /// <param name="sequence">The number of the note.</param>
+    internal void NoteTabUrl(object owner, Uri? url, long sequence)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        lock (_gate)
+        {
+            if (!ReferenceEquals(owner, _owner) || sequence <= _sequence)
+            {
+                return;
+            }
+
+            _sequence = sequence;
             Url = url;
         }
     }

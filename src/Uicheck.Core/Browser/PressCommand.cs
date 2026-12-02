@@ -89,6 +89,12 @@ public sealed class PressCommand : ElementCommand
     public override string Name => "press";
 
     /// <inheritdoc/>
+    protected override bool ReadsTab => false;
+
+    /// <inheritdoc/>
+    protected override bool OpensPages => true;
+
+    /// <inheritdoc/>
     protected override Answer? Refuse(ReadOnlySpan<string> args) => Usage(args.ToArray());
 
     /// <summary>

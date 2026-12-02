@@ -25,6 +25,9 @@ public sealed class SetCommand : ElementCommand
     public override string Name => "set";
 
     /// <inheritdoc/>
+    protected override bool ReadsTab => false;
+
+    /// <inheritdoc/>
     protected override async Task<Answer> RunInPageAsync(
         HostSession session,
         string[] args,

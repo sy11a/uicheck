@@ -6,28 +6,18 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// The browser of one session: its own context and its own page, with the state of the
-/// login of the user and the tables of the page.
+/// The browser of one session: its own context and its tabs, with the state of the login of
+/// the user and the tables of each tab. The commands work on the current tab.
 /// </summary>
 public sealed class SessionBrowser : ISessionBrowser
 {
-    private readonly Lock _gate = new();
-    private readonly NetRecorder _net = new();
-    private readonly List<ErrorEntry> _errors = [];
-
-    // Not zero once the browser left its session: the events of its page and of its
+    // Not zero once the browser left its session: the events of its pages and of its
     // context that still come do nothing.
     private int _detached;
 
-    // Not zero once the page of the session is gone: the events of the page write it on a
+    // Not zero once the page of the session is gone: the events of the pages write it on a
     // thread of Playwright, and the queue of the host reads it.
     private int _dead;
-
-    // The URL, without its fragment, of the last new document the main frame asked for that
-    // has not come yet: null when none is on its way. The request and the navigation come on
-    // a thread of Playwright, in the order of the browser; the field is read and written
-    // with Volatile and Interlocked.
-    private string? _pending;
 
     /// <summary>
     /// Starts the browser of a session. The context and the page come later.
@@ -39,6 +29,13 @@ public sealed class SessionBrowser : ISessionBrowser
     {
         Session = session;
         Host = host;
+        Tabs = new TabList(new TabHooks
+        {
+            Layer = () => session.Context.Options.SiteLayer as IPageListener,
+            Mark = () => session.Mark,
+            Navigated = (tab, url, sequence) => Navigated(tab, url, sequence),
+            Emptied = () => PageGone(),
+        });
     }
 
     /// <summary>
@@ -56,39 +53,59 @@ public sealed class SessionBrowser : ISessionBrowser
     [CLSCompliant(false)]
     public IBrowserContext? Context { get; private set; }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// The page of the current tab; null until it is made, once the browser left its session,
+    /// and while the current tab is gone and no other tab was made current.
+    /// </summary>
     [CLSCompliant(false)]
-    public IPage? Page { get; private set; }
+    public IPage? Page => IsDetached ? null : Tabs.CurrentPage;
 
-    /// <inheritdoc/>
-    public bool IsDead => Dead || Page?.IsClosed is true;
+    /// <summary>
+    /// The tabs of the session.
+    /// </summary>
+    [CLSCompliant(false)]
+    public TabList Tabs { get; }
+
+    /// <summary>
+    /// Tells whether the pages of the session are gone: the page of every tab is closed or
+    /// crashed, or the session marked them dead. A current tab that went while other tabs are
+    /// open is no dead page: the commands answer that the tab closed.
+    /// </summary>
+    public bool IsDead => Dead || Tabs.AllClosed;
 
     /// <inheritdoc/>
     public int Generation { get; private set; }
 
     /// <summary>
-    /// The requests and the responses the page saw since the last mark. A request that
-    /// is still on its way is in the table as well.
+    /// The requests and the responses the current tab saw since the last mark. A request that
+    /// is still on its way is in the table as well. With no current tab there is no table to
+    /// read: the read fails, never with an empty table.
     /// </summary>
     [CLSCompliant(false)]
-    public IReadOnlyList<NetEntry> Net => _net.Entries;
+    public IReadOnlyList<NetEntry> Net => (Tabs.Current ?? throw NoTab()).Net.Entries;
 
     /// <summary>
-    /// The errors of the console and the errors of the page since the last mark.
+    /// The errors of the console and the errors of the page of the current tab since the last
+    /// mark. With no current tab there is no list to read: the read fails, never with an empty
+    /// list.
     /// </summary>
-    public IReadOnlyList<ErrorEntry> Errors
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _errors.ToArray();
-            }
-        }
-    }
+    public IReadOnlyList<ErrorEntry> Errors => (Tabs.CurrentErrors() ?? throw NoTab()).Errors;
+
+    /// <summary>
+    /// The number of the mark the tables of the current tab start at; null when there is no
+    /// current tab.
+    /// </summary>
+    public int? TableMark => Tabs.CurrentErrors()?.Mark;
 
     /// <inheritdoc/>
     public void MarkDead() => Dead = true;
+
+    // The failure of a read of the tables with no current tab. The commands never get here: they
+    // take their tab first (TabAnswers.Start) and read its tables.
+    private static InvalidOperationException NoTab() => new("no current tab");
+
+    /// <inheritdoc/>
+    public Answer? CurrentClosed() => TabAnswers.Closed(Tabs);
 
     // The page of the session is gone.
     private bool Dead
@@ -97,16 +114,37 @@ public sealed class SessionBrowser : ISessionBrowser
         set => Volatile.Write(ref _dead, value ? 1 : 0);
     }
 
+    /// <summary>
+    /// Makes an open tab the current one: the session follows its URL from now on (a restart
+    /// reopens it).
+    /// </summary>
+    /// <param name="tab">The tab.</param>
+    /// <returns>False when the tab is gone.</returns>
+    [CLSCompliant(false)]
+    public bool SwitchTo(Tab tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        if (!Tabs.MakeCurrent(tab))
+        {
+            return false;
+        }
+
+        // The session follows the tab first, then takes its URL with a fresh number: a URL the
+        // events of the page note meanwhile has a greater number and wins, whatever the order.
+        Session.Follow(tab);
+        // A tab with no URL (a popup whose first document is an error page) clears the URL of the
+        // session: a restart never reopens the URL of another tab.
+        (Uri? url, long sequence) = Tabs.UrlOf(tab);
+        Session.NoteTabUrl(tab, url, sequence);
+        return true;
+    }
+
     /// <inheritdoc/>
     public void Reset()
     {
-        lock (_gate)
-        {
-            _errors.Clear();
-        }
-
-        // The requests that were on their way are gone: the waiters wake up.
-        _net.Reset();
+        // The tables of every open tab start again at the mark of the session; the requests
+        // that were on their way are gone, and their waiters wake up.
+        Tabs.ResetAll(Session.Mark);
     }
 
     /// <inheritdoc/>
@@ -156,7 +194,6 @@ public sealed class SessionBrowser : ISessionBrowser
             : await carried.StorageStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
         IBrowserContext? context = null;
-        Task<IPage>? making = null;
         try
         {
             (context, int generation, Answer? refused) = await ContextAsync(state, cancellationToken)
@@ -166,8 +203,7 @@ public sealed class SessionBrowser : ISessionBrowser
                 return refused;
             }
 
-            making = context!.NewPageAsync();
-            Hold(context, await ListenedAsync(context, making, cancellationToken).ConfigureAwait(false), generation);
+            await MakePageAsync(context!, generation, cancellationToken).ConfigureAwait(false);
             return null;
         }
         catch (TimeoutException) when (Host.IsAlive)
@@ -183,50 +219,59 @@ public sealed class SessionBrowser : ISessionBrowser
         }
         catch (OperationCanceledException)
         {
-            // The context never reaches the session: it goes away with its page, and the
-            // making of the page that nobody waits for has its failure read.
-            if (making is not null)
-            {
-                HandOver.Observe(making);
-            }
-
+            // The context never reaches the session: it goes away with its page.
             _ = CloseQuietlyAsync(context, CancellationToken.None);
             throw;
         }
     }
 
-    // The session holds the context and the page that came, and the page listens.
-    private void Hold(IBrowserContext context, IPage page, int generation)
+    // Makes the page of the session: every page of the context is a tab from now on, and the
+    // page of the session is the core's own, claimed in the window of its making. The making of
+    // a page that nobody waits for any more has its failure read.
+    private async Task MakePageAsync(IBrowserContext context, int generation, CancellationToken cancellationToken)
     {
-        Context = context;
-        Page = page;
-        Generation = generation;
-        Dead = false;
-        Listen(page);
-    }
-
-    // The page that came, given to the layer of the site when it follows pages, before the
-    // session holds the page and before it navigates. A layer that fails fails the command: the
-    // session holds neither the page nor its context, which goes away.
-    private async Task<IPage> ListenedAsync(IBrowserContext context, Task<IPage> making, CancellationToken cancellationToken)
-    {
-        IPage page = await making.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (Session.Context.Options.SiteLayer is not IPageListener listener)
-        {
-            return page;
-        }
-
+        Tabs.Watch(context);
+        using TabMaking window = Tabs.BeginMaking();
+        Task<IPage> making = context.NewPageAsync();
+        IPage page;
         try
         {
-            listener.Listen(page);
+            page = await making.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            HandOver.Observe(making);
+            throw;
+        }
+
+        window.Claim(page);
+        Hold(context, await ListenedAsync(context, page, cancellationToken).ConfigureAwait(false), generation);
+    }
+
+    // The session holds the context and the tab of its page, and follows the URL of that tab.
+    private void Hold(IBrowserContext context, Tab tab, int generation)
+    {
+        Context = context;
+        Generation = generation;
+        Dead = false;
+        Session.Follow(tab);
+    }
+
+    // The page that came becomes the first tab, the current one: the layer of the site follows
+    // it when it follows pages, then the core wires its events, before the session holds the
+    // page and before it navigates. A layer that fails fails the command: the session holds
+    // neither the page nor its context, which goes away.
+    private async Task<Tab> ListenedAsync(IBrowserContext context, IPage page, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Tabs.Adopt(page, current: true);
         }
         catch (Exception)
         {
             await CloseQuietlyAsync(context, cancellationToken).ConfigureAwait(false);
             throw;
         }
-
-        return page;
     }
 
     // The context of the session, with the generation of the browser it belongs to. A browser
@@ -323,7 +368,6 @@ public sealed class SessionBrowser : ISessionBrowser
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(BrowserCommand.CloseTimeout);
         IBrowserContext? context = Detach();
-        Reset();
         await CloseQuietlyAsync(context, deadline.Token, Session.Context.Log, Session.Name).ConfigureAwait(false);
     }
 
@@ -427,15 +471,16 @@ public sealed class SessionBrowser : ISessionBrowser
         }
     }
 
-    // Takes the browser out of its session: the handlers of its page do nothing from now
-    // on, and the context is handed to the caller to close.
+    // Takes the browser out of its session: the handlers of its pages do nothing from now
+    // on, the net tables go (their waiters wake up), and the context is handed to the caller
+    // to close.
     private IBrowserContext? Detach()
     {
         _ = Interlocked.Exchange(ref _detached, 1);
         IBrowserContext? context = Context;
         Context = null;
-        Page = null;
         Dead = true;
+        Tabs.Detach();
         return context;
     }
 
@@ -496,22 +541,7 @@ public sealed class SessionBrowser : ISessionBrowser
         }
     }
 
-    // The page listens to the site: the errors of the console, the errors of the page,
-    // the requests with their responses and the navigations of the main frame. Once the
-    // browser left its session, the events do nothing: the net table of a detached
-    // browser is read by nobody, and its other handlers check the detach.
-    private void Listen(IPage page)
-    {
-        page.Console += (_, message) => AddConsole(message);
-        page.PageError += (_, error) => AddError(new ErrorEntry("page", error));
-        _net.Listen(page);
-        page.Request += (_, request) => Request(request, page);
-        page.FrameNavigated += (_, frame) => Navigate(frame, page);
-        page.Close += (_, _) => PageGone();
-        page.Crash += (_, _) => PageGone();
-    }
-
-    // The page of the session is gone: a page that left its session says nothing.
+    // The last tab of the session is gone: a browser that left its session says nothing.
     private void PageGone()
     {
         if (IsDetached)
@@ -522,84 +552,16 @@ public sealed class SessionBrowser : ISessionBrowser
         MarkDead();
     }
 
-    // Notes the error of the console: only the errors are kept.
-    private void AddConsole(IConsoleMessage message)
+    // Notes the URL of the main frame of a tab: only the browser the session holds now writes
+    // it, and the session keeps it only for the tab it follows, with the latest number. An event
+    // of an old page never overwrites the URL of the page that replaced it.
+    private void Navigated(Tab tab, Uri url, long sequence)
     {
-        if (!string.Equals(message.Type, "error", StringComparison.Ordinal))
+        if (IsDetached || !ReferenceEquals(Session.Browser, this))
         {
             return;
         }
 
-        AddError(new ErrorEntry("console", message.Text));
-    }
-
-    // Notes the URL of the new document the main frame asks for: a navigation within the
-    // document (a change of the history by the page, a fragment) asks for none. Each hop of
-    // a redirect asks again, so the last request holds the URL the document comes with.
-    private void Request(IRequest request, IPage page)
-    {
-        if (IsDetached
-            || !request.IsNavigationRequest
-            || !Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? url))
-        {
-            return;
-        }
-
-        try
-        {
-            if (request.Frame != page.MainFrame)
-            {
-                return;
-            }
-        }
-        catch (PlaywrightException)
-        {
-            // The request belongs to no frame of this page.
-            return;
-        }
-
-        Volatile.Write(ref _pending, WithoutFragment(url));
-    }
-
-    // The URL without its fragment: a request never carries the fragment its frame shows.
-    private static string WithoutFragment(Uri url) => url.GetLeftPart(UriPartial.Query);
-
-    // Notes the URL of the main frame: the page is where it says it is. Only the browser
-    // the session holds now writes it: an event of an old page never overwrites the URL
-    // of the page that replaced it. An error page of the browser is no URL of the site.
-    // A navigation within the document that drops the query of the last URL keeps it; a
-    // new document always replaces it. The navigation is the new document asked for when
-    // its URL is the URL of that request; only then is the request done. A change within
-    // the old document while the new one is on its way leaves the request waiting.
-    private void Navigate(IFrame frame, IPage page)
-    {
-        if (IsDetached
-            || !ReferenceEquals(Session.Browser, this)
-            || frame != page.MainFrame
-            || !Uri.TryCreate(frame.Url, UriKind.Absolute, out Uri? url)
-            || url.Scheme.StartsWith("chrome-error", StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        string? pending = Volatile.Read(ref _pending);
-        bool newDocument = pending is not null
-            && string.Equals(pending, WithoutFragment(url), StringComparison.Ordinal)
-            && ReferenceEquals(Interlocked.CompareExchange(ref _pending, value: null, comparand: pending), pending);
-        Session.NoteUrl(url, newDocument);
-    }
-
-    // Notes an error of the console or of the page in the list of the session.
-    private void AddError(ErrorEntry entry)
-    {
-        if (IsDetached)
-        {
-            return;
-        }
-
-        lock (_gate)
-        {
-            _errors.Add(entry);
-        }
+        Session.NoteTabUrl(tab, url, sequence);
     }
 }

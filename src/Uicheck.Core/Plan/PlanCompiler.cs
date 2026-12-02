@@ -172,6 +172,18 @@ public static class PlanCompiler
             throw new PlanRefusedException("step " + step.Id + ": bad key");
         }
 
+        if (step.Command is "tab")
+        {
+            CheckTab(step, targets);
+        }
+
+        // A glob that reads like the option of the net that reads every tab would switch the
+        // mode of the step: a plan reads the current tab only.
+        if (step.Command is "net" && string.Equals(step.Glob, "--all-tabs", StringComparison.Ordinal))
+        {
+            throw new PlanRefusedException("step " + step.Id + ": the glob --all-tabs is refused");
+        }
+
         Words(step, parser);
     }
 
@@ -364,6 +376,25 @@ public static class PlanCompiler
 
         throw new PlanRefusedException(
             "step " + step.Id + ": open takes a target of the plan or a site-relative path, never an absolute URL");
+    }
+
+    // A tab step once its placeholders are filled in: a switch names a tab (t<n>), a close names
+    // a tab, and a new tab opens what an open of the plan may open (a target of the plan or a
+    // site-relative path, never an absolute URL). The words are not echoed.
+    private static void CheckTab(PlanStep step, List<string> targets)
+    {
+        string[] words = step.Addr is null ? [step.Value ?? string.Empty] : [step.Value ?? string.Empty, step.Addr];
+        if (!TabWords.Fit(words))
+        {
+            throw new PlanRefusedException("step " + step.Id + ": " + TabWords.Refused);
+        }
+
+        if (step.Value is not TabWords.New)
+        {
+            return;
+        }
+
+        CheckOpen(step, targets);
     }
 
     // The words of a step through the parser of the command line, as do checks them.

@@ -169,6 +169,9 @@ internal static class CacheClear
         CancellationToken cancellationToken,
         CancellationToken token)
     {
+        // The fresh context has the one page: the other tabs of the old one are lost, and the
+        // next answer says so.
+        fresh.Tabs.NoteLost(BrowserCommand.Lost(old));
         TakeFresh(session, fresh);
 
         // The old context closes: it is waited for the same short time as the close of a
@@ -251,11 +254,11 @@ internal static class CacheClear
     {
         session.Browser = fresh;
 
-        // As after a mark: the tables start again and the next mark is given, never the
-        // mark 0 again. The refs belong to the old page.
+        // As after a mark: the next mark is given, never the mark 0 again, and the tables
+        // start again at it. The refs belong to the old page.
         session.ResetRefs();
-        fresh.Reset();
         _ = session.NextMark();
+        fresh.Reset();
     }
 
     // The fresh page did not come back where the old one was. The session keeps the fresh
