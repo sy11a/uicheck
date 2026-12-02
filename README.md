@@ -87,8 +87,10 @@ keeps the browser warm until `uicheck stop`. Each answer is one line. Exit codes
 |---|---|
 | `open <url>` (acuui: `open SO301000`) | `opened <url> status=404 build=p"b7"` |
 | `get <addr>` / `set <addr> <value>` / `act <addr>` | the value / `set ...` / `clicked ...` |
+| `press <key> [<addr>]` | `pressed Escape on <addr>`, or `on focused p"..."` without an address |
+| `tab <n>`, `tab new <target>`, `tab close <n>`, `tabs` | `switched to t2 <url>` / `new tab t2: opened ...` / `closed tab t2; current t1` / the open tabs |
 | `find <text>`, `tree <region> [--depth n]` | matches with refs (`e12`) / the region's aria tree |
-| `mark`, then `net <glob> [json path]`, `errors` | requests and console errors since the mark |
+| `mark`, then `net [--all-tabs] <glob> [json path]`, `errors` | requests and console errors since the mark |
 | `cache` (`cache clear`) | `build=... page=... stale=yes|no ...` |
 | `shot <addr>`, `diff-shot <a.png> <b.png>` | one element's PNG / a pixel diff |
 | `map <ScreenID>` (acuui) | the screen's views and fields |

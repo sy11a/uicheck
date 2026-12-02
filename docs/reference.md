@@ -2,8 +2,9 @@
 
 This is the reference for the files you write for `uicheck` and the files it writes back: the site profiles in
 `sites.json`, plan files (`uicheck plan run`), check files (`uicheck check run`, `uicheck check report`), the
-reason words and exit codes they report, and what the `acuui` layer does on an Acumatica dashboard. For the commands
-themselves and the other address forms, see `README.md` and the agent guide (`SKILL.md`, `SKILL.acuui.md`).
+reason words and exit codes they report, the keys `press` takes, the tabs of a session, and what the `acuui` layer
+does on an Acumatica dashboard. For the other commands and the address forms, see `README.md` and the agent guide
+(`SKILL.md`, `SKILL.acuui.md`).
 
 Conventions used below:
 
@@ -137,9 +138,9 @@ pass the same command-line parser as the `do` command; nothing goes through a sh
 | Key | Type | Meaning |
 |---|---|---|
 | `id` | string | Required. 1-32 characters of `A-Z a-z 0-9 _ - .`; unique across all phases. |
-| `cmd` | string | Required. One of `open get set act mark net errors find cache shot`. Anything else is refused. |
-| `addr` | string | The address (`open`, `get`, `set`, `act`, `shot`). |
-| `value` | string | The value of `set`; the text of `find`. |
+| `cmd` | string | Required. One of `open get set act press tab mark net errors find cache shot`. Anything else is refused. |
+| `addr` | string | The address (`open`, `get`, `set`, `act`, `shot`, optionally `press`); the target of `tab new`; the tab of `tab close`. |
+| `value` | string | The value of `set`; the text of `find`; the key of `press`; the tab, `new` or `close` of `tab`. |
 | `glob` | string | The URL glob of `net`. |
 | `path` | string | The optional JSON path of `net` (at most 128 characters). A path that looks like a secret is refused. |
 | `expect` | object | What the answer must be; see [Expectations](#expectations). Default: exit 0. |
@@ -152,6 +153,8 @@ Each command takes exactly its own fields, else `step <id>: <cmd> takes ...`:
 |---|---|
 | `open`, `get`, `act`, `shot` | `addr` |
 | `set` | `addr` and `value` |
+| `press` | `value` (the key), optionally `addr` (the element; without it the key goes to the focused element) |
+| `tab` | `value` alone (`t2` or `2`: switch to that tab), or `value` `new` or `close` and `addr` (the target, or the tab) |
 | `net` | `glob`, optionally `path` |
 | `find` | `value` (the text to find) |
 | `mark`, `errors`, `cache` | none |
@@ -160,6 +163,16 @@ Each command takes exactly its own fields, else `step <id>: <cmd> takes ...`:
 `targets` (optionally followed by `?query` or `#fragment`) or a site-relative path starting with one `/`; an absolute
 URL is refused. A step with an `intent` key is refused (`step <id> is intent-only`). The check-only keys `premise`
 and `effect` are refused in a plain plan.
+
+- `press`: the key must fit the grammar of [Keys](#5-keys-press) once its placeholders are filled in, else the plan
+  is refused with `step <id>: bad key` (the key is not echoed). A press only writes: it reads nothing and may not
+  wait.
+- `tab`: the words must be what the `tab` command takes, else `step <id>: tab takes t<n>, new <target> or close
+  t<n>`. A `tab new` target follows the rules of an `open` target above. A switch (`"value": "t2"`) reads: it
+  changes nothing on the site, only which tab the next steps read, and it may wait with `within_s` for a tab a
+  gesture opens. `new` and `close` write. See [Tabs](#6-tabs).
+- `net` reads the current tab only: the glob `--all-tabs` is refused (`step <id>: the glob --all-tabs is refused`).
+  `tabs` is no plan step.
 
 ### Expectations
 
@@ -170,7 +183,7 @@ or `takes a whole number`).
 | Key | Commands | Type | Passes when |
 |---|---|---|---|
 | `exit` | any | whole number 0, 1, 3 or 4 | The step answered this exit code (e.g. `1` for an action that must be refused). `2` is refused. |
-| `within_s` | `get net errors find cache` | number, > 0 and <= 30 | Not a comparison: the read is retried every 250 ms until it passes or the time is up. |
+| `within_s` | `get net errors find cache`, a `tab` switch | number, > 0 and <= 30 | Not a comparison: the read is retried every 250 ms until it passes or the time is up. |
 | `value` | `get` | string | The answer is one quote whose unquoted text equals it exactly. A cut quote never equals (why `cut`). |
 | `not` | `get` | string | The quoted text is not exactly this. May be combined with one of the next four. |
 | `num` | `get` | number | The quoted text, read as a shown number (below), is within `tol` of it. |
@@ -185,7 +198,9 @@ or `takes a whole number`).
 | `count` / `min` | `find` | whole number >= 0 | Exactly / at least this many matches. |
 
 A `get` compares at most one of `value`, `num`, `rows`, `min_rows`. `value` and `not` (for `get` and `net`) may hold
-placeholders.
+placeholders. A `press` step takes `exit` alone, a `tab` step `exit` and (a switch only) `within_s`. The notes of the
+tabs at the end of an answer (`; opened tab t2 ...`, see [Answer notes](#answer-notes)) are never judged as the
+answer of the step.
 
 How `num` reads the quoted text: an invariant decimal with an optional leading ASCII `+` or `-`, with every `,`
 dropped, and with at most one suffix written right after the number (no space between):
@@ -217,6 +232,8 @@ reason word (`why`); see [Reason words](#4-reason-words-and-exit-codes).
 - A `data` key containing `passw`, `secret`, `token`, `cookie` or `apikey` (any case) is refused: logins go through
   `uicheck login`. The answer of a `set` whose address looks like a secret is stored as `set <addr>=(redacted)`.
 - An unknown placeholder, a lone `{` or `}`, or a bad name refuses the plan. Page text never fills a placeholder.
+- The key of a `press`, the words of a `tab` and the target of an `open` or `tab new` are checked after filling, in
+  every phase.
 
 ### How a run proceeds
 
@@ -224,14 +241,15 @@ reason word (`why`); see [Reason words](#4-reason-words-and-exit-codes).
    them and the remaining steps are `skipped` with why `stopped`. With `continue`, a non-pass in `steps` lets the
    run go on, except after 3 errors, an exit 3, a browser restart after a `mark` (why `restart`), or a step whose
    answer could not be judged (why `judge`). `pre` always stops on a non-pass.
-2. **Waits**: only `within_s` retries; nothing else does. A read is not retried after exit 3. `open`, `set` and `act`
-   are never retried: a write that timed out may still have landed, so add a `get` after it when it matters.
+2. **Waits**: only `within_s` retries; nothing else does. A read is not retried after exit 3. `open`, `set`, `act`,
+   `press`, `tab new` and `tab close` are never retried: a write that timed out may still have landed, so add a `get`
+   after it when it matters.
 3. **Run time**: when `limits.run_s` is used up, the remaining main steps are `skipped` with why `run-time`, which
    weighs as exit 4.
 4. **Evidence**, then **cleanup**: always attempted, but their non-passes are only warnings and never change the
    exit. Evidence runs within what is left of `run_s`; cleanup has its own 60 s. Both are skipped (why `stopped`)
    after an exit 3 or an interrupt. Cleanup is also skipped (why `no-pass`) when no step of `pre`/`steps` passed and
-   no write step (`set`, or `act`) was sent.
+   no write step (`set`, `act`, `press`, `tab new`, `tab close`) was sent.
 5. A browser that restarted before any `mark` of the run is only a warning (`restarted at <step>`).
 
 A signal (Ctrl+C, SIGTERM) stops the run as an interrupt; the result file is still written before the process exits.
@@ -381,15 +399,20 @@ refused, exit 2 with one line.
 **Plan steps** of a check may carry two more keys:
 
 - `"premise": "<id>"` names the premise an expectation rests on; it must exist.
-- `"effect": "read"` marks an `act` that changes nothing on the server (a tab switch). It is allowed on `act` only
-  and takes only `read`. Every `set` and every unmarked `act` is a write.
+- `"effect": "read"` marks an `act` or a `press` that changes nothing on the server (a click on a page tab, `Tab`,
+  an arrow key, `F2`). It is allowed on `act` and `press` only (`step <id>: effect is for an act or a press only`)
+  and takes only `read`. The effect is never inferred from the key.
+
+Every `set`, every unmarked `act` or `press`, and every `tab new` and `tab close` is a write; a `tab new` or `tab
+close` can never be marked. A `tab` switch is a read that reads no fact: it only picks the tab the next steps read.
 
 ### Second routes: `verify`
 
 Each route holds exactly `for` (the id of a `pre`/`steps` step whose `expect` compares the answer), `kind` (`net`,
 `field` or `reopen`) and `steps` (1-10 steps). Route steps are read like plan steps (no `premise`, no `effect`),
-must all be reads (`get net errors find cache`), have ids unique across the check, may use the plan's
-placeholders, and at least one must compare an answer other than `errors` or `cache` in a way that can fail.
+must all be reads (`get net errors find cache`, a `tab` switch), have ids unique across the check, may use the
+plan's placeholders, and at least one must compare an answer other than `errors` or `cache` in a way that can fail.
+A `tab` switch in a route reads no fact: when it does not pass, the route is a `route-miss`, never `routes-differ`.
 
 - `net` and `field` routes run in the attempt's session right after the main phases, so the marks and requests of
   the run are still there. The report marks them as reading the same server response as the main read.
@@ -399,10 +422,12 @@ Routes run when every main step passed (all routes), or for the step of a predic
 
 ### The before-read rule
 
-When the main phases write (`set`, or `act` without `"effect": "read"`), every judged `get`, `net` or `find` after
-the first write needs a judged read of the same address (same `get` address, same `net` glob and path, same `find`
-text) before the first write whose expectation differs from it. Without one the check is not refused, but its best
-verdict is capped at `unverified reason=no-before`. `"before": "none"` lifts the cap.
+When the main phases write (`set`, `act` or `press` without `"effect": "read"`, `tab new`, `tab close`), every
+judged `get`, `net` or `find` after the first write needs a judged read of the same address (same `get` address,
+same `net` glob and path, same `find` text) before the first write whose expectation differs from it. Without one
+the check is not refused, but its best verdict is capped at `unverified reason=no-before`. `"before": "none"` lifts
+the cap. The rule compares the address only, not the tab: a `get` before the first write on `t1` covers the same
+`get` after it on `t2`. A `tab` switch is no read of an address and covers nothing.
 
 ### Evidence shots
 
@@ -418,8 +443,8 @@ for `verified-mismatch`, `premise-unconfirmed`, `routes-differ` or `flaky`; text
 After an env-transient non-pass (see [Reason words](#4-reason-words-and-exit-codes)), the whole check runs again
 after `backoff_s * 2^(n-1)` seconds plus 0-20 % jitter, up to `limits.attempts`. Before any rerun the write guard
 looks at every earlier attempt: if a write step ran in any phase (cleanup included), the rerun is refused with
-`unverified reason=write-ran next=human`, naming the last write and the last read after it. With `"rerun": "safe"`
-an attempt whose cleanup steps all passed does not block.
+`unverified reason=write-ran next=human`, naming the last write and the last read after it (a `tab` switch is never
+that read). With `"rerun": "safe"` an attempt whose cleanup steps all passed does not block.
 
 ### How the verdict is decided
 
@@ -546,8 +571,8 @@ bad id).
 |---|---|
 | 0 | OK. |
 | 1 | Check false: a value differs, nothing found, a stale page, a failed plan step or check verdict. |
-| 2 | Usage: a bad command line, a refused plan or check file, a bad `sites.json`, a state directory inside a git work tree. |
-| 3 | Site or host unavailable: login expired, site unreachable, browser missing, no profile. |
+| 2 | Usage: a bad command line, a refused plan or check file, a bad `sites.json`, a state directory inside a git work tree, a bad key, a tab that never came. |
+| 3 | Site or host unavailable: login expired, site unreachable, browser missing, no profile, the current tab or the tab named closed. |
 | 4 | Timeout or busy: a command timed out, the host queue was busy for more than 5 s, the site did not answer in time. |
 
 ### Step reason words (`why`)
@@ -587,6 +612,10 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `usage` | caller | The host refused the step's words at run time (a bad selector, for example). |
 | `no-pass` | - | Cleanup skipped because no main step passed and nothing was written. |
 
+`press` and `tab` add no word of their own. A closed tab or browser (exit 3) is `site`, so it stops a plan and
+blocks a check; a tab that never came and the last tab closed (exit 2) are `usage`. The lines are in
+[Keys](#5-keys-press) and [Tabs](#6-tabs).
+
 ### Verdict reason words (`reason=` of `check run`)
 
 | Word | Meaning for you |
@@ -604,7 +633,198 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `untriaged` | The plan run failed internally; see `check failed: <kind>`. |
 | any step word | The first non-pass's own word, for `blocked` (env-terminal, grounding), `usage`, and env-transient words other than the `site-*` ones when attempts were used up. |
 
-## 5. Dashboards (`acuui`)
+## 5. Keys: `press`
+
+```sh
+uicheck press <key> [<addr>]
+```
+
+In a plan: `{"id": "s4", "cmd": "press", "value": "Escape"}`, or with `"addr"` for the element.
+
+### The key
+
+```text
+key      = [ modifier "+" ... ] last
+modifier = "Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift"
+last     = name | modifier | character
+```
+
+- A modifier appears at most once and only before the last part: `Control+Shift+s`, `Alt+ArrowDown`, `Shift+F`.
+  `Control+Control+s`, `Shift+Shift` and `s+Control` are refused.
+- A name is a key of Playwright's US keyboard: `Escape Enter Tab Backspace Delete Insert Space Home End PageUp
+  PageDown ArrowLeft ArrowUp ArrowRight ArrowDown Backquote Minus Equal Backslash BracketLeft BracketRight Semicolon
+  Quote Comma Period Slash CapsLock NumLock ScrollLock PrintScreen Pause ContextMenu`, `F1`-`F12`, `Digit0`-`Digit9`,
+  `KeyA`-`KeyZ`, `Numpad0`-`Numpad9`, `NumpadDivide NumpadMultiply NumpadSubtract NumpadAdd NumpadDecimal
+  NumpadEnter`, and the sided modifiers `ShiftLeft ShiftRight ControlLeft ControlRight AltLeft AltRight MetaLeft
+  MetaRight`. The media and volume keys are not in it.
+- A character is one printable ASCII character other than the space, `"` and `\` (`s`, `F`, `1`, `+`); press those
+  three as `Space`, `Quote` and `Backslash`. A `+` that starts a part is the character: `+` and `Control++` are
+  accepted.
+- Names are case-sensitive, as Playwright reads them: `ctrl+s` and `escape` are refused. A key holds at most 64
+  characters.
+
+The words are checked before the browser comes up, so a refused key never reaches the page.
+
+### With and without an address
+
+- With an address, the element is resolved and waited for as `act` does, focused, and the key is pressed on it. The
+  answer names the address as typed: `pressed Enter on css:#go`; several elements of a `css:` address add
+  ` (1 of 2)` as `act` does. An address that misses, is not shown or is ambiguous answers as `act` answers for it.
+- Without an address, the key goes to the element that has the focus, and the answer names that element as page
+  text: `pressed a on focused p"textbox Customer name"`. The element is named before the key is pressed (a `Tab`
+  names the element the key left). The name is its role and accessible name, else its role and `#id`, else its
+  `#id`, else its role or tag, followed into a shadow root, cut to 60 characters. A page whose description is
+  longer than the script can make answers the fixed word `element`, unquoted. On a page of a site layer that is not
+  ready yet, the press waits for it as an address would.
+- A press that answered 0 waits for a page it may open, as `act` does (see [Answer notes](#answer-notes)).
+
+A press may take 10 s. A press that does not come back with an answer (a timeout, a failure, a stop) and whose key
+holds a modifier (a chord, a modifier alone, a sided modifier) may have left that modifier down in the browser: the
+page of the session is marked dead, and the next command gets a fresh context and page and answers
+`page restarted: reopened <url>, marks lost; ...`. A plain key that times out leaves the page as it is.
+
+In a plan a `press` is a write unless a check marks it `"effect": "read"` (see [Checks](#3-checks-uicheck-check1)).
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `pressed <key> on <addr>`, `pressed <key> on focused p"..."` | 0 | - |
+| `press needs a key`, `press takes a key and maybe an address` | 2 | `usage` |
+| `bad key: "<key>"` (the key as your own text, escaped, cut to 40 characters) | 2 | `usage` (a plan refuses it before the run: `step <id>: bad key`) |
+| `not found: <addr>`, `0 matches: "<text>"`, `not shown: <addr>` | 1 | `miss`, `hidden` (files an ask) |
+| `timeout: press` | 4 | `timeout` |
+
+## 6. Tabs
+
+Every page of a session's browser context is a tab: the page of the session is `t1`, and each page the site opens
+(a `target="_blank"` link, with or without `rel="noopener"`, a `window.open`, a popup window) or `tab new` opens is
+the next number, in the order the pages came. A number is never reused within the context. One tab is current: the
+page commands (`open`, `get`, `set`, `act`, `press`, `find`, `tree`, `shot`, `cache`), `net` and `errors` work on it.
+Opening a tab never changes the current tab, except `tab new`.
+
+- A window the site opens by name is reused: a second `window.open` to the same name opens no new tab.
+- A page that replaces itself in place (a redirect, `location.replace`) stays the same tab, and no note says so.
+- `window.open('')` is a tab at `about:blank`.
+
+### The cap
+
+At most 8 tabs are open. A page past the cap closes the oldest tab that is not current, and the next answer says
+`closed tab t2 (cap)`. Pages that come while uicheck makes a page of its own (the login probe, `tab new`) are held
+until it is made; past 8 held pages the rest are closed at once and the next answer says `3 new tabs closed (cap)`.
+
+### Answer notes
+
+Every answer of a browser command ends with what happened to the tabs since the last answer, once, each note after
+`; `:
+
+| Note | Meaning |
+|---|---|
+| `opened tab t2 <url>` | A tab came. ` loading` follows the URL when its document had not loaded in time (below). |
+| `closed tab t2` | The site closed the tab. |
+| `closed tab t2 (crashed)`, `closed tab t2 (cap)` | The page crashed, or the cap closed it. |
+| `closed tab t2 (unfollowed)` | The site layer could not follow the page, so it was closed: no command could read it. |
+| `2 other tabs lost` | A restart or a cache clear replaced the browser context (below). |
+| `3 new tabs closed (cap)` | Pages closed at once past the cap of held pages. |
+| `+4 more tab notes: tabs` | At most 8 notes are shown; run `tabs` for the state. |
+
+A tab `tab new` opened or `tab close` closed is said in that answer, never again as a note.
+
+The URL of a tab is page text and shows as a restart shows it: the origin, quoted unless it is the origin of the
+site, and the path without its query, fragment and matrix parameters, quoted when it holds a character that may not
+reach an answer (`https://shop.example.test/orders/42`, `p"https://other.example"/x`). `about:blank` shows as it is;
+another scheme shows as a quote of the scheme alone (`p"data:"`).
+
+A gesture (`act`, `press`) that answered 0 first waits up to 300 ms for a page it may open, so the popup it opened
+is named by its own answer: `clicked css:#open; opened tab t2 https://shop.example.test/orders/42/print`. Then every
+answer that names new tabs waits for their documents (DOMContentLoaded), at most 2 s for all of them together; a
+document that has not loaded by then is named ` loading`. A popup that comes later is named by the next answer.
+
+### Commands
+
+```sh
+uicheck tab <n>
+uicheck tab new <target>
+uicheck tab close <n>
+uicheck tabs
+uicheck net --all-tabs <glob> [<json path>]
+```
+
+A tab is named `t2` or `2` (a whole number from 1, at most 9 digits). Other words are refused before the browser
+comes up: `tab takes t<n>, new <target> or close t<n>` (exit 2).
+
+- `tab <n>` makes the tab current: `switched to t2 <url>`. A tab that has not come yet is waited for 2 s (a gesture
+  may have opened it).
+- `tab new <target>` opens the target in a new tab, as `open` opens it (the same target forms), and makes it current
+  once the open answered 0: `new tab t3: opened <url> ...`. A target that names no page makes no tab
+  (`open needs an http or https URL`, exit 2). An open that answered anything else closes the new tab and keeps the
+  current one: `new tab failed: <the open's answer>; current t1`, with the open's exit.
+- `tab close <n>` closes a tab (it waits a short time for the close; the close goes on alone after it):
+  `closed tab t2; current t1`. Closing the current tab leaves no current tab: `closed tab t2; no current tab: open
+  tabs t1, switch with tab <n>`. The last open tab is never closed: `stop` ends the session.
+- `tabs` lists the open tabs in the order they came and names the current one: `2 tabs, current t1: t1 <url>; t2
+  <url>`, or `current none`. It takes no words.
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `switched to t2 <url>`, `new tab t3: opened ...`, `closed tab t2; ...` | 0 | - |
+| `tab takes t<n>, new <target> or close t<n>`, `tabs takes no arguments` | 2 | `usage` |
+| `no tab t5: open tabs t1 t2` (the tab never came) | 2 | `usage` |
+| `tab t1 is the last tab: stop ends the session` | 2 | `usage` |
+| `tab t2 closed: open tabs t1` (the tab came and went) | 3 | `site` |
+| `new tab failed: <answer>; current t1` | the open's | the plain word of that exit (`usage`, `site`, `timeout`): the line does not start with the open's own words |
+
+### When the current tab is gone
+
+When the current tab closed (you closed it, or the site did) while other tabs are open, every command that works on
+the current tab, `mark` included, runs nothing and answers `tab t2 closed: open tabs t1, switch with tab <n>`
+(exit 3) until `tab <n>` makes another tab current. When no tab is left, a page command answers `browser closed: run
+the command again` (exit 3), and the next command restarts the page.
+
+A read (`get`, `find`, `net`, `errors`, `open`, ...) whose tab closes while it runs answers the same, never a result
+read from no tab or from another tab. A write (`set`, `act`, `press`) keeps its own answer, and the next answer says
+that the tab closed.
+
+### `net`, `errors` and `mark`
+
+Each tab has its own net table and its own errors, from its start: the document request of a popup, its first
+requests and the errors of its first script are in its tables. A dedicated worker's requests go to the tab of the
+page that started it.
+
+- `net <glob>` and `errors` read the current tab. `errors` answers `... since mark <n>`, where `<n>` is the mark the
+  tab's tables start at: the last `mark`, or the session's mark when the tab came.
+- `net --all-tabs <glob> [<json path>]` reads every open tab with one wait and names each match by its tab, in the
+  order of the tabs: `2 matches: t1 GET /api/ping 200 ...; t2 GET /api/ping 200 ...`. The option counts only as the
+  first word after `net`; a plan refuses it, and a parked test does not replay such a step.
+- `mark` gives the next mark of the session and empties the tables of every open tab, not only the current one: a
+  tab switched to after a mark shows nothing older.
+
+### Restarts and cache clears
+
+A restart of the page or of the browser, and `cache clear`, give the session a fresh context with one tab, `t1`,
+on the URL of the tab that was current (`cache clear blank`: on `about:blank`). The numbers start again at `t1`. The
+other tabs are gone, and the answer ends with `; 2 other tabs lost`:
+
+```text
+page restarted: reopened https://shop.example.test/orders/42/print, marks lost; p"Printed"; 2 other tabs lost
+```
+
+A switch to a tab with no URL of its own (a popup whose first document was an error page) clears the URL a restart
+reopens: a restart never reopens the URL of another tab.
+
+### Parked tests
+
+`park` records `press` and `tab` steps, and the parked test replays them as the commands run: the tabs of the test
+are numbered in the order they came since its first open, and its steps work on its current tab. A `get` or `net` is
+asserted without the notes of the tabs. A `net --all-tabs` step and a `tabs` step are not replayed.
+
+### Known limits
+
+- Two popups opened at once on the same URL may swap their document rows in `net`.
+- A request a popup makes before the browser reports the popup, other than its document, is not in its table (this
+  is rare); nor is a service worker's request in any tab's table.
+- A `get`, `net` or `find` of a check is keyed by its address, not its tab: the before-read rule and the fact index
+  treat the same address on two tabs as one.
+
+## 7. Dashboards (`acuui`)
 
 On a site whose profile has `"layer": "acuui"`, the layer opens Modern UI dashboards, waits until a dashboard is
 ready, and reads its widgets with `Widget[...]` addresses. A dashboard is shown by the page
@@ -805,7 +1025,7 @@ element are both visible.
 
 Two widgets of one caption are ambiguous even when one of them is not shown; the `#<GUID>` form names one of them.
 
-## 6. Worked examples
+## 8. Worked examples
 
 ### A site profile with `build`
 
@@ -866,6 +1086,31 @@ cleanup, and prints:
 plan order-note-save: 6/8 pass 1 fail (s7 num) 1 skip 6.4s exit 1 result /home/me/.local/state/uicheck/shop/plans/results/order-note-save-20261130-101500123-k3x9q2.json
 s7 get testid:order-total fail num: want "120.5 ±0.01" got p"118.00" 0.4s
 ```
+
+### A plan across two tabs
+
+```json
+{
+  "contract": "uicheck-plan/1",
+  "id": "order-print",
+  "site": "shop",
+  "targets": ["/orders/42"],
+  "steps": [
+    { "id": "s1", "cmd": "open", "addr": "/orders/42" },
+    { "id": "s2", "cmd": "act", "addr": "role:button[name=\"Print\"]" },
+    { "id": "s3", "cmd": "tab", "value": "t2", "expect": { "within_s": 5 } },
+    { "id": "s4", "cmd": "get", "addr": "testid:print-total", "expect": { "value": "120.50" } },
+    { "id": "s5", "cmd": "press", "value": "Escape" },
+    { "id": "s6", "cmd": "tab", "value": "t1" },
+    { "id": "s7", "cmd": "get", "addr": "testid:order-total", "expect": { "value": "120.50" } }
+  ]
+}
+```
+
+`s2` answers `clicked role:button[name="Print"]; opened tab t2 https://shop.example.test/orders/42/print` and passes:
+the note is not judged. `s3` waits until the popup has come, `s4` and `s5` work on it, and `s7` reads the order
+page again. If the button opened no window within the 5 s, `s3` fails with why `usage` on
+`no tab t2: open tabs t1`.
 
 ### A small check
 
