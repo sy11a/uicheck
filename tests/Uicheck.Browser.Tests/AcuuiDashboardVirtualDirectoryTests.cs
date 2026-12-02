@@ -6,7 +6,8 @@ namespace Uicheck.Browser.Tests;
 
 // A site in the virtual directory /AcuDemo/: the site map is read there (a tree of folders), the page of a dashboard is
 // below the directory, a form screen of the directory reads no site map, and the trust rules hold as at the root. The
-// tests of the class share the lab, one after the other: each reads the log from where it starts.
+// tests of the class share the lab, one after the other: each reads the log from where it starts. A test that needs a
+// layer which has read no site map yet starts its own lab: the layer keeps the map it read for the life of the host.
 public sealed class AcuuiDashboardVirtualDirectoryTests(AcuuiVirtualDirectoryLab fixture) : IClassFixture<AcuuiVirtualDirectoryLab>
 {
     private const string Page = "/AcuDemo/" + DashboardLab.PagePath;
@@ -15,24 +16,29 @@ public sealed class AcuuiDashboardVirtualDirectoryTests(AcuuiVirtualDirectoryLab
 
     private static string Lower(string guid) => guid.ToLowerInvariant();
 
+    // Its own lab: with no site map read yet, the layer probes the screen file in the directory before it reads the map
+    // there. In the shared lab a sibling may have read the map first, and a dashboard of a map read opens unprobed.
     [Fact]
     public async Task Open_ADashboardId_GoesToItsPageInTheDirectoryAsync()
     {
-        int seen = _lab.Fixture.RequestLog.Count;
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: true, new LabSite(BasePath: "/AcuDemo/"));
+        int seen = lab.Fixture.RequestLog.Count;
 
-        HostReply open = await _lab.AskAsync("v-id", "open", DashboardLab.CustomerViewId);
+        HostReply open = await lab.AskAsync("v-id", "open", DashboardLab.CustomerViewId);
 
         Assert.Equal(
             new HostReply(
                 "opened " + DashboardLab.CustomerViewId + " dashboard=p\"" + DashboardLab.CustomerViewTitle + "\" guid=" + Lower(DashboardLab.CustomerViewGuid),
                 0),
             open);
-        FixtureRequest page = Assert.Single(_lab.Fixture.RequestLog.Skip(seen), request => request.Path is Page);
+        FixtureRequest[] requests = [.. lab.Fixture.RequestLog.Skip(seen)];
+        FixtureRequest page = Assert.Single(requests, request => request.Path is Page);
         Assert.True(page.Navigation);
         Assert.Equal("?id=" + Lower(DashboardLab.CustomerViewGuid), page.Query);
-        Assert.Contains("/AcuDemo/" + DashboardLab.SiteMapPath, _lab.Fixture.RequestedPaths, StringComparer.Ordinal);
-        Assert.DoesNotContain("/" + DashboardLab.SiteMapPath, _lab.Fixture.RequestedPaths, StringComparer.Ordinal);
-        Assert.Contains(_lab.Fixture.RequestLog, request => request.Path is "/AcuDemo/Scripts/Screens/DB000031.html" && !request.Navigation);
+        int probe = Array.FindIndex(requests, request => request.Path is "/AcuDemo/Scripts/Screens/DB000031.html" && !request.Navigation);
+        int map = Array.FindIndex(requests, request => request.Path == "/AcuDemo/" + DashboardLab.SiteMapPath);
+        Assert.InRange(probe, 0, map - 1);
+        Assert.DoesNotContain("/" + DashboardLab.SiteMapPath, lab.Fixture.RequestedPaths, StringComparer.Ordinal);
     }
 
     [Fact]
