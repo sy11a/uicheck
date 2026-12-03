@@ -2,9 +2,9 @@
 
 This is the reference for the files you write for `uicheck` and the files it writes back: the site profiles in
 `sites.json`, plan files (`uicheck plan run`), check files (`uicheck check run`, `uicheck check report`), the
-reason words and exit codes they report, the keys `press` takes, the tabs of a session, the frames of a tab, and
-what the `acuui` layer does on an Acumatica dashboard. For the other commands and the address forms, see
-`README.md` and the agent guide (`SKILL.md`, `SKILL.acuui.md`).
+reason words and exit codes they report, the keys `press` takes, the tabs of a session, the frames of a tab, what a
+command answers when a page does not answer, and what the `acuui` layer does on an Acumatica dashboard. For the
+other commands and the address forms, see `README.md` and the agent guide (`SKILL.md`, `SKILL.acuui.md`).
 
 Conventions used below:
 
@@ -809,20 +809,6 @@ page that started it.
 - `mark` gives the next mark of the session and empties the tables of every open tab, not only the current one: a
   tab switched to after a mark shows nothing older.
 
-### A page that does not answer
-
-A page whose script is stuck, or a response whose body the page never reads, does not hold a command: every call
-into the page has a limit (the time left of the command's own wait, or 10 s).
-
-- An element command (`get`, `set`, `act`, `press`, `shot`) answers `timeout: <command>` (exit 4), never
-  `not found`: a miss is answered only when the page did answer that the element is not there.
-- `net`: a response whose size the browser has not reported shows `pending` in place of its size
-  (`GET /api/x 200 pending`); the sizes of one answer are waited for 3 s together. With a JSON path the bodies are
-  waited for 10 s together; a body that did not come shows `pending` and `<path>=not-json`.
-- `cache` answers `timeout: cache` (exit 4). `cache clear` gives up after 10 s with `timeout: cache`: no fresh
-  context is opened and the session keeps its context and login; part of the browser cache may already be cleared.
-- `open` still answers; it leaves out the build it could not read.
-
 ### Restarts and cache clears
 
 A restart of the page or of the browser, and `cache clear`, give the session a fresh context with one tab, `t1`,
@@ -968,7 +954,21 @@ current tab. A `frames` step is not replayed.
 - The origin rule reads the URLs of the frames: a blank frame that a frame of another origin navigated is taken for
   the page's own, and a sandboxed frame is read as its URL says.
 
-## 8. Dashboards (`acuui`)
+## 8. A page that does not answer
+
+A page whose script is stuck, or a response whose body the page never reads, does not hold a command: every call
+into the page has a limit (the time left of the command's own wait, or 10 s).
+
+- An element command (`get`, `set`, `act`, `press`, `shot`) answers `timeout: <command>` (exit 4), never
+  `not found`: a miss is answered only when the page did answer that the element is not there.
+- `net`: a response whose size the browser has not reported shows `pending` in place of its size
+  (`GET /api/x 200 pending`); the sizes of one answer are waited for 3 s together. With a JSON path the bodies are
+  waited for 10 s together; a body that did not come shows `pending` and `<path>=not-json`.
+- `cache` answers `timeout: cache` (exit 4). `cache clear` gives up after 10 s with `timeout: cache`: no fresh
+  context is opened and the session keeps its context and login; part of the browser cache may already be cleared.
+- `open` still answers; it leaves out the build it could not read.
+
+## 9. Dashboards (`acuui`)
 
 On a site whose profile has `"layer": "acuui"`, the layer opens Modern UI dashboards, waits until a dashboard is
 ready, and reads its widgets with `Widget[...]` addresses. A dashboard is shown by the page
@@ -1169,7 +1169,7 @@ element are both visible.
 
 Two widgets of one caption are ambiguous even when one of them is not shown; the `#<GUID>` form names one of them.
 
-## 9. Worked examples
+## 10. Worked examples
 
 ### A site profile with `build`
 
