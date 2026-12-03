@@ -89,6 +89,7 @@ keeps the browser warm until `uicheck stop`. Each answer is one line. Exit codes
 | `get <addr>` / `set <addr> <value>` / `act <addr>` | the value / `set ...` / `clicked ...` |
 | `press <key> [<addr>]` | `pressed Escape on <addr>`, or `on focused p"..."` without an address |
 | `tab <n>`, `tab new <target>`, `tab close <n>`, `tabs` | `switched to t2 <url>` / `new tab t2: opened ...` / `closed tab t2; current t1` / the open tabs |
+| `frame <name>` (`top`, `#<id>`), `frames` | `frame #panel <url>`: addresses, `find` and `tree` then work inside that frame / the frames of the tab |
 | `find <text>`, `tree <region> [--depth n]` | matches with refs (`e12`) / the region's aria tree |
 | `mark`, then `net [--all-tabs] <glob> [json path]`, `errors` | requests and console errors since the mark |
 | `cache` (`cache clear`) | `build=... page=... stale=yes|no ...` |

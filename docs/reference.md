@@ -2,9 +2,9 @@
 
 This is the reference for the files you write for `uicheck` and the files it writes back: the site profiles in
 `sites.json`, plan files (`uicheck plan run`), check files (`uicheck check run`, `uicheck check report`), the
-reason words and exit codes they report, the keys `press` takes, the tabs of a session, and what the `acuui` layer
-does on an Acumatica dashboard. For the other commands and the address forms, see `README.md` and the agent guide
-(`SKILL.md`, `SKILL.acuui.md`).
+reason words and exit codes they report, the keys `press` takes, the tabs of a session, the frames of a tab, and
+what the `acuui` layer does on an Acumatica dashboard. For the other commands and the address forms, see
+`README.md` and the agent guide (`SKILL.md`, `SKILL.acuui.md`).
 
 Conventions used below:
 
@@ -138,9 +138,9 @@ pass the same command-line parser as the `do` command; nothing goes through a sh
 | Key | Type | Meaning |
 |---|---|---|
 | `id` | string | Required. 1-32 characters of `A-Z a-z 0-9 _ - .`; unique across all phases. |
-| `cmd` | string | Required. One of `open get set act press tab mark net errors find cache shot`. Anything else is refused. |
+| `cmd` | string | Required. One of `open get set act press tab frame mark net errors find cache shot`. Anything else is refused. |
 | `addr` | string | The address (`open`, `get`, `set`, `act`, `shot`, optionally `press`); the target of `tab new`; the tab of `tab close`. |
-| `value` | string | The value of `set`; the text of `find`; the key of `press`; the tab, `new` or `close` of `tab`. |
+| `value` | string | The value of `set`; the text of `find`; the key of `press`; the tab, `new` or `close` of `tab`; the frame of `frame`. |
 | `glob` | string | The URL glob of `net`. |
 | `path` | string | The optional JSON path of `net` (at most 128 characters). A path that looks like a secret is refused. |
 | `expect` | object | What the answer must be; see [Expectations](#expectations). Default: exit 0. |
@@ -155,6 +155,7 @@ Each command takes exactly its own fields, else `step <id>: <cmd> takes ...`:
 | `set` | `addr` and `value` |
 | `press` | `value` (the key), optionally `addr` (the element; without it the key goes to the focused element) |
 | `tab` | `value` alone (`t2` or `2`: switch to that tab), or `value` `new` or `close` and `addr` (the target, or the tab) |
+| `frame` | `value` alone: `top`, `#<id>` or a frame name |
 | `net` | `glob`, optionally `path` |
 | `find` | `value` (the text to find) |
 | `mark`, `errors`, `cache` | none |
@@ -198,7 +199,8 @@ or `takes a whole number`).
 | `count` / `min` | `find` | whole number >= 0 | Exactly / at least this many matches. |
 
 A `get` compares at most one of `value`, `num`, `rows`, `min_rows`. `value` and `not` (for `get` and `net`) may hold
-placeholders. A `press` step takes `exit` alone, a `tab` step `exit` and (a switch only) `within_s`. The notes of the
+placeholders. A `press` step takes `exit` alone, a `tab` step `exit` and (a switch only) `within_s`, a `frame` step
+`exit` and `within_s`. The notes of the
 tabs at the end of an answer (`; opened tab t2 ...`, see [Answer notes](#answer-notes)) are never judged as the
 answer of the step.
 
@@ -232,8 +234,9 @@ reason word (`why`); see [Reason words](#4-reason-words-and-exit-codes).
 - A `data` key containing `passw`, `secret`, `token`, `cookie` or `apikey` (any case) is refused: logins go through
   `uicheck login`. The answer of a `set` whose address looks like a secret is stored as `set <addr>=(redacted)`.
 - An unknown placeholder, a lone `{` or `}`, or a bad name refuses the plan. Page text never fills a placeholder.
-- The key of a `press`, the words of a `tab` and the target of an `open` or `tab new` are checked after filling, in
-  every phase.
+- The key of a `press`, the words of a `tab`, the name of a `frame` and the target of an `open` or `tab new` are
+  checked after filling, in every phase.
+- A `data` value cannot hold `#`, so the id of a `frame` step keeps its `#` in the step: `"value": "#{key}"`.
 
 ### How a run proceeds
 
@@ -571,8 +574,8 @@ bad id).
 |---|---|
 | 0 | OK. |
 | 1 | Check false: a value differs, nothing found, a stale page, a failed plan step or check verdict. |
-| 2 | Usage: a bad command line, a refused plan or check file, a bad `sites.json`, a state directory inside a git work tree, a bad key, a tab that never came. |
-| 3 | Site or host unavailable: login expired, site unreachable, browser missing, no profile, the current tab or the tab named closed. |
+| 2 | Usage: a bad command line, a refused plan or check file, a bad `sites.json`, a state directory inside a git work tree, a bad key, a tab that never came, a frame name the command does not take. |
+| 3 | Site or host unavailable: login expired, site unreachable, browser missing, no profile, the current tab or the tab named closed, a frame on another origin. |
 | 4 | Timeout or busy: a command timed out, the host queue was busy for more than 5 s, the site did not answer in time. |
 
 ### Step reason words (`why`)
@@ -596,6 +599,7 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `site` | env-terminal | Any other exit 3 (in a plain plan run this includes a lost login and a missing browser). |
 | `stopped` | env-terminal | The run was interrupted, or the step was skipped after an earlier stop. |
 | `miss` | grounding | The address did not resolve: `unknown field`, `not found`, `0 matches`, an unknown ref. Files an ask. |
+| `frame-gone` | grounding | The current frame of the tab went (`frame gone:`), also when the step expected a miss. Files an ask. |
 | `hidden` | grounding | The element exists but is not shown (`not shown:`, `0 visible;`). Files an ask. |
 | `ambiguous` | grounding | check: the address matched several elements. |
 | `stale-ref` | grounding | check: a `ref:` that no longer exists (exit 2). |
@@ -612,9 +616,10 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `usage` | caller | The host refused the step's words at run time (a bad selector, for example). |
 | `no-pass` | - | Cleanup skipped because no main step passed and nothing was written. |
 
-`press` and `tab` add no word of their own. A closed tab or browser (exit 3) is `site`, so it stops a plan and
-blocks a check; a tab that never came and the last tab closed (exit 2) are `usage`. The lines are in
-[Keys](#5-keys-press) and [Tabs](#6-tabs).
+`press` and `tab` add no word of their own; `frame` adds `frame-gone`. `no frame <name>` and `no focus in frame:`
+(exit 1) are `miss`; a frame on another origin (exit 3) is `site`. A closed tab or browser (exit 3) is `site`, so
+it stops a plan and blocks a check; a tab that never came and the last tab closed (exit 2) are `usage`. The lines are in
+[Keys](#5-keys-press), [Tabs](#6-tabs) and [Frames](#7-frames).
 
 ### Verdict reason words (`reason=` of `check run`)
 
@@ -824,7 +829,100 @@ asserted without the notes of the tabs. A `net --all-tabs` step and a `tabs` ste
 - A `get`, `net` or `find` of a check is keyed by its address, not its tab: the before-read rule and the fact index
   treat the same address on two tabs as one.
 
-## 7. Dashboards (`acuui`)
+## 7. Frames
+
+A page may hold frames (`iframe` elements), and a frame its own. Each tab has a current frame: the main frame of its
+page (`top`) until a `frame` command sets another. Every address of `get`, `set`, `act`, `press`, `shot`, and `find`
+and `tree`, resolve in the current frame alone: at `top` nothing inside a frame is seen, and inside a frame nothing
+outside it. `mark`, `net`, `errors`, `cache` and `tabs` work on the tab as before, whatever its frame.
+
+```sh
+uicheck frame <name>
+uicheck frames
+```
+
+In a plan: `{"id": "s3", "cmd": "frame", "value": "#panel"}`. A `frame` step is a read; `frames` is not a plan
+step.
+
+### `frame <name>`
+
+| Name | The frame |
+|---|---|
+| `top` | The main frame of the page. |
+| `#<id>` | The frame of the frame element with that id. The id takes 1-128 letters, digits, `_`, `-`, `:` and `.`. |
+| `<name>` | A frame name of the site layer: 1-64 lower-case letters, digits, `_` and `-`, starting with a letter. Without a layer, or with a name the layer does not know, the answer is `no frame <name>` at once. |
+
+- The name is looked for in every frame of the page, whatever frame is current. Of several frame elements that
+  match, the frame attached last is taken; the answer names its URL.
+- A frame that has not come yet is waited for, and its document too, as long as the element of an address may take.
+  A frame whose document is still loading then becomes current and the answer ends with ` loading`.
+- A switch clears the refs of `find` and `tree`: a ref names an element of the frame it was found in.
+- Each tab keeps its own current frame; a `tab` switch does not change it.
+
+| Line | Exit | `why` in a plan |
+|---|---|---|
+| `frame <name> <url>`, `frame <name> <url> loading` | 0 | - |
+| `no frame <name>` | 1 | `miss` |
+| `frame takes top, #<id> or a frame name` | 2 | `usage` (a plan with such a step is refused) |
+| `frame <name> cross-origin` | 3 | `site` |
+
+A frame whose document is on another origin than the page is never read: the switch is refused and the current
+frame stays. `about:blank` and `srcdoc` frames count as the page's origin.
+
+### `frames`
+
+`frames` lists the frames below the main frame, never their content, in tree order:
+
+```text
+2 frames: depth=1 id=p"panel" name=p"side" https://site.example/panel current; depth=2 id=- name=- about:blank
+```
+
+The id and the name of a frame element are page text, quoted and bounded; `-` when there is none. The current frame
+is marked `current`. A frame on another origin is listed too, with its URL. A page without frames answers `0 frames`.
+`frames` takes no arguments (`frames takes no arguments`, exit 2).
+
+### When the current frame is gone
+
+A frame goes when its frame element is removed or when the page loads a new document (a reload, a navigation the
+site causes). The current frame then stays the gone one: no command falls back to `top` or to another frame.
+
+- Every address answers `frame gone: <addr>` (exit 1, `frame-gone`); a command cut by the frame going answers
+  `frame gone: <command>`. In a plan a step that expected a miss (`"exit": 1`, `"count": 0`) fails as `frame-gone`
+  as well: a gone frame never passes for "the element is not there".
+- `frames` says so after its count: `0 frames, current frame gone`, or `1 frame, current frame gone: depth=1 ...`.
+- `frame top`, or a switch to a frame of the new document, ends it.
+- A current frame whose document moved to another origin answers `frame cross-origin: <addr>` (exit 3) for every
+  address until a switch.
+
+A frame that navigates on the page's origin, and a page that changes its URL without a new document
+(`history.pushState`), keep the current frame.
+
+### What starts at `top`
+
+- `open` in the current tab: the tab is at `top` before the navigation, so also when the navigation fails. The refs
+  are cleared when the tab was in a frame. An `open` refused for its words (exit 2) changes nothing.
+- `tab new`, a page restart (`page restarted: ...`) and `cache clear`.
+
+### `press` in a frame
+
+With an address the key goes to that element of the current frame. Without one the key is pressed only when the
+focus of the page is on an element of the current frame's document; otherwise nothing is pressed and the answer is
+`no focus in frame: ...` (exit 1, `miss`), which says whether the focus is outside the frame or in a frame inside
+it. Press with an address, or switch to the frame that holds the focus.
+
+### Parked tests
+
+`park` records `frame` steps, and the parked test replays them: its later steps address the current frame of its
+current tab. A `frames` step is not replayed.
+
+### Known limits
+
+- The site layer reads the main frame only: its screen, readiness and layer addresses do not follow the current
+  frame.
+- A plan starts in the frame the session is in, not at `top`: start a plan that uses frames with an `open` or a
+  `frame top` step.
+
+## 8. Dashboards (`acuui`)
 
 On a site whose profile has `"layer": "acuui"`, the layer opens Modern UI dashboards, waits until a dashboard is
 ready, and reads its widgets with `Widget[...]` addresses. A dashboard is shown by the page
@@ -1025,7 +1123,7 @@ element are both visible.
 
 Two widgets of one caption are ambiguous even when one of them is not shown; the `#<GUID>` form names one of them.
 
-## 8. Worked examples
+## 9. Worked examples
 
 ### A site profile with `build`
 
