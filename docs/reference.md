@@ -91,7 +91,8 @@ How the setting is used:
 - `cache` answers `build=<server> page=<page> stale=yes|no|unknown from_cache=yes|no|unknown
   transfer=<bytes>|unknown delivery=cache|network|navigational-prefetch|unknown`. Each build is a `p"..."` quote or
   `unknown`. `stale=yes` (page build differs from server build) is exit 1. A build that cannot be read leaves the
-  verdict `unknown` (exit 0), never `stale`. The `from_cache`, `transfer` and `delivery` fields come from the
+  verdict `unknown` (exit 0), never `stale`; a page that does not answer the read within 10 s is `timeout: cache`
+  (exit 4). The `from_cache`, `transfer` and `delivery` fields come from the
   Resource Timing entry of the first resource matching `bundle` (`unknown` without `bundle`).
 - When the site has a layer and the page is one of the layer's own screens, the layer's cache check answers instead
   of the profile's `build`. A site with neither a layer nor `build` answers `no build settings for site <name>`
@@ -113,7 +114,8 @@ pass the same command-line parser as the `do` command; nothing goes through a sh
 - The run uses the session `plan-<id>`; `--session` is refused. A rerun reuses the session.
 - `--site` overrides the plan's `site`.
 - `--from <stepId>` resumes on the live page, in the tab and frame the session is in, at that step of `steps`,
-  skipping `pre` and the earlier steps. It needs an earlier result file of the same plan bytes, and reuses that run's `{nonce}`; otherwise
+  skipping `pre` and the earlier steps. It needs an earlier result file of the same plan bytes, and reuses that
+  run's `{nonce}`; otherwise
   `plan refused: --from needs the previous run of this plan` (exit 2).
 - `--ctrf <path>` also writes a CTRF 0.2.0 report to `<path>` (see [CTRF report](#ctrf-report)).
 
@@ -806,6 +808,20 @@ page that started it.
   first word after `net`; a plan refuses it, and a parked test does not replay such a step.
 - `mark` gives the next mark of the session and empties the tables of every open tab, not only the current one: a
   tab switched to after a mark shows nothing older.
+
+### A page that does not answer
+
+A page whose script is stuck, or a response whose body the page never reads, does not hold a command: every call
+into the page has a limit (the time left of the command's own wait, or 10 s).
+
+- An element command (`get`, `set`, `act`, `press`, `shot`) answers `timeout: <command>` (exit 4), never
+  `not found`: a miss is answered only when the page did answer that the element is not there.
+- `net`: a response whose size the browser has not reported shows `pending` in place of its size
+  (`GET /api/x 200 pending`); the sizes of one answer are waited for 3 s together. With a JSON path the bodies are
+  waited for 10 s together; a body that did not come shows `pending` and `<path>=not-json`.
+- `cache` answers `timeout: cache` (exit 4). `cache clear` gives up after 10 s with `timeout: cache`: no fresh
+  context is opened and the session keeps its context and login; part of the browser cache may already be cleared.
+- `open` still answers; it leaves out the build it could not read.
 
 ### Restarts and cache clears
 
