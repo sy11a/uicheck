@@ -106,6 +106,7 @@ internal static class PlanStepReader
             "tab" => (step.Value is "new" or "close", true, false, false, "value t<n>, or new or close with addr"),
             "net" => (false, false, true, step.Path is not null, "glob and maybe path"),
             "find" => (false, true, false, false, "value (the text)"),
+            "frame" => (false, true, false, false, "value (top, #<id> or a frame name)"),
             _ => (false, false, false, false, "no fields"),
         };
 

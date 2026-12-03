@@ -33,6 +33,7 @@ public static class Reason
     internal const string Hidden = "hidden";
     internal const string Ambiguous = "ambiguous";
     internal const string StaleRef = "stale-ref";
+    internal const string FrameGone = "frame-gone";
     internal const string Cut = "cut";
     internal const string Judge = "judge";
 
@@ -84,6 +85,9 @@ public static class Reason
         new("0 matches: ", ReasonMatch.Prefix, Exit: null, Miss, ReasonClass.Grounding, CheckOnly: false),
         new("unknown ref: ", ReasonMatch.Prefix, Exit: null, Miss, ReasonClass.Grounding, CheckOnly: false),
         new("not shown: ", ReasonMatch.Prefix, Exit: null, Hidden, ReasonClass.Grounding, CheckOnly: false),
+        new("no frame ", ReasonMatch.Prefix, Exit: null, Miss, ReasonClass.Grounding, CheckOnly: false),
+        new("frame gone: ", ReasonMatch.Prefix, Exit: null, FrameGone, ReasonClass.Grounding, CheckOnly: false),
+        new("no focus in frame: ", ReasonMatch.Prefix, Exit: null, Miss, ReasonClass.Grounding, CheckOnly: false),
         new("0 visible; ", ReasonMatch.Prefix, Exit: null, Hidden, ReasonClass.Grounding, CheckOnly: false),
 
         // The exits no prefix above names.
@@ -126,7 +130,8 @@ public static class Reason
     }
 
     /// <summary>
-    /// The word of an answer that missed its address, of any exit: miss, hidden, or null.
+    /// The word of an answer that missed its address, of any exit: miss, hidden, frame-gone, or
+    /// null.
     /// </summary>
     /// <param name="line">The answer line.</param>
     /// <returns>The word, or null.</returns>

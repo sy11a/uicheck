@@ -24,11 +24,13 @@ public static class AddressResolver
     public static TimeSpan ElementWait { get; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Resolves the address of an element of the page. A session holds the references of its
-    /// last find or tree; without one (a parked test) a reference is a
-    /// usage failure, and the bare text publishes no references.
+    /// Resolves the address of an element of the frame the command addresses. A session holds
+    /// the references of its last find or tree; without one (a parked test) a reference is a
+    /// usage failure, and the bare text publishes no references. The layer of the site is asked
+    /// in the main frame of the page only (see <see cref="FrameScope"/>); an address in a frame
+    /// that went, or whose document is on another origin than the page, names nothing.
     /// </summary>
-    /// <param name="page">The page of the session or of the test.</param>
+    /// <param name="frame">The frame of the session or of the test: the main frame of its page, or its current frame.</param>
     /// <param name="text">The address as the agent typed it, or as the journal held it.</param>
     /// <param name="session">The session the command runs in; null on the page of a parked test.</param>
     /// <param name="siteLayer">The layer of the site; null when the site has none.</param>
@@ -37,20 +39,27 @@ public static class AddressResolver
     /// <returns>The address of the element, or the answer of the caller.</returns>
     [CLSCompliant(false)]
     public static async Task<AddressResolution> ResolveAsync(
-        IPage page,
+        IFrame frame,
         string text,
         HostSession? session,
         ISiteLayer? siteLayer,
         string command,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (FrameScope.Refusal(frame, text) is { } refused)
+        {
+            return Failure(refused.Line, refused.Code);
+        }
+
         // The layer of the site is asked first: it owns the addresses of its own site, and
-        // a null answer means that the text is not one of them.
-        if (siteLayer is { } layer)
+        // a null answer means that the text is not one of them. It reads the main frame only.
+        IPage page = frame.Page;
+        ISiteLayer? scoped = FrameScope.Layer(frame, siteLayer);
+        if (scoped is { } layer)
         {
             // A page of the layer that is still building itself is waited for: an address
             // read before it is built names nothing yet.
@@ -70,7 +79,7 @@ public static class AddressResolver
 
         try
         {
-            return await SelectorAsync(page, text, session, siteLayer, command, cancellationToken).ConfigureAwait(false);
+            return await SelectorAsync(frame, text, session, scoped, command, cancellationToken).ConfigureAwait(false);
         }
         catch (PlaywrightException exception) when (SelectorError.IsInvalidSelector(exception) && !page.IsClosed)
         {
@@ -82,7 +91,7 @@ public static class AddressResolver
 
     // The address by its prefix, else the bare text.
     private static async Task<AddressResolution> SelectorAsync(
-        IPage page,
+        IFrame frame,
         string text,
         HostSession? session,
         ISiteLayer? siteLayer,
@@ -91,27 +100,27 @@ public static class AddressResolver
     {
         if (text.StartsWith(RolePrefix, StringComparison.Ordinal))
         {
-            return await RoleAsync(page, text).ConfigureAwait(false);
+            return await RoleAsync(frame, text).ConfigureAwait(false);
         }
 
         if (text.StartsWith(TestIdPrefix, StringComparison.Ordinal))
         {
-            return await TestIdAsync(page, text).ConfigureAwait(false);
+            return await TestIdAsync(frame, text).ConfigureAwait(false);
         }
 
         if (text.StartsWith(CssPrefix, StringComparison.Ordinal))
         {
-            return await CssAsync(page, text).ConfigureAwait(false);
+            return await CssAsync(frame, text).ConfigureAwait(false);
         }
 
         if (text.StartsWith(RefPrefix, StringComparison.Ordinal))
         {
-            return await RefAsync(page, text, session).ConfigureAwait(false);
+            return await RefAsync(frame, text, session).ConfigureAwait(false);
         }
 
         // The bare text means find: one match is the element, and more than one is a
         // question the agent has to narrow down.
-        return await BareAsync(page, text, session, siteLayer, command, cancellationToken).ConfigureAwait(false);
+        return await BareAsync(frame, text, session, siteLayer, command, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -144,7 +153,7 @@ public static class AddressResolver
     }
 
     // The address of a role: role:button[name="Save"].
-    private static async Task<AddressResolution> RoleAsync(IPage page, string text)
+    private static async Task<AddressResolution> RoleAsync(IFrame frame, string text)
     {
         string body = text[RolePrefix.Length..];
         string role = body;
@@ -162,13 +171,13 @@ public static class AddressResolver
             return Failure("bad role address: " + text, ExitCode.Usage);
         }
 
-        ILocator locator = page.Locator(RoleSelector(role, name));
+        ILocator locator = frame.Locator(RoleSelector(role, name));
         int count = await locator.CountAsync().ConfigureAwait(false);
         return Ok(locator, text, RoleSelector(role, name), count);
     }
 
     // The address of a test id: testid:save.
-    private static async Task<AddressResolution> TestIdAsync(IPage page, string text)
+    private static async Task<AddressResolution> TestIdAsync(IFrame frame, string text)
     {
         string id = text[TestIdPrefix.Length..].Trim();
         if (id.Length is 0)
@@ -177,13 +186,13 @@ public static class AddressResolver
         }
 
         string concrete = "internal:testid=[data-testid=\"" + Escape(id) + "\" s]";
-        ILocator locator = page.Locator(concrete);
+        ILocator locator = frame.Locator(concrete);
         int count = await locator.CountAsync().ConfigureAwait(false);
         return Ok(locator, text, concrete, count);
     }
 
     // The address of a selector: css:#desc.
-    private static async Task<AddressResolution> CssAsync(IPage page, string text)
+    private static async Task<AddressResolution> CssAsync(IFrame frame, string text)
     {
         string selector = text[CssPrefix.Length..].Trim();
         if (selector.Length is 0)
@@ -191,14 +200,14 @@ public static class AddressResolver
             return Failure("bad css address: " + text, ExitCode.Usage);
         }
 
-        ILocator locator = page.Locator(selector);
+        ILocator locator = frame.Locator(selector);
         int count = await locator.CountAsync().ConfigureAwait(false);
         return Ok(locator, text, "css=" + selector, count);
     }
 
     // The address of a reference of the last find or tree: ref:e12. Without a session
     // there is no table of references.
-    private static async Task<AddressResolution> RefAsync(IPage page, string text, HostSession? session)
+    private static async Task<AddressResolution> RefAsync(IFrame frame, string text, HostSession? session)
     {
         string reference = text[RefPrefix.Length..].Trim();
         if (session is null)
@@ -212,7 +221,7 @@ public static class AddressResolver
             return Failure("unknown ref: " + reference + " (run find or tree)", ExitCode.Usage);
         }
 
-        ILocator locator = page.Locator(selector);
+        ILocator locator = frame.Locator(selector);
         int count = await locator.CountAsync().ConfigureAwait(false);
         return Ok(locator, text, selector, count);
     }
@@ -221,14 +230,15 @@ public static class AddressResolver
     // fields the layer knows by a label the page does not tie to them count as matches too:
     // one of them alone is the element of its address in the layer.
     private static async Task<AddressResolution> BareAsync(
-        IPage page,
+        IFrame frame,
         string text,
         HostSession? session,
         ISiteLayer? siteLayer,
         string command,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch.FindAsync(page, text).ConfigureAwait(false);
+        IPage page = frame.Page;
+        IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch.FindAsync(frame, text).ConfigureAwait(false);
         if (session is not null)
         {
             SnapshotSearch.Publish(session, matches);
@@ -247,7 +257,7 @@ public static class AddressResolver
         {
             // Nothing the page shows: the layer may know where the text is hidden.
             Answer none = await SnapshotSearch
-                .NoMatchAnswerAsync(session, page, text, cancellationToken)
+                .NoMatchAnswerAsync(session, frame, text, cancellationToken)
                 .ConfigureAwait(false);
             return Failure(none.Line, none.Code);
         }
@@ -273,7 +283,7 @@ public static class AddressResolver
         }
 
         SnapshotMatch match = matches[0];
-        ILocator locator = page.Locator(SnapshotSearch.Selector(match));
+        ILocator locator = frame.Locator(SnapshotSearch.Selector(match));
         return Ok(locator, text, SnapshotSearch.Selector(match), 1);
     }
 

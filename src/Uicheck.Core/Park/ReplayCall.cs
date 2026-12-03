@@ -1,7 +1,8 @@
 namespace Uicheck.Core.Park;
 
-// The open, set, act, press and tab steps: the step is replayed with its arguments, in order. The
-// logical address is replayed, never the locator: the layer resolves it again at run time.
+// The open, set, act, press, tab and frame steps: the step is replayed with its arguments, in
+// order. The logical address is replayed, never the locator: the layer resolves it again at run
+// time.
 // A ref is the exception: it names an element of the table of a session, and a parked test
 // has none, so the css address of the locator of the journal stands for it (RefAddress).
 internal static class ReplayCall
@@ -60,5 +61,18 @@ internal static class ReplayCall
 
         string? call = new CallText("TabAsync").Texts(step.Args).Build();
         return StepCall.Of(step, "tab", call, isAssert: false);
+    }
+
+    // The call of a frame step: the switch of the current frame, replayed with its name. A frame
+    // names no element: the name goes as it is.
+    internal static StepCall OfFrame(ParkStep step)
+    {
+        if (!FrameWords.Fit(step.Args))
+        {
+            return StepCall.Unreadable(step);
+        }
+
+        string? call = new CallText("FrameAsync").Texts(step.Args).Build();
+        return StepCall.Of(step, "frame", call, isAssert: false);
     }
 }

@@ -53,14 +53,14 @@ public sealed class TreeCommand : BrowserCommand
         {
             return new Answer("tree needs a region", ExitCode.Usage);
         }
-        IPage? page = session.Page;
-        if (page is null)
+        IFrame? frame = AddressedFrame(session);
+        if (frame is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, region, session, session.Context.Options.SiteLayer, Name, cancellationToken)
+            .ResolveAsync(frame, region, session, session.Context.Options.SiteLayer, Name, cancellationToken)
             .ConfigureAwait(false);
         return await RunResolvedAsync(
             resolution,
@@ -79,12 +79,12 @@ public sealed class TreeCommand : BrowserCommand
     }
 
     /// <summary>
-    /// Runs work on the region of a tree on a page without a session: the region is
+    /// Runs work on the region of a tree in a frame without a session: the region is
     /// resolved and waited for as the tree command does, and a region the tree command
     /// refuses gives the answer of the tree command. The caller owes the
     /// probe of the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
     /// </summary>
-    /// <param name="page">The page the step runs in.</param>
+    /// <param name="frame">The frame the step runs in: the main frame of the page, or the current frame.</param>
     /// <param name="layer">The layer of the site; null when the site has none.</param>
     /// <param name="region">The address of the region.</param>
     /// <param name="work">The work on the region once it is there.</param>
@@ -92,18 +92,18 @@ public sealed class TreeCommand : BrowserCommand
     /// <returns>The answer of the work, or the answer of the tree command.</returns>
     [CLSCompliant(false)]
     public static async Task<Answer> RunOnPageAsync(
-        IPage page,
+        IFrame frame,
         ISiteLayer? layer,
         string region,
         Func<Address, Task<Answer>> work,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(region);
         ArgumentNullException.ThrowIfNull(work);
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, region, session: null, layer, "tree", cancellationToken)
+            .ResolveAsync(frame, region, session: null, layer, "tree", cancellationToken)
             .ConfigureAwait(false);
         return await RunResolvedAsync(resolution, region, resolved: null, work).ConfigureAwait(false);
     }

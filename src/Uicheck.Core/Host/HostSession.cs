@@ -67,6 +67,13 @@ public sealed class HostSession
     public IPage? Page => Browser?.Page;
 
     /// <summary>
+    /// The frame the commands of this session address: the current frame of its page, or the
+    /// main frame; null while it has no page.
+    /// </summary>
+    [CLSCompliant(false)]
+    public IFrame? Frame => Browser?.Frame;
+
+    /// <summary>
     /// The generation of the context of the session before a restart whose answer did not
     /// say yet what came back: null when no such restart is pending. The commands of a
     /// session come one at a time through the queue of the host.

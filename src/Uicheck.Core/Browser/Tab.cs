@@ -74,6 +74,11 @@ public sealed class Tab
     // of the list.
     internal bool Gone { get; set; }
 
+    // The current frame of the tab: the frame the commands of the tab address; null for the main
+    // frame of its page. It changes only by a command: a new document of the page leaves it, and a
+    // frame that went with that document answers frame gone. Guarded by the gate of the list.
+    internal IFrame? Frame { get; set; }
+
     /// <summary>
     /// The name of the tab of a number: <c>t</c> and the number.
     /// </summary>

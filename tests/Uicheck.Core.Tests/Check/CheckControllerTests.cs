@@ -145,6 +145,24 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
     }
 
+    // A step that wants its element absent, answered from a frame that went, is blocked on frame-gone (a grounding miss,
+    // exit 1) without a rerun: never a pass, never an absent element.
+    [Theory]
+    [InlineData("{\"id\":\"s3\",\"cmd\":\"get\",\"addr\":\"Order.Status\",\"expect\":{\"exit\":1}}", Status, "frame gone: Order.Status")]
+    [InlineData("{\"id\":\"s3\",\"cmd\":\"find\",\"value\":\"Save\",\"expect\":{\"count\":0}}", "find Save", "frame gone: find")]
+    public async Task Attempts_ANegativeStepAnsweredFrameGone_IsBlockedFrameGoneAsync(string step, string request, string line)
+    {
+        CheckHosts hosts = Green().On(request, line, 1);
+        string steps = Open + ",{\"id\":\"s2\",\"cmd\":\"frame\",\"value\":\"#x\"}," + step;
+
+        using Ran ran = await RunAsync(Doc(Limits(3, 5), PlanOf(steps)), hosts, jitter: 0);
+
+        Assert.Equal(1, ran.Exit);
+        (string verdict, string? failed, _, string? reason, string attempts, _) = Line(ran.First);
+        Assert.Equal(("blocked", "s3", "frame-gone", "1"), (verdict, failed, reason, attempts));
+        Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
+    }
+
     // The ask declined: next=revise.
     [Fact]
     public async Task Attempts_GroundingMissWhoseAskWasDeclined_IsNextReviseAsync()
@@ -366,6 +384,38 @@ public sealed partial class CheckControllerTests : IDisposable
 
         Assert.Equal(("unverified", "s2", "act", "write-ran", "1", "human"), Line(ran.First));
         Assert.Contains("tab t1", hosts["check-c1-1"].Calls, StringComparer.Ordinal);
+        JsonElement write = ran.Verdict.RootElement.GetProperty("write");
+        Assert.Equal(("s3", Shown), (write.GetProperty("readStep").GetString(), write.GetProperty("read").GetString()));
+    }
+
+    // A switch of the frame writes nothing: a stall after it leaves the rerun to run.
+    [Fact]
+    public async Task Guard_AFrameSwitch_AllowsTheRerunAsync()
+    {
+        CheckHosts hosts = Green();
+        _ = hosts["check-c1-1"].On("get Order.Total", Stalled, 4);
+        string steps = Open + ",{\"id\":\"s2\",\"cmd\":\"frame\",\"value\":\"#x\"}," + Get("s3", "Order.Total", "1");
+        _ = hosts.On("get Order.Total", "p\"1\"");
+
+        using Ran ran = await RunAsync(Doc(Limits(3, 5), PlanOf(steps)), hosts, jitter: 0);
+
+        Assert.Equal(1, hosts["check-c1-1"].Calls.Count(sent => sent is "frame #x"));
+        Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1", "check-c1-2"], hosts.Asked);
+    }
+
+    // The note of a write that ran never names a switch of the frame as the last read after it, even when the switch is
+    // the last step that answered.
+    [Fact]
+    public async Task Guard_TheLastReadAfterTheWrite_IsNeverAFrameSwitchAsync()
+    {
+        CheckHosts hosts = Green();
+        _ = hosts["check-c1-1"].On("frame top", Stalled, 4);
+        string steps = Open + "," + Act("s2") + "," + Get("s3", "Order.Status", "Open") + ",{\"id\":\"s4\",\"cmd\":\"frame\",\"value\":\"top\"}";
+
+        using Ran ran = await RunAsync(Doc(Limits(3, 5), PlanOf(steps)), hosts, jitter: 0);
+
+        Assert.Equal(("unverified", "s2", "act", "write-ran", "1", "human"), Line(ran.First));
+        Assert.Contains("frame top", hosts["check-c1-1"].Calls, StringComparer.Ordinal);
         JsonElement write = ran.Verdict.RootElement.GetProperty("write");
         Assert.Equal(("s3", Shown), (write.GetProperty("readStep").GetString(), write.GetProperty("read").GetString()));
     }

@@ -26,13 +26,14 @@ public sealed partial class ParkedTestWriterTests
         + "|ActAsync\\(" + Args + "\\)"
         + "|PressAsync\\(" + Args + "\\)"
         + "|TabAsync\\(" + Args + "\\)"
+        + "|FrameAsync\\(" + L + "\\)"
         + "|ExpectGetAsync\\(" + L + "(?:, " + L + ")+\\)"
         + "|ExpectNetAsync\\(" + L + ", (?:" + L + "|null), " + N + "(?:, " + Expect + ")*\\)"
         + "|ExpectFreshAsync\\(\\)"
         + "|ExpectTreeAsync\\(" + L + ", " + L + "\\)"
         + "|ExpectShotAsync\\(" + L + ", " + L + "\\)"
         + "|MarkAsync\\(\\)"
-        + "); // step [0-9]+ (?:open|set|act|press|tab|get|net|cache|tree|shot|mark)\\z";
+        + "); // step [0-9]+ (?:open|set|act|press|tab|frame|get|net|cache|tree|shot|mark)\\z";
 
     // The fixed second line of the header: no journal text in it.
     internal const string SecretLine = "// Values typed with set are replayed as recorded: check that none is a secret.";
@@ -273,6 +274,63 @@ public sealed partial class ParkedTestWriterTests
         string[] body = BodyOf(result.Source!, "SalesOrderSave");
         Assert.Equal("await TabAsync(\"new\", " + CSharpLiteral.Of(Target) + "); // step 2 tab", body[1].TrimStart());
         Assert.All(body, line => Assert.Matches(AllowedLine, line));
+    }
+
+    // --- the frames: a frame step replays its word; the list of the frames is skipped ---
+
+    // A frame step replays its one word as the agent typed it; its answer is never replayed.
+    [Fact]
+    public void Write_FrameSteps_ReplayTheirWord()
+    {
+        string id = One(Step(2, "frame", ["#x"], "frame #x http://h/x"));
+        string top = One(Step(3, "frame", ["top"], "frame top http://h/"));
+        string name = One(Step(4, "frame", ["main"], "frame main http://h/main loading"));
+
+        Assert.Equal("await FrameAsync(\"#x\"); // step 2 frame", id);
+        Assert.Equal("await FrameAsync(\"top\"); // step 3 frame", top);
+        Assert.Equal("await FrameAsync(\"main\"); // step 4 frame", name);
+        Assert.All(new[] { id, top, name }, line => Assert.Matches(AllowedLine, "        " + line));
+    }
+
+    // Words the frame command does not take are a journal park cannot read: the whole test is refused.
+    [Theory]
+    [InlineData("")]
+    [InlineData("#")]
+    [InlineData("#x|#y")]
+    [InlineData("#x\");System.IO.File.Delete(\"x")]
+    [InlineData("Main")]
+    public void Write_FrameWithWordsTheCommandDoesNotTake_RefusesTheWholeTest(string words)
+    {
+        string[] args = words.Length is 0 ? [] : words.Split('|');
+
+        ParkResult result = Write([Step(1, "open", ["A"]), Step(2, "frame", args)]);
+
+        Assert.False(result.IsWritten);
+        Assert.Equal("step 2 has an answer park cannot read", result.Error);
+    }
+
+    // The list of the frames reads nothing a parked test asserts: it is skipped, and the steps around it are replayed in
+    // order.
+    [Fact]
+    public void Write_TheListOfTheFrames_IsSkipped()
+    {
+        ParkResult result = Write(
+        [
+            Step(1, "open", ["A"]),
+            Step(2, "frames", [], "1 frame: depth=1 id=p\"x\" name=- http://h/x"),
+            Step(3, "frame", ["#x"], "frame #x http://h/x"),
+            Step(4, "get", ["css:#who"], "p\"doc x\""),
+        ]);
+
+        Assert.True(result.IsWritten, result.Error);
+        Assert.Equal(
+            [
+                "await OpenAsync(\"A\"); // step 1 open",
+                "await FrameAsync(\"#x\"); // step 3 frame",
+                "await ExpectGetAsync(\"p\\u0022doc x\\u0022\", \"css:#who\"); // step 4 get",
+            ],
+            Trimmed(result.Source!));
+        Assert.Equal(1, result.Skipped);
     }
 
     // The list of the tabs and a net that read every tab are skipped: a parked test reads the net of its current tab.

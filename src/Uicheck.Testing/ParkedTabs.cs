@@ -98,4 +98,82 @@ internal static class ParkedTabs
 
         return tabs.CurrentPage ?? throw ParkedSite.Failed("browser closed: run the command again");
     }
+
+    /// <summary>
+    /// Replays a frame step as the frame command does, on the current tab. A current tab that
+    /// went while other tabs are open fails the step with the line of the host.
+    /// </summary>
+    /// <param name="tabs">The tabs of the test.</param>
+    /// <param name="site">The site of the test.</param>
+    /// <param name="args">The words of the step.</param>
+    /// <param name="cancellationToken">The token that stops the step.</param>
+    /// <returns>The answer of the step.</returns>
+    internal static async Task<Answer> FrameAsync(
+        TabList tabs,
+        ParkedSite site,
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        return FrameCommand.Usage(args) ?? await FrameCommand
+            .SwitchAsync(tabs, CurrentTab(tabs), args[0], site.Layer, site.Profile, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Replays an open step as the open command does: right before the page goes, the current
+    /// tab is set at the main frame of its page.
+    /// </summary>
+    /// <param name="page">The page the step runs in.</param>
+    /// <param name="tabs">The tabs of the test; null when it has none.</param>
+    /// <param name="site">The site of the test.</param>
+    /// <param name="args">The words of the step: the target first.</param>
+    /// <param name="cancellationToken">The token that stops the step.</param>
+    /// <returns>The answer of the step.</returns>
+    internal static async Task<Answer> OpenAsync(
+        IPage page,
+        TabList? tabs,
+        ParkedSite site,
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        Answer answer = await OpenCommand
+            .RunOnPageAsync(page, site.Profile, site.Layer, args, cancellationToken, TopOf(tabs))
+            .ConfigureAwait(false);
+        return answer;
+    }
+
+    // The call that sets the current tab at the main frame of its page.
+    private static Action TopOf(TabList? tabs) => () => Top(tabs);
+
+    // Sets the current tab at the main frame of its page; nothing without tabs.
+    private static void Top(TabList? tabs)
+    {
+        if (tabs?.Current is not { } tab)
+        {
+            return;
+        }
+
+        _ = tabs.SetFrame(tab, frame: null);
+    }
+
+    /// <summary>
+    /// The frame the addressed steps resolve in: the current frame of the current tab, or the
+    /// main frame of its page. A current tab that went while other tabs are open fails the step
+    /// with the line of the host.
+    /// </summary>
+    /// <param name="tabs">The tabs of the test.</param>
+    /// <returns>The frame.</returns>
+    internal static IFrame CurrentFrame(TabList tabs)
+    {
+        _ = Current(tabs);
+        return tabs.CurrentFrame ?? throw ParkedSite.Failed("browser closed: run the command again");
+    }
+
+    // The current tab, for a step that works on the tab itself. A current tab that went while
+    // other tabs are open fails the step with the line of the host.
+    private static Tab CurrentTab(TabList tabs)
+    {
+        _ = Current(tabs);
+        return tabs.Current ?? throw ParkedSite.Failed("browser closed: run the command again");
+    }
 }

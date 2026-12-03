@@ -48,13 +48,34 @@ public sealed class OpenCommand : BrowserCommand
             return new Answer("open needs a URL", ExitCode.Usage);
         }
 
+        Action top = TopOf(session);
         return await RunOnPageAsync(
             session.Page,
             profile,
             session.Context.Options.SiteLayer,
             args,
-            cancellationToken)
+            cancellationToken,
+            top)
             .ConfigureAwait(false);
+    }
+
+    // An open starts the current tab at the main frame of its page, before the page goes: no
+    // event of the page sets the frame, so after the open the tab is at its top whatever the
+    // order of the events. The references of the last find or tree in the frame it left name
+    // nothing in the top document: they go.
+    private static Action TopOf(HostSession session) => () => Top(session);
+
+    // Sets the current tab of the session at the main frame of its page (see TopOf).
+    private static void Top(HostSession session)
+    {
+        if (session.Browser is not SessionBrowser { Tabs: { Current: { } tab } tabs }
+            || tabs.FrameOf(tab) is null
+            || !tabs.SetFrame(tab, frame: null))
+        {
+            return;
+        }
+
+        session.ResetRefs();
     }
 
     /// <summary>
@@ -67,6 +88,8 @@ public sealed class OpenCommand : BrowserCommand
     /// <param name="layer">The layer of the site; null when the site has none.</param>
     /// <param name="args">The arguments of the command: the target first.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <param name="navigating">Called right before the page goes to the target, never for a
+    /// target that is refused or names no page; null for nothing.</param>
     /// <returns>The answer of the command.</returns>
     [CLSCompliant(false)]
     public static async Task<Answer> RunOnPageAsync(
@@ -74,7 +97,8 @@ public sealed class OpenCommand : BrowserCommand
         SiteProfile profile,
         ISiteLayer? layer,
         IReadOnlyList<string> args,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action? navigating = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(args);
@@ -105,6 +129,7 @@ public sealed class OpenCommand : BrowserCommand
         }
 
         string shown = open is not null ? ShownTarget(profile, args[0], url) : SiteAddress.Shown(url);
+        navigating?.Invoke();
 
         IResponse? response;
         try

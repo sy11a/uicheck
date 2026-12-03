@@ -1,0 +1,198 @@
+using System.Net;
+using System.Text;
+using Xunit;
+
+namespace Uicheck.Fixture.Tests;
+
+// The frames lab: the pages that hold frames of every kind the frame command meets, the document of a frame, the
+// redirect back to the top page and the document that never ends.
+public sealed class FramesPageTests : IAsyncLifetime
+{
+    private FixtureServer _server = null!;
+    private SocketsHttpHandler _handler = null!;
+    private HttpClient _http = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        _server = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
+        // Straight to the loopback server: a system proxy (Windows) must not stand in between. The redirect is read as
+        // the server answers it.
+        _handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+        _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = _server.BaseAddress };
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _http.Dispose();
+        _handler.Dispose();
+        await _server.DisposeAsync();
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static Uri Rel(string path) => new(path, UriKind.Relative);
+
+    [Fact]
+    public void Paths_AreTheFramesLabAndItsPages()
+    {
+        Assert.Equal("/__frames", FixtureServer.FramesPath);
+        Assert.Equal("/__frames/doc/", FixtureServer.FramesDocPath);
+        Assert.Equal("/__frames/nest", FixtureServer.FramesNestPath);
+        Assert.Equal("/__frames/outer", FixtureServer.FramesOuterPath);
+        Assert.Equal("/__frames/twice", FixtureServer.FramesTwicePath);
+        Assert.Equal("/__frames/far", FixtureServer.FramesFarPath);
+        Assert.Equal("/__frames/late", FixtureServer.FramesLatePath);
+        Assert.Equal("/__frames/slow", FixtureServer.FramesSlowPath);
+        Assert.Equal("/__frames/hang", FixtureServer.FramesHangPath);
+        Assert.Equal("/__frames/moved", FixtureServer.FramesMovedPath);
+        Assert.Equal("/__frames/pushed", FixtureServer.FramesPushedPath);
+        Assert.Equal("/__frames/race", FixtureServer.FramesRacePath);
+        Assert.Equal("/__frames/race-new", FixtureServer.FramesRaceNewPath);
+        Assert.Equal("/__frames/remount", FixtureServer.FramesRemountPath);
+        Assert.Equal("/__frames/holders", FixtureServer.FramesHoldersPath);
+        Assert.Equal("/__frames/holder", FixtureServer.FramesHolderPath);
+    }
+
+    [Theory]
+    [InlineData(FixtureServer.FramesPath)]
+    [InlineData(FixtureServer.FramesDocPath + "x")]
+    [InlineData(FixtureServer.FramesNestPath)]
+    [InlineData(FixtureServer.FramesOuterPath)]
+    [InlineData(FixtureServer.FramesTwicePath)]
+    [InlineData(FixtureServer.FramesFarPath)]
+    [InlineData(FixtureServer.FramesLatePath)]
+    [InlineData(FixtureServer.FramesSlowPath)]
+    [InlineData(FixtureServer.FramesRacePath)]
+    [InlineData(FixtureServer.FramesRaceNewPath)]
+    [InlineData(FixtureServer.FramesRemountPath)]
+    [InlineData(FixtureServer.FramesHoldersPath)]
+    [InlineData(FixtureServer.FramesHolderPath)]
+    public async Task Pages_AreServedUncachedAsHtmlAsync(string path)
+    {
+        using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+    }
+
+    // The elements and scripts of each page the frame tests use.
+    [Theory]
+    [InlineData(FixtureServer.FramesPath, "<p id=\"who\">top</p><p id=\"count\">0</p><p id=\"last\">none</p><input id=\"name\" aria-label=\"Top name\"><button id=\"bump\" type=\"button\">Top bump</button>")]
+    [InlineData(FixtureServer.FramesPath, "<div id=\"box\" style=\"width:50px;height:20px;background:#69c\"></div><iframe id=\"x\" name=\"xn\" src=\"/__frames/doc/x\"></iframe>")]
+    [InlineData(FixtureServer.FramesPath, "on('remove',function(){document.getElementById('x').remove();});")]
+    [InlineData(FixtureServer.FramesPath, "f.id='x';f.name='xn';f.src='/__frames/doc/swapped';document.getElementById('x').replaceWith(f);")]
+    [InlineData(FixtureServer.FramesPath, "document.addEventListener('keydown',function(e){document.getElementById('last').textContent=e.key;});")]
+    [InlineData(FixtureServer.FramesNestPath, "<p id=\"who\">nest</p><iframe id=\"outer\" src=\"/__frames/outer\"></iframe><iframe src=\"/__frames/doc/anon\"></iframe>")]
+    [InlineData(FixtureServer.FramesOuterPath, "<p id=\"who\">outer</p><iframe id=\"inner\" name=\"deep\" src=\"/__frames/doc/deep\"></iframe>")]
+    [InlineData(FixtureServer.FramesTwicePath, "<iframe id=\"dup\" src=\"/__frames/doc/first\"></iframe><iframe id=\"dup\" src=\"/__frames/doc/second\"></iframe>")]
+    [InlineData(FixtureServer.FramesTwicePath, "f.id='dup';f.src='/__frames/doc/third';document.body.insertBefore(f,document.body.firstChild);")]
+    [InlineData(FixtureServer.FramesFarPath, "<iframe id=\"near\" src=\"/__frames/doc/near\"></iframe><iframe id=\"far\"></iframe>")]
+    [InlineData(FixtureServer.FramesFarPath, "document.getElementById('far').src='http://localhost:'+location.port+'/__frames/doc/far';")]
+    [InlineData(FixtureServer.FramesLatePath, "setTimeout(function(){var f=document.createElement('iframe');f.id='late';f.src='/__frames/doc/late';document.body.appendChild(f);},1500);")]
+    [InlineData(FixtureServer.FramesSlowPath, "window.addEventListener('load',function(){var f=document.createElement('iframe');f.id='slow';f.src='/__frames/hang';document.body.appendChild(f);});")]
+    [InlineData(FixtureServer.FramesRacePath, "<p id=\"who\">race old</p><button id=\"go\" type=\"button\">Go</button><iframe id=\"x\" name=\"xn\" src=\"/__frames/doc/old\"></iframe>")]
+    [InlineData(FixtureServer.FramesRacePath, "location.href='/__frames/race-new'+location.search;")]
+    [InlineData(FixtureServer.FramesRaceNewPath, "<p id=\"who\">race new</p><iframe id=\"x\" name=\"xn\" src=\"/__frames/doc/new\"></iframe>")]
+    [InlineData(FixtureServer.FramesRemountPath, "<p id=\"who\">remount</p><button id=\"remount\" type=\"button\">Remount</button><button id=\"drop\" type=\"button\">Drop</button>")]
+    [InlineData(FixtureServer.FramesRemountPath, "window.addEventListener('load',function(){var f=document.createElement('iframe');f.id='x';f.name='xn';f.src='/__frames/hang';document.body.appendChild(f);});")]
+    [InlineData(FixtureServer.FramesRemountPath, "on('remount',function(){setTimeout(function(){var f=document.createElement('iframe');f.id='x';f.name='xn';f.src='/__frames/doc/remounted';document.getElementById('x').replaceWith(f);},1000);});")]
+    [InlineData(FixtureServer.FramesRemountPath, "on('drop',function(){setTimeout(function(){document.getElementById('x').remove();},1000);});")]
+    [InlineData(FixtureServer.FramesHoldersPath, "<p id=\"who\">holders</p><iframe id=\"h\" src=\"/__frames/holder\"")]
+    [InlineData(FixtureServer.FramesHolderPath, "<object id=\"obj\" type=\"text/html\" tabindex=\"0\" data=\"/__frames/doc/object\"></object><embed id=\"emb\" type=\"text/html\" tabindex=\"0\" src=\"/__frames/doc/embed\">")]
+    [InlineData(FixtureServer.FramesHolderPath, "on('focus-object',function(){document.getElementById('obj').focus();});on('focus-embed',function(){document.getElementById('emb').focus();});")]
+    [InlineData(FixtureServer.FramesHolderPath, "<p id=\"last\">none</p>")]
+    public async Task Page_HoldsWhatTheTestsUseAsync(string path, string part)
+    {
+        string html = await _http.GetStringAsync(Rel(path), Ct);
+
+        Assert.Contains(part, html, StringComparison.Ordinal);
+    }
+
+    // The document of a frame shows its name: letters and digits, at most 16, in lower case; anything else is "x".
+    [Theory]
+    [InlineData("x", "doc x")]
+    [InlineData("Deep", "doc deep")]
+    [InlineData("", "doc x")]
+    [InlineData("a%22b", "doc x")]
+    [InlineData("abcdefghijklmnopq", "doc x")]
+    public async Task Doc_ShowsItsNameAndItsElementsAsync(string name, string who)
+    {
+        string html = await _http.GetStringAsync(Rel(FixtureServer.FramesDocPath + name), Ct);
+
+        Assert.Contains("<p id=\"who\">" + who + "</p><p id=\"count\">0</p><p id=\"last\">none</p>", html, StringComparison.Ordinal);
+        Assert.Contains("<input id=\"name\" aria-label=\"Doc name\"><button id=\"bump\" type=\"button\">Doc bump</button>", html, StringComparison.Ordinal);
+        Assert.Contains("<div id=\"box\" style=\"width:123px;height:45px;background:#9c6\"></div>", html, StringComparison.Ordinal);
+        Assert.Contains("on('next',function(){location.href='/__frames/doc/next';});", html, StringComparison.Ordinal);
+        Assert.Contains("on('away',function(){location.href='http://localhost:'+location.port+'/__frames/doc/away';});", html, StringComparison.Ordinal);
+        Assert.Contains("on('leave',function(){setTimeout(function(){var f=window.frameElement;if(f){f.remove();}},2000);});", html, StringComparison.Ordinal);
+        Assert.Contains("on('push',function(){parent.history.pushState(null,'','/__frames/pushed');});", html, StringComparison.Ordinal);
+        Assert.Contains("on('reload',function(){parent.location.reload();});", html, StringComparison.Ordinal);
+        Assert.Contains("on('go',function(){parent.location.assign('/__frames/moved');});", html, StringComparison.Ordinal);
+        Assert.Contains("on('jump',function(){parent.location.assign('/__frames?jumped');});", html, StringComparison.Ordinal);
+    }
+
+    // The new document of the race is held back the milliseconds of its query, at most 3 s.
+    [Theory]
+    [InlineData("?s=1200", 1.1, 10)]
+    [InlineData("?s=99999", 2.9, 12)]
+    [InlineData("", 0, 2)]
+    [InlineData("?s=-5", 0, 2)]
+    public async Task RaceNew_IsHeldBackTheTimeOfItsQueryAsync(string query, double least, double most)
+    {
+        long began = TimeProvider.System.GetTimestamp();
+
+        string html = await _http.GetStringAsync(Rel(FixtureServer.FramesRaceNewPath + query), Ct);
+        TimeSpan took = TimeProvider.System.GetElapsedTime(began);
+
+        Assert.Contains("<p id=\"who\">race new</p>", html, StringComparison.Ordinal);
+        Assert.InRange(took, TimeSpan.FromSeconds(least), TimeSpan.FromSeconds(most));
+    }
+
+    [Fact]
+    public async Task Moved_RedirectsToTheTopPageAsync()
+    {
+        using HttpResponseMessage response = await _http.GetAsync(Rel(FixtureServer.FramesMovedPath), Ct);
+
+        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+        Assert.Equal("/__frames", response.Headers.Location!.OriginalString);
+    }
+
+    // The document that never ends: its start comes at once, nothing more while the client waits.
+    [Fact]
+    public async Task Hang_SendsTheStartOfItsDocumentAndHoldsTheRestAsync()
+    {
+        using HttpResponseMessage response = await _http
+            .GetAsync(Rel(FixtureServer.FramesHangPath), HttpCompletionOption.ResponseHeadersRead, Ct)
+            .WaitAsync(TimeSpan.FromSeconds(20), TimeProvider.System, Ct);
+        await using Stream body = await response.Content.ReadAsStreamAsync(Ct);
+        StringBuilder text = new();
+        byte[] buffer = new byte[4096];
+        while (!text.ToString().EndsWith("<p id=\"who\">hang</p>", StringComparison.Ordinal))
+        {
+            int read = await body.ReadAsync(buffer, Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(20), TimeProvider.System, Ct);
+            Assert.True(read > 0, text.ToString());
+            _ = text.Append(Encoding.UTF8.GetString(buffer, 0, read));
+        }
+
+        Task<int> rest = body.ReadAsync(buffer, Ct).AsTask();
+        Task done = await Task.WhenAny(rest, Task.Delay(TimeSpan.FromSeconds(2), TimeProvider.System, Ct));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("<!doctype html>", text.ToString(), StringComparison.Ordinal);
+        Assert.NotSame(rest, done);
+    }
+
+    // The pushed URL, any other path of the lab and a POST are not served by the lab.
+    [Theory]
+    [InlineData("GET", FixtureServer.FramesPushedPath)]
+    [InlineData("GET", FixtureServer.FramesPath + "/nothing")]
+    [InlineData("POST", FixtureServer.FramesPath)]
+    public async Task Others_AreNotServedByTheLabAsync(string method, string path)
+    {
+        using HttpRequestMessage request = new(new HttpMethod(method), Rel(path));
+        using HttpResponseMessage response = await _http.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+}

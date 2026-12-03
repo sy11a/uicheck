@@ -217,6 +217,32 @@ public sealed class CheckRouteTests : IDisposable
         AssertRouteMiss(ran);
     }
 
+    // A switch of the frame reads no fact either: a route whose switch fails (no frame, another origin, or an exit 1 the
+    // table names no miss for, which would be a prediction of a read) missed, never differs, and its read is never sent;
+    // a route whose switch passes reads on and agrees.
+    [Theory]
+    [InlineData("no frame #x", 1, "miss")]
+    [InlineData("frame #x odd", 1, "miss")]
+    [InlineData("frame #x cross-origin", 3, "miss")]
+    [InlineData("frame #x http://h/x", 0, "agree")]
+    public async Task Frame_ARouteThatSwitchesTheFrame_MissesWhenTheSwitchFailsAsync(string reply, int code, string note)
+    {
+        CheckHosts hosts = Green().On("frame #x", reply, code);
+        string route = Route("s2", "field", "{\"id\":\"v1\",\"cmd\":\"frame\",\"value\":\"#x\"}," + Get("v2", "Order.StatusText", "Open"));
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(route) + "," + Limits()), hosts);
+
+        Assert.Equal(note, Assert.Single(ran.Routes).GetProperty("note").GetString());
+        Assert.Contains("frame #x", hosts["check-c1-1"].Calls, StringComparer.Ordinal);
+        Assert.Equal(note is "agree", hosts["check-c1-1"].Calls.Contains(StatusText, StringComparer.Ordinal));
+        if (note is not "miss")
+        {
+            return;
+        }
+
+        AssertRouteMiss(ran);
+    }
+
     // The notes of the tabs at the end of an answer are no part of what a route read: a net route whose answer ends
     // with notes agrees.
     [Fact]

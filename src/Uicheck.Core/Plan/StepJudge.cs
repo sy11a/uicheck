@@ -6,6 +6,7 @@ namespace Uicheck.Core.Plan;
 
 // The comparison of the answer of a step with its expectation: exit 3 and
 // 4 that the step did not expect are errors; any other difference is a fail, named by its why.
+// An answer of a frame that went is a fail whatever the step expects.
 // Every why is a word of the reason table; inside a
 // check the rows that hold there alone apply too (an open with a server error, a busy host, a
 // lost login, an ambiguous address), and plan run keeps the words it printed before.
@@ -18,6 +19,13 @@ internal static class StepJudge
         if (IsSiteError(step, code, line, inCheck))
         {
             return StepVerdict.Error(Reason.SiteError);
+        }
+
+        // An address in a frame that went looked at nothing: it never meets an expectation, not
+        // even an exit 1 that wants the element absent.
+        if (string.Equals(AnswerReading.Miss(line), Reason.FrameGone, StringComparison.Ordinal))
+        {
+            return StepVerdict.Fail(Reason.FrameGone, Want(step) ?? "exit 0");
         }
 
         if (code == expect.Exit)

@@ -27,6 +27,7 @@ public sealed class ReasonTableTests
         ["hidden"] = ReasonClass.Grounding,
         ["ambiguous"] = ReasonClass.Grounding,
         ["stale-ref"] = ReasonClass.Grounding,
+        ["frame-gone"] = ReasonClass.Grounding,
         ["cut"] = ReasonClass.Grounding,
         ["value"] = ReasonClass.Prediction,
         ["num"] = ReasonClass.Prediction,
@@ -136,8 +137,31 @@ public sealed class ReasonTableTests
     [InlineData("unknown ref: e7", "miss")]
     [InlineData("not shown: Order.Status", "hidden")]
     [InlineData("0 visible; 2 hidden", "hidden")]
+    [InlineData("no frame #x", "miss")]
+    [InlineData("no frame main", "miss")]
+    [InlineData("frame gone: x", "frame-gone")]
+    [InlineData("frame gone: css:#who", "frame-gone")]
+    [InlineData("frame gone: get", "frame-gone")]
+    [InlineData("no focus in frame: the focus is outside it, press with an address or focus an element of the frame first", "miss")]
+    [InlineData("no focus in frame: the focus is in a frame inside it, press with an address or switch to that frame", "miss")]
+    [InlineData("frame #x http://h/x", null)]
+    [InlineData("frame cross-origin: css:#who", null)]
     [InlineData("p\"Open\"", null)]
     public void MissOf_AnAnswer_GivesMissOrHidden(string line, string? word) => Assert.Equal(word, Reason.MissOf(line));
+
+    // A press without an address whose key would not reach the current frame is a grounding miss, inside a check too:
+    // the table has a row of its own for the head.
+    [Fact]
+    public void NoFocusInFrame_IsAGroundingMissOfItsOwnRow()
+    {
+        const string Line = "no focus in frame: the focus is outside it, press with an address or focus an element of the frame first";
+
+        ReasonRow row = Assert.Single(Reason.Table, row => row.Producer is "no focus in frame: ");
+
+        Assert.Equal((ReasonMatch.Prefix, "miss", ReasonClass.Grounding), (row.Match, row.Word, row.Class));
+        Assert.Equal("miss", Reason.MissOf(Line));
+        Assert.Equal(ReasonClass.Grounding, Reason.ClassOf(Reason.MissOf(Line)));
+    }
 
     // plan run's printed why= words for the answers it named before the table: unchanged (exit 4 timeout, exit 3 site,
     // exit 2 usage); an open with a 5xx status stays a pass outside a check, and is site-error inside one.

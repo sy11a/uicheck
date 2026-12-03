@@ -69,6 +69,26 @@ public sealed class PressCommand : ElementCommand
         }
         """;
 
+    // Where the focus of the page is, seen from the document of a frame: 0 on an element of
+    // that document, 1 not in that document, 2 in a frame inside it (its active element is an
+    // element that holds a document of its own: a frame, an object, an embed or a fenced frame).
+    // A focus inside a shadow root is followed to its element.
+    private const string FocusScript = """
+        () => {
+          if (!document.hasFocus()) { return 1; }
+          let element = document.activeElement;
+          while (element && element.shadowRoot && element.shadowRoot.activeElement) {
+            element = element.shadowRoot.activeElement;
+          }
+          const tag = element && element.tagName ? element.tagName.toLowerCase() : '';
+          return ['iframe', 'frame', 'object', 'embed', 'fencedframe'].includes(tag) ? 2 : 0;
+        }
+        """;
+
+    // The head of the answer of a press without an address whose key would not go to the
+    // current frame: the reason table classes it as a grounding miss.
+    private const string NoFocusHead = "no focus in frame: ";
+
     // The time a press may take.
     private static readonly TimeSpan _press = TimeSpan.FromSeconds(10);
 
@@ -136,7 +156,7 @@ public sealed class PressCommand : ElementCommand
             return await base.RunInPageAsync(session, addressFirst, cancellationToken).ConfigureAwait(false);
         }
 
-        if (session.Page is not { } page)
+        if (AddressedFrame(session) is not { } frame)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
@@ -145,7 +165,7 @@ public sealed class PressCommand : ElementCommand
         return await GuardAsync(
             session,
             key,
-            async () => await PressFocusedAsync(page, session.Context.Options.SiteLayer, key, cancellationToken)
+            async () => await PressFocusedAsync(frame, session.Context.Options.SiteLayer, key, cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);
     }
@@ -198,7 +218,9 @@ public sealed class PressCommand : ElementCommand
     /// <summary>
     /// Focuses the element of a resolved address and presses the key on it, and names the
     /// address as the agent typed it: the work of the press command with an address, in a
-    /// session or on the page of a parked test. The key fits the grammar already.
+    /// session or on the page of a parked test. An address in a frame other than the main one
+    /// is bound to that frame already, so the key goes to the element in that frame. The key
+    /// fits the grammar already.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <param name="key">The key or the chord.</param>
@@ -209,9 +231,11 @@ public sealed class PressCommand : ElementCommand
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(key);
 
-        await address.Locator
-            .PressAsync(key, new LocatorPressOptions { Timeout = (float)_press.TotalMilliseconds })
-            .WaitAsync(cancellationToken)
+        // The press of the locator ends in its own time: the wait adds no bound of its own.
+        await AwaitPressAsync(
+            address.Locator.PressAsync(key, new LocatorPressOptions { Timeout = (float)_press.TotalMilliseconds }),
+            Timeout.InfiniteTimeSpan,
+            cancellationToken)
             .ConfigureAwait(false);
 
         // The answer names the address as the agent typed it, as the act command does: the
@@ -223,32 +247,50 @@ public sealed class PressCommand : ElementCommand
     /// Presses the key on the element that has the focus, and names that element as page
     /// text: the work of the press command without an address, in a session or on the page of
     /// a parked test. A page of the layer that still builds itself is waited for first, as an
-    /// address would wait for it. The key fits the grammar already.
+    /// address would wait for it. In a frame other than the main one, the key is pressed only
+    /// when the focus of the page is on an element of that frame's document (exit 1 otherwise,
+    /// and nothing is pressed); the element named is that focused one. The key fits the grammar
+    /// already.
     /// </summary>
-    /// <param name="page">The page the key goes to.</param>
+    /// <param name="frame">The frame the command addresses: the main frame of the page, or the current frame.</param>
     /// <param name="layer">The layer of the site; null when the site has none.</param>
     /// <param name="key">The key or the chord.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the press.</returns>
     [CLSCompliant(false)]
     public static async Task<Answer> PressFocusedAsync(
-        IPage page,
+        IFrame frame,
         ISiteLayer? layer,
         string key,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(key);
 
-        if (layer is not null
-            && await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false) is { } notReady)
+        // A frame that went has no focus to press on: the answer names the command.
+        if (FrameScope.Refusal(frame, "press") is { } refused)
+        {
+            return refused;
+        }
+
+        IPage page = frame.Page;
+        if (FrameScope.Layer(frame, layer) is { } scoped
+            && await scoped.ReadyAsync(page, cancellationToken).ConfigureAwait(false) is { } notReady)
         {
             return notReady;
         }
 
+        // The key goes where the focus of the page is: in a frame, it is pressed only when the
+        // focus is on an element of that frame's own document, never on one document described
+        // and another pressed.
+        if (!FrameScope.IsTop(frame) && await FocusAwayAsync(frame, cancellationToken).ConfigureAwait(false) is { } away)
+        {
+            return away;
+        }
+
         // The element is named before the press: the press may move the focus (Tab) or leave
         // the page, and the answer names the element the key went to.
-        string? focused = await page
+        string? focused = await frame
             .EvaluateAsync<string?>(DescribeScript, MaxPart)
             .WaitAsync(_describe, TimeProvider.System, cancellationToken)
             .ConfigureAwait(false);
@@ -259,13 +301,45 @@ public sealed class PressCommand : ElementCommand
             ? Unread
             : PageText.Quote(focused, MaxFocused);
 
-        await page.Keyboard
-            .PressAsync(key)
-            .WaitAsync(_press, TimeProvider.System, cancellationToken)
-            .ConfigureAwait(false);
+        await AwaitPressAsync(page.Keyboard.PressAsync(key), _press, cancellationToken).ConfigureAwait(false);
 
         // The description is text of the page: quoted, cut and marked as page content, after
         // the fixed word that tells it from an address.
         return new Answer("pressed " + key + " on focused " + shown, ExitCode.Ok);
+    }
+
+    // Waits for a press of the browser, within the bound: a press left on a stop or past the
+    // bound goes on alone in the browser, and its end is observed.
+    private static async Task AwaitPressAsync(Task press, TimeSpan bound, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await press.WaitAsync(bound, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            HandOver.Observe(press);
+            throw;
+        }
+    }
+
+    // The answer of a press in a frame whose document does not hold the focus of the page, or
+    // whose focus is in a frame inside it; null when the focus is on an element of the frame.
+    private static async Task<Answer?> FocusAwayAsync(IFrame frame, CancellationToken cancellationToken)
+    {
+        int focus = await frame
+            .EvaluateAsync<int>(FocusScript)
+            .WaitAsync(_describe, TimeProvider.System, cancellationToken)
+            .ConfigureAwait(false);
+        return focus switch
+        {
+            0 => null,
+            2 => new Answer(
+                NoFocusHead + "the focus is in a frame inside it, press with an address or switch to that frame",
+                ExitCode.CheckFalse),
+            _ => new Answer(
+                NoFocusHead + "the focus is outside it, press with an address or focus an element of the frame first",
+                ExitCode.CheckFalse),
+        };
     }
 }

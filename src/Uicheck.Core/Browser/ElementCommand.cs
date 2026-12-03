@@ -35,14 +35,14 @@ public abstract class ElementCommand : BrowserCommand
             return new Answer(Name + " needs an address", ExitCode.Usage);
         }
 
-        IPage? page = session.Page;
-        if (page is null)
+        IFrame? frame = AddressedFrame(session);
+        if (frame is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, args[0], session, session.Context.Options.SiteLayer, Name, cancellationToken)
+            .ResolveAsync(frame, args[0], session, session.Context.Options.SiteLayer, Name, cancellationToken)
             .ConfigureAwait(false);
         if (resolution.Direct is not null && args.Length > 1)
         {
@@ -72,13 +72,13 @@ public abstract class ElementCommand : BrowserCommand
     }
 
     /// <summary>
-    /// Runs the work of an element command on a page without a session: the address is
+    /// Runs the work of an element command in a frame without a session: the address is
     /// resolved and waited for, the work runs on the first element, and the answer says
     /// how many there were. A parked test replays its steps this way.
     /// The caller owes the probe of the login and the map of the exceptions that
     /// <see cref="BrowserCommand"/> gives the host.
     /// </summary>
-    /// <param name="page">The page the step runs in.</param>
+    /// <param name="frame">The frame the step runs in: the main frame of the page, or the current frame.</param>
     /// <param name="layer">The layer of the site; null when the site has none.</param>
     /// <param name="command">The name of the command.</param>
     /// <param name="args">The arguments of the command: the address first.</param>
@@ -87,14 +87,14 @@ public abstract class ElementCommand : BrowserCommand
     /// <returns>The answer of the command.</returns>
     [CLSCompliant(false)]
     public static async Task<Answer> RunOnPageAsync(
-        IPage page,
+        IFrame frame,
         ISiteLayer? layer,
         string command,
         IReadOnlyList<string> args,
         Func<Address, Task<Answer>> work,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(args);
 
@@ -104,7 +104,7 @@ public abstract class ElementCommand : BrowserCommand
         }
 
         AddressResolution resolution = await AddressResolver
-            .ResolveAsync(page, args[0], session: null, layer, command, cancellationToken)
+            .ResolveAsync(frame, args[0], session: null, layer, command, cancellationToken)
             .ConfigureAwait(false);
         if (resolution.Direct is not null && args.Count > 1)
         {

@@ -1,0 +1,112 @@
+namespace Uicheck.Fixture;
+
+// The frames lab: pages that hold frames of every kind the frame command meets (a plain one, nested ones, one id twice,
+// one of another origin, one that comes late, one whose document never loads, one removed and put back, an object and
+// an embed that hold documents) and buttons that remove, navigate and replace them. Its pages are served by FramesLab.
+public sealed partial class FixtureServer
+{
+    /// <summary>
+    /// The top page of the frames lab: #who shows "top", #count a number #bump ("Top bump") raises by one, #last the key
+    /// of the last keydown in the page, #name is a text field ("Top name") and #box a block of 50x20 px. It holds
+    /// iframe#x (name "xn") with the document FramesDocPath + "x". #remove removes iframe#x; #swap replaces it with a new
+    /// iframe#x (name "xn") of the document "swapped".
+    /// </summary>
+    public const string FramesPath = "/__frames";
+
+    /// <summary>
+    /// The document of a frame, the path and a name (letters and digits, at most 16, in lower case; anything else is
+    /// "x"): #who shows "doc " and the name, #count a number #bump ("Doc bump") raises by one, #last the key of the last
+    /// keydown in the document, #name is a text field ("Doc name") and #box a block of 123x45 px. #next navigates the
+    /// frame to the document "next"; #away navigates it to the document "away" on http://localhost:&lt;the same port&gt;
+    /// (another origin than 127.0.0.1 for the browser); #leave removes the frame element of the document 2 s later. On
+    /// the page that holds the frame: #push does history.pushState to FramesPushedPath (the document of the page stays),
+    /// #reload reloads the page, #go sends it to FramesMovedPath (a redirect back to FramesPath), #jump sends it to
+    /// FramesPath + "?jumped" (a new document without a redirect).
+    /// </summary>
+    public const string FramesDocPath = FramesPath + "/doc/";
+
+    /// <summary>
+    /// Two frames deep: #who shows "nest"; iframe#outer (FramesOuterPath) holds iframe#inner (name "deep", the document
+    /// "deep"); after it an iframe without id and name of the document "anon".
+    /// </summary>
+    public const string FramesNestPath = FramesPath + "/nest";
+
+    /// <summary>
+    /// The page inside iframe#outer of FramesNestPath: #who shows "outer"; iframe#inner (name "deep") of the document
+    /// "deep".
+    /// </summary>
+    public const string FramesOuterPath = FramesPath + "/outer";
+
+    /// <summary>
+    /// One id twice: #who shows "twice"; iframe#dup of the document "first", then iframe#dup of the document "second".
+    /// #add puts a third iframe#dup (the document "third") before both, the first in the order of the page and the last
+    /// attached.
+    /// </summary>
+    public const string FramesTwicePath = FramesPath + "/twice";
+
+    /// <summary>
+    /// A frame of another origin: #who shows "far"; iframe#near of the document "near" (this origin), then iframe#far of
+    /// the document "far" on http://localhost:&lt;the same port&gt;.
+    /// </summary>
+    public const string FramesFarPath = FramesPath + "/far";
+
+    /// <summary>
+    /// A frame that comes late: #who shows "late"; 1.5 s after the script runs, iframe#late of the document "late" is
+    /// put into the page.
+    /// </summary>
+    public const string FramesLatePath = FramesPath + "/late";
+
+    /// <summary>
+    /// A frame whose document never loads: #who shows "slow"; once the page loaded, iframe#slow of FramesHangPath is put
+    /// into it.
+    /// </summary>
+    public const string FramesSlowPath = FramesPath + "/slow";
+
+    /// <summary>
+    /// A document whose response never finishes: the headers and its start (#who shows "hang") come at once, the rest
+    /// never (the server holds the response for a minute at most, or until the browser goes away).
+    /// </summary>
+    public const string FramesHangPath = FramesPath + "/hang";
+
+    /// <summary>
+    /// A redirect (302) to FramesPath.
+    /// </summary>
+    public const string FramesMovedPath = FramesPath + "/moved";
+
+    /// <summary>
+    /// The URL #push of a document gives the page that holds it with history.pushState; the server does not serve it.
+    /// </summary>
+    public const string FramesPushedPath = FramesPath + "/pushed";
+
+    /// <summary>
+    /// A race of a new document of the page with a switch into a frame: #who shows "race old"; iframe#x (name "xn") of
+    /// the document "old". #go sends the page at once to FramesRaceNewPath with the query of this page (?s=&lt;ms&gt; holds
+    /// the new document back that long at the server).
+    /// </summary>
+    public const string FramesRacePath = FramesPath + "/race";
+
+    /// <summary>
+    /// The page #go of FramesRacePath leads to: #who shows "race new"; iframe#x (name "xn") of the document "new". The
+    /// query s=&lt;ms&gt; (0 to 3000) makes the server answer that many milliseconds late.
+    /// </summary>
+    public const string FramesRaceNewPath = FramesPath + "/race-new";
+
+    /// <summary>
+    /// A frame element removed and put back: #who shows "remount"; once the page loaded, iframe#x (name "xn") of
+    /// FramesHangPath is put into it (its document never loads). #remount replaces it 1 s later with a new iframe#x
+    /// (name "xn") of the document "remounted"; #drop removes it 1 s later for good.
+    /// </summary>
+    public const string FramesRemountPath = FramesPath + "/remount";
+
+    /// <summary>
+    /// The page that holds FramesHolderPath: #who shows "holders"; iframe#h of FramesHolderPath.
+    /// </summary>
+    public const string FramesHoldersPath = FramesPath + "/holders";
+
+    /// <summary>
+    /// A document with elements that hold documents of their own: #who shows "holder", #last the key of the last keydown
+    /// in the document; object#obj (the document "object") and embed#emb (the document "embed"), both focusable.
+    /// #focus-object and #focus-embed put the focus on them.
+    /// </summary>
+    public const string FramesHolderPath = FramesPath + "/holder";
+}

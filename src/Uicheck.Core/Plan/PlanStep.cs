@@ -67,7 +67,7 @@ internal sealed class PlanStep
                     break;
                 }
 
-            case "find":
+            case "find" or "frame":
                 {
                     fields.Add(Value!);
                     break;

@@ -57,10 +57,10 @@ public sealed class PlanTabTests
 
         Assert.Equal(5, plan.Steps[0].Expect.WithinSeconds);
         Assert.Equal(
-            "plan refused: step s1: within_s is for reads only (get net errors find cache tab)",
+            "plan refused: step s1: within_s is for reads only (get net errors find cache tab frame)",
             Refusal(Json(Tab("s1", "new", "SO301000", ",\"expect\":{\"within_s\":1}"))));
         Assert.Equal(
-            "plan refused: step s1: within_s is for reads only (get net errors find cache tab)",
+            "plan refused: step s1: within_s is for reads only (get net errors find cache tab frame)",
             Refusal(Json(Tab("s1", "close", "t2", ",\"expect\":{\"within_s\":1}"))));
     }
 

@@ -152,4 +152,15 @@ public interface ISiteLayer
     /// <param name="addr">The address of the answer.</param>
     /// <returns>Null when the address is taken; a short reason otherwise, without the address.</returns>
     string? AnswerRefusal(string addr) => null;
+
+    /// <summary>
+    /// The selector of the frame elements of a frame name of the layer (the frames its pages
+    /// are built of): the frame command asks for a name that is neither <c>top</c> nor
+    /// <c>#&lt;id&gt;</c>, and a null answer means that the name is not one of the layer. The
+    /// core looks for the selector in every frame of the page and takes the frame of the last
+    /// attached frame element it matches. A layer without frame names keeps the default: none.
+    /// </summary>
+    /// <param name="name">The name of the frame, as the agent typed it.</param>
+    /// <returns>The selector of the frame elements; null when the name is not one of the layer.</returns>
+    string? FrameSelector(string name) => null;
 }

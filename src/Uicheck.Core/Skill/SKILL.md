@@ -24,6 +24,9 @@ One `css:` per list (`'css:.a, .b'`); `bad selector: <addr>` (exit 2): fix the a
 - A new tab or popup ends an answer `; opened tab t2 <url>`. `tab t2` -> `switched to t2 <url>`;
   `tab new <target>`, `tab close t2`; `tabs` lists them. Commands, `net`, `errors`, `mark` act on the
   current tab (`net --all-tabs`); `tab t2 closed: ...` (exit 3): switch with `tab <n>`
+- `frame #<id>` -> `frame #<id> <url>`: addresses, `find`, `tree` then read inside it (`find` never
+  sees into a frame); `frame top` goes back, `frames` lists them; `frame gone: <addr>` (also after the
+  page loads anew): `frame top`; `open` starts at top; `no focus in frame: ...`: press with an addr
 - `mark` -> `mark 3`; `errors` -> `0 console, 0 page errors since mark 3`
 - `net '<glob>' [json path]`, e.g. `net '*save*' status`
   -> `1 match: POST /api/save 200 ... status=p"Saved"`; also `pending`, `<path>=missing`, `<path>=not-json`

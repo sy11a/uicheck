@@ -40,23 +40,29 @@ public sealed class FindCommand : BrowserCommand
             return new Answer("find needs a text", ExitCode.Usage);
         }
 
-        IPage? page = session.Page;
-        if (page is null)
+        IFrame? frame = AddressedFrame(session);
+        if (frame is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
+        string text = args[0];
+        if (FrameScope.Refusal(frame, text) is { } refused)
+        {
+            return refused;
+        }
+
         // A page of the layer of the site that is still building itself is waited for: a
-        // find before it is built finds nothing yet.
-        if (session.Context.Options.SiteLayer is { } layer
-            && await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false) is { } notReady)
+        // find before it is built finds nothing yet. The layer reads the main frame only.
+        ISiteLayer? layer = FrameScope.Layer(frame, session.Context.Options.SiteLayer);
+        if (layer is not null
+            && await layer.ReadyAsync(frame.Page, cancellationToken).ConfigureAwait(false) is { } notReady)
         {
             return notReady;
         }
 
-        string text = args[0];
         IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch
-            .FindAsync(page, text)
+            .FindAsync(frame, text)
             .ConfigureAwait(false);
 
         // The table of the session holds the references of these matches, and only of
@@ -65,12 +71,12 @@ public sealed class FindCommand : BrowserCommand
 
         // The layer may know fields the page shows whose label it does not tie to them.
         IReadOnlyList<LabeledMatch> labeled = await SnapshotSearch
-            .LabeledAsync(session.Context.Options.SiteLayer, page, text, cancellationToken)
+            .LabeledAsync(layer, frame.Page, text, cancellationToken)
             .ConfigureAwait(false);
         if (matches.Count is 0 && labeled.Count is 0)
         {
             // Nothing the page shows: the layer may know where the text is hidden.
-            return await SnapshotSearch.NoMatchAnswerAsync(session, page, text, cancellationToken).ConfigureAwait(false);
+            return await SnapshotSearch.NoMatchAnswerAsync(session, frame, text, cancellationToken).ConfigureAwait(false);
         }
 
         return SnapshotSearch.FindAnswer(session, text, matches, labeled, ExitCode.Ok);

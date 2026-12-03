@@ -329,6 +329,35 @@ public sealed class StepJudgeTests
     public void Judge_OpenWithAStatus_PassesOnThatStatusOnly(int expected, string line, string status, string? why, string? want) =>
         Assert.Equal((status, why, want), Verdict(Step("open", new PlanExpect { Status = expected }), 0, line));
 
+    // An answer of a frame that went looked at nothing: it fails as frame-gone whatever the step expects, an exit 1 that
+    // wants the element absent and a find that wants no match too.
+    [Theory]
+    [InlineData("act", "frame gone: css:#x")]
+    [InlineData("act", "frame gone: act")]
+    [InlineData("get", "frame gone: Order.Status")]
+    [InlineData("press", "frame gone: press")]
+    public void Judge_FrameGoneOnAnExitOneExpectation_FailsAsFrameGone(string command, string line) =>
+        Assert.Equal(("fail", "frame-gone", "exit 1"), Verdict(Step(command, new PlanExpect { Exit = 1 }), 1, line));
+
+    [Theory]
+    [InlineData("frame gone: Description")]
+    [InlineData("frame gone: find")]
+    public void Judge_FrameGoneOnAFindThatWantsNoMatch_FailsAsFrameGone(string line)
+    {
+        PlanStep step = Step("find", new PlanExpect { Count = 0 }, value: "Description");
+
+        Assert.Equal(("fail", "frame-gone", "0 matches"), Verdict(step, 1, line));
+    }
+
+    [Fact]
+    public void Judge_FrameGoneWithoutAnExpectation_FailsAsFrameGone() =>
+        Assert.Equal(("fail", "frame-gone", "exit 0"), Verdict(Step("act"), 1, "frame gone: css:#x"));
+
+    // A switch to a frame that is not there is no frame that went: an exit 1 the step expects passes.
+    [Fact]
+    public void Judge_NoFrameOnAFrameStepThatExpectsExitOne_Passes() =>
+        Assert.Equal(("pass", null, null), Verdict(Step("frame", new PlanExpect { Exit = 1 }, value: "#x"), 1, "no frame #x"));
+
     private static PlanStep Get(PlanExpect expect) => Step("get", expect);
 
     private static PlanStep Net(PlanExpect expect) => Step("net", expect);

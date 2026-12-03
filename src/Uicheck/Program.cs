@@ -278,6 +278,8 @@ internal static partial class Program
             ("press", "Presses a key or a chord on an element of the page, or on the focused one.", true, false),
             ("tab", "Switches to a tab, opens a target in a new tab, or closes a tab.", true, false),
             ("tabs", "Lists the tabs of the session and names the current one.", false, false),
+            ("frame", "Makes a frame of the page the current one: top, #<id> or a frame name.", true, false),
+            ("frames", "Lists the frames of the page of the current tab.", false, false),
             ("mark", "Marks the session and takes its tables away.", false, false),
             ("find", "Finds the elements of the page.", true, false),
             ("tree", "Shows the tree of a region of the page.", true, true),

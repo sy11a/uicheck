@@ -61,6 +61,13 @@ public sealed class SessionBrowser : ISessionBrowser
     public IPage? Page => IsDetached ? null : Tabs.CurrentPage;
 
     /// <summary>
+    /// The frame the commands address: the current frame of the current tab, or the main frame
+    /// of its page; null when <see cref="Page"/> is.
+    /// </summary>
+    [CLSCompliant(false)]
+    public IFrame? Frame => IsDetached ? null : Tabs.CurrentFrame;
+
+    /// <summary>
     /// The tabs of the session.
     /// </summary>
     [CLSCompliant(false)]

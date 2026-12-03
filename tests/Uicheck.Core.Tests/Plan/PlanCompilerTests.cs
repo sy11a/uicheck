@@ -242,7 +242,7 @@ public sealed class PlanCompilerTests
     public void Compile_WithinOnAWrite_IsRefused(string cmd, string fields)
     {
         Assert.Equal(
-            "plan refused: step s1: within_s is for reads only (get net errors find cache tab)",
+            "plan refused: step s1: within_s is for reads only (get net errors find cache tab frame)",
             Refusal(Json(Step("s1", cmd, fields + ",\"expect\":{\"within_s\":1}"))));
     }
 
@@ -253,6 +253,7 @@ public sealed class PlanCompilerTests
     [InlineData("find", ",\"value\":\"A\"")]
     [InlineData("cache", "")]
     [InlineData("tab", ",\"value\":\"t2\"")]
+    [InlineData("frame", ",\"value\":\"#x\"")]
     public void Compile_WithinOnARead_Passes(string cmd, string fields) =>
         Assert.NotNull(Compile(Json(Step("s1", cmd, fields + ",\"expect\":{\"within_s\":1}"))).Plan);
 
@@ -274,10 +275,12 @@ public sealed class PlanCompilerTests
     [InlineData("answer")]
     [InlineData("host")]
     [InlineData("GET")]
+    [InlineData("frames")]
+    [InlineData("FRAME")]
     public void Compile_CommandOffTheAllowList_IsRefused(string cmd)
     {
         Assert.Equal(
-            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press tab mark net errors find cache shot)",
+            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press tab frame mark net errors find cache shot)",
             Refusal(Json(Step("s1", cmd, ",\"addr\":\"A\""))));
     }
 
@@ -285,7 +288,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandThatIsNoWord_IsNotShown()
     {
         Assert.Equal(
-            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press tab mark net errors find cache shot)",
+            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press tab frame mark net errors find cache shot)",
             Refusal(Json(Step("s1", "Zq9 planted"))));
     }
 

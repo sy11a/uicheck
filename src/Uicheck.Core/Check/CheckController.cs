@@ -522,13 +522,13 @@ public static class CheckController
         }
 
         // The last read that answered after the write, in any phase of the attempt; null when none did.
-        // A switch of the tab reads no fact: it is never that read.
+        // A switch of the tab or of the frame reads no fact: it is never that read.
         private static StepRecord? LastReadAfter(CheckAttempt attempt, StepRecord write)
         {
             IReadOnlyList<StepRecord> records = attempt.Result!.Records;
             int index = records.ToList().IndexOf(write);
             return records.Skip(index + 1).LastOrDefault(
-                record => record.Step.IsRead && record.Step.Command is not "tab"
+                record => record.Step.IsRead && record.Step.Command is not ("tab" or "frame")
                     && record.Status is not StepStatus.Skipped && record.Answer is not null);
         }
 

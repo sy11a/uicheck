@@ -23,6 +23,7 @@ public sealed class ParkedTestSurfaceTests
         "protected abstract string Site { get; }",
         "protected internal Task ActAsync(params string[] args)",
         "protected internal Task ExpectFreshAsync()",
+        "protected internal Task FrameAsync(params string[] args)",
         "protected internal Task ExpectGetAsync(string expected, params string[] args)",
         "protected internal Task ExpectNetAsync(string glob, string path, int count, params NetExpect[] expected)",
         "protected internal Task ExpectShotAsync(string address, string baseline, [CallerFilePath] string sourceFile = \"\")",
@@ -99,7 +100,7 @@ public sealed class ParkedTestSurfaceTests
                     && !string.Equals(m.Name, LaunchOptions, StringComparison.Ordinal)),
         ];
 
-        Assert.Equal(11, helpers.Length);
+        Assert.Equal(12, helpers.Length);
         Assert.All(helpers, m => Assert.True(m.IsFamilyOrAssembly && !m.IsPublic, m.Name));
         Assert.All(helpers, m => Assert.Equal(typeof(Task), m.ReturnType));
     }

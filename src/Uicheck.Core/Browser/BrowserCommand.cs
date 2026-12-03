@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -16,6 +17,10 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
 
     // The time after which the probe of the login runs again.
     private static readonly TimeSpan _probeAge = TimeSpan.FromMinutes(5);
+
+    // The frame the running command addressed, for the flow of that command alone: the
+    // commands of several sessions run at once. Null for a command that addressed none.
+    private static readonly AsyncLocal<StrongBox<IFrame?>?> _addressed = new();
 
     private readonly IHostBrowser _host;
 
@@ -128,7 +133,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             // No failure of the browser reaches the client as it is: the launch, the
             // restart, the page and the probe of the login are under the same map as the
             // command in the page.
-            return Failure(exception, session);
+            return Failure(exception, session, addressed: null);
         }
     }
 
@@ -194,6 +199,8 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         bool restarted,
         CancellationToken cancellationToken)
     {
+        StrongBox<IFrame?> addressed = new();
+        _addressed.Value = addressed;
         try
         {
             Answer? probe = await ProbeAsync(session, browser, profile, restarted, cancellationToken)
@@ -216,7 +223,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return await InPageFailureAsync(exception, session, cancellationToken).ConfigureAwait(false);
+            return await InPageFailureAsync(exception, session, addressed.Value, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -227,16 +234,18 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     private async Task<Answer> InPageFailureAsync(
         Exception exception,
         HostSession session,
+        IFrame? addressed,
         CancellationToken cancellationToken)
     {
         bool explained = exception is not TimeoutException
             && (SiteLogin.IsBrowserMissing(exception)
                 || TabClosed(exception, session) is not null
                 || IsClosed(exception, session)
+                || FrameGone(exception, session, addressed)
                 || SelectorError.IsInvalidSelector(exception));
         if (explained || await _host.CheckDriverAsync(cancellationToken).ConfigureAwait(false))
         {
-            return Failure(exception, session);
+            return Failure(exception, session, addressed);
         }
 
         session.Browser?.MarkDead();
@@ -518,8 +527,9 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     /// </summary>
     /// <param name="exception">The failure of the browser.</param>
     /// <param name="session">The session the command runs in.</param>
+    /// <param name="addressed">The frame the command addressed; null when it addressed none.</param>
     /// <returns>The answer of the caller.</returns>
-    private Answer Failure(Exception exception, HostSession session)
+    private Answer Failure(Exception exception, HostSession session, IFrame? addressed)
     {
         if (exception is TimeoutException)
         {
@@ -547,6 +557,13 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
+        if (FrameGone(exception, session, addressed))
+        {
+            // The frame the command addressed went in the middle of the command while its page stays: the
+            // address names nothing, as an address in a frame that went before the command.
+            return new Answer(FrameScope.GoneHead + Name, ExitCode.CheckFalse);
+        }
+
         if (SelectorError.IsInvalidSelector(exception))
         {
             // The browser refused a selector of the command: the arguments are wrong, the
@@ -558,6 +575,28 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         // failure may come from any call, and its message decides nothing but the refused
         // selector above.
         return new Answer("command failed: " + Name, ExitCode.Unavailable);
+    }
+
+    // Tells whether the frame the command addressed went under a failure of the browser while
+    // its page stays open. The state of that frame alone decides, never the message: a command
+    // that addressed no frame never fails so.
+    private static bool FrameGone(Exception exception, HostSession session, IFrame? addressed) =>
+        exception is PlaywrightException && addressed is not null && FrameScope.Gone(addressed, session);
+
+    /// <summary>
+    /// The frame a command that reads or acts in the page addresses: the current frame of the
+    /// session, or the main frame of its page; null while it has no page. The command notes it,
+    /// so a failure of the browser under it is read against that frame.
+    /// </summary>
+    /// <param name="session">The session of the command.</param>
+    /// <returns>The frame, or null.</returns>
+    [CLSCompliant(false)]
+    protected static IFrame? AddressedFrame(HostSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        IFrame? frame = session.Frame;
+        _addressed.Value?.Value = frame;
+        return frame;
     }
 
     // The answer of a failure of the browser under which the current tab went while other tabs

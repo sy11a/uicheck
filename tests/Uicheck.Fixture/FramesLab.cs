@@ -1,0 +1,258 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.AspNetCore.Http;
+
+namespace Uicheck.Fixture;
+
+// The pages of the frames lab (FixtureServer.FramesPath and the paths below it).
+internal static class FramesLab
+{
+    // The script every page of the lab with #bump, #count and #last runs: #bump raises #count, a keydown names its key in
+    // #last.
+    private const string CommonScript =
+        "function on(id,f){document.getElementById(id).addEventListener('click',f);}" +
+        "var count=0;on('bump',function(){count++;document.getElementById('count').textContent=String(count);});" +
+        "document.addEventListener('keydown',function(e){document.getElementById('last').textContent=e.key;});";
+
+    private const string TopPage =
+        "<!doctype html><html><head><title>frames lab</title></head><body><h1>frames lab</h1>" +
+        "<p id=\"who\">top</p><p id=\"count\">0</p><p id=\"last\">none</p>" +
+        "<input id=\"name\" aria-label=\"Top name\">" +
+        "<button id=\"bump\" type=\"button\">Top bump</button>" +
+        "<button id=\"remove\" type=\"button\">Remove</button>" +
+        "<button id=\"swap\" type=\"button\">Swap</button>" +
+        "<div id=\"box\" style=\"width:50px;height:20px;background:#69c\"></div>" +
+        "<iframe id=\"x\" name=\"xn\" src=\"" + FixtureServer.FramesDocPath + "x\"></iframe>" +
+        "<script>(function(){" + CommonScript +
+        "on('remove',function(){document.getElementById('x').remove();});" +
+        "on('swap',function(){var f=document.createElement('iframe');f.id='x';f.name='xn';" +
+        "f.src='" + FixtureServer.FramesDocPath + "swapped';document.getElementById('x').replaceWith(f);});" +
+        "})();</script></body></html>";
+
+    private const string NestPage =
+        "<!doctype html><html><head><title>frames nest</title></head><body><p id=\"who\">nest</p>" +
+        "<iframe id=\"outer\" src=\"" + FixtureServer.FramesOuterPath + "\"></iframe>" +
+        "<iframe src=\"" + FixtureServer.FramesDocPath + "anon\"></iframe></body></html>";
+
+    private const string OuterPage =
+        "<!doctype html><html><head><title>frames outer</title></head><body><p id=\"who\">outer</p>" +
+        "<iframe id=\"inner\" name=\"deep\" src=\"" + FixtureServer.FramesDocPath + "deep\"></iframe></body></html>";
+
+    private const string TwicePage =
+        "<!doctype html><html><head><title>frames twice</title></head><body><p id=\"who\">twice</p>" +
+        "<button id=\"add\" type=\"button\">Add</button>" +
+        "<iframe id=\"dup\" src=\"" + FixtureServer.FramesDocPath + "first\"></iframe>" +
+        "<iframe id=\"dup\" src=\"" + FixtureServer.FramesDocPath + "second\"></iframe>" +
+        "<script>document.getElementById('add').addEventListener('click',function(){" +
+        "var f=document.createElement('iframe');f.id='dup';f.src='" + FixtureServer.FramesDocPath + "third';" +
+        "document.body.insertBefore(f,document.body.firstChild);});</script></body></html>";
+
+    private const string FarPage =
+        "<!doctype html><html><head><title>frames far</title></head><body><p id=\"who\">far</p>" +
+        "<iframe id=\"near\" src=\"" + FixtureServer.FramesDocPath + "near\"></iframe>" +
+        "<iframe id=\"far\"></iframe>" +
+        "<script>document.getElementById('far').src='http://localhost:'+location.port+'" + FixtureServer.FramesDocPath + "far';</script>" +
+        "</body></html>";
+
+    private const string LatePage =
+        "<!doctype html><html><head><title>frames late</title></head><body><p id=\"who\">late</p>" +
+        "<script>setTimeout(function(){var f=document.createElement('iframe');f.id='late';" +
+        "f.src='" + FixtureServer.FramesDocPath + "late';document.body.appendChild(f);},1500);</script></body></html>";
+
+    private const string SlowPage =
+        "<!doctype html><html><head><title>frames slow</title></head><body><p id=\"who\">slow</p>" +
+        "<script>window.addEventListener('load',function(){var f=document.createElement('iframe');f.id='slow';" +
+        "f.src='" + FixtureServer.FramesHangPath + "';document.body.appendChild(f);});</script></body></html>";
+
+    private const string RacePage =
+        "<!doctype html><html><head><title>frames race</title></head><body><p id=\"who\">race old</p>" +
+        "<button id=\"go\" type=\"button\">Go</button>" +
+        "<iframe id=\"x\" name=\"xn\" src=\"" + FixtureServer.FramesDocPath + "old\"></iframe>" +
+        "<script>document.getElementById('go').addEventListener('click',function(){" +
+        "location.href='" + FixtureServer.FramesRaceNewPath + "'+location.search;});</script></body></html>";
+
+    private const string RaceNewPage =
+        "<!doctype html><html><head><title>frames race new</title></head><body><p id=\"who\">race new</p>" +
+        "<iframe id=\"x\" name=\"xn\" src=\"" + FixtureServer.FramesDocPath + "new\"></iframe></body></html>";
+
+    private const string RemountPage =
+        "<!doctype html><html><head><title>frames remount</title></head><body><p id=\"who\">remount</p>" +
+        "<button id=\"remount\" type=\"button\">Remount</button>" +
+        "<button id=\"drop\" type=\"button\">Drop</button>" +
+        "<script>(function(){function on(id,f){document.getElementById(id).addEventListener('click',f);}" +
+        "window.addEventListener('load',function(){var f=document.createElement('iframe');f.id='x';f.name='xn';" +
+        "f.src='" + FixtureServer.FramesHangPath + "';document.body.appendChild(f);});" +
+        "on('remount',function(){setTimeout(function(){var f=document.createElement('iframe');f.id='x';f.name='xn';" +
+        "f.src='" + FixtureServer.FramesDocPath + "remounted';document.getElementById('x').replaceWith(f);},1000);});" +
+        "on('drop',function(){setTimeout(function(){document.getElementById('x').remove();},1000);});" +
+        "})();</script></body></html>";
+
+    private const string HoldersPage =
+        "<!doctype html><html><head><title>frames holders</title></head><body><p id=\"who\">holders</p>" +
+        "<iframe id=\"h\" src=\"" + FixtureServer.FramesHolderPath + "\" style=\"width:600px;height:400px\"></iframe>" +
+        "</body></html>";
+
+    private const string HolderPage =
+        "<!doctype html><html><head><title>frames holder</title></head><body><p id=\"who\">holder</p>" +
+        "<p id=\"last\">none</p>" +
+        "<button id=\"focus-object\" type=\"button\">Focus object</button>" +
+        "<button id=\"focus-embed\" type=\"button\">Focus embed</button>" +
+        "<object id=\"obj\" type=\"text/html\" tabindex=\"0\" data=\"" + FixtureServer.FramesDocPath + "object\"></object>" +
+        "<embed id=\"emb\" type=\"text/html\" tabindex=\"0\" src=\"" + FixtureServer.FramesDocPath + "embed\">" +
+        "<script>(function(){function on(id,f){document.getElementById(id).addEventListener('click',f);}" +
+        "document.addEventListener('keydown',function(e){document.getElementById('last').textContent=e.key;});" +
+        "on('focus-object',function(){document.getElementById('obj').focus();});" +
+        "on('focus-embed',function(){document.getElementById('emb').focus();});" +
+        "})();</script></body></html>";
+
+    // The longest the server holds the new document of the race back.
+    private const int MaxHold = 3000;
+
+    private const string HangStart =
+        "<!doctype html><html><head><title>frames hang</title></head><body><p id=\"who\">hang</p>";
+
+    // The frames lab: its pages, and true; false for any other request.
+    internal static async Task<bool> HandleAsync(HttpContext context)
+    {
+        string path = context.Request.Path.Value ?? string.Empty;
+        if (!HttpMethods.IsGet(context.Request.Method)
+            || !(path == FixtureServer.FramesPath || path.StartsWith(FixtureServer.FramesPath + "/", StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        string? page = path switch
+        {
+            FixtureServer.FramesPath => TopPage,
+            FixtureServer.FramesNestPath => NestPage,
+            FixtureServer.FramesOuterPath => OuterPage,
+            FixtureServer.FramesTwicePath => TwicePage,
+            FixtureServer.FramesFarPath => FarPage,
+            FixtureServer.FramesLatePath => LatePage,
+            FixtureServer.FramesSlowPath => SlowPage,
+            FixtureServer.FramesRacePath => RacePage,
+            FixtureServer.FramesRemountPath => RemountPage,
+            FixtureServer.FramesHoldersPath => HoldersPage,
+            FixtureServer.FramesHolderPath => HolderPage,
+            _ when path.StartsWith(FixtureServer.FramesDocPath, StringComparison.Ordinal) => DocPage(Name(path[FixtureServer.FramesDocPath.Length..])),
+            _ => null,
+        };
+        if (page is not null)
+        {
+            await Html(context).WriteAsync(page, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+            return true;
+        }
+
+        switch (path)
+        {
+            case FixtureServer.FramesMovedPath:
+                {
+                    context.Response.StatusCode = 302;
+                    context.Response.Headers.Location = FixtureServer.FramesPath;
+                    context.Response.Headers.CacheControl = "no-store";
+                    return true;
+                }
+
+            case FixtureServer.FramesRaceNewPath:
+                {
+                    await RaceNewAsync(context).ConfigureAwait(false);
+                    return true;
+                }
+
+            case FixtureServer.FramesHangPath:
+                {
+                    await HangAsync(context).ConfigureAwait(false);
+                    return true;
+                }
+
+            default:
+                {
+                    return false;
+                }
+        }
+    }
+
+    // The document of a frame of the given name.
+    private static string DocPage(string name)
+    {
+        return "<!doctype html><html><head><title>frames doc</title></head><body>" +
+            "<p id=\"who\">doc " + name + "</p><p id=\"count\">0</p><p id=\"last\">none</p>" +
+            "<input id=\"name\" aria-label=\"Doc name\">" +
+            "<button id=\"bump\" type=\"button\">Doc bump</button>" +
+            "<button id=\"next\" type=\"button\">Next</button>" +
+            "<button id=\"away\" type=\"button\">Away</button>" +
+            "<button id=\"leave\" type=\"button\">Leave</button>" +
+            "<button id=\"push\" type=\"button\">Push</button>" +
+            "<button id=\"reload\" type=\"button\">Reload</button>" +
+            "<button id=\"go\" type=\"button\">Go</button>" +
+            "<button id=\"jump\" type=\"button\">Jump</button>" +
+            "<div id=\"box\" style=\"width:123px;height:45px;background:#9c6\"></div>" +
+            "<script>(function(){" + CommonScript +
+            "on('next',function(){location.href='" + FixtureServer.FramesDocPath + "next';});" +
+            "on('away',function(){location.href='http://localhost:'+location.port+'" + FixtureServer.FramesDocPath + "away';});" +
+            "on('leave',function(){setTimeout(function(){var f=window.frameElement;if(f){f.remove();}},2000);});" +
+            "on('push',function(){parent.history.pushState(null,'','" + FixtureServer.FramesPushedPath + "');});" +
+            "on('reload',function(){parent.location.reload();});" +
+            "on('go',function(){parent.location.assign('" + FixtureServer.FramesMovedPath + "');});" +
+            "on('jump',function(){parent.location.assign('" + FixtureServer.FramesPath + "?jumped');});" +
+            "})();</script></body></html>";
+    }
+
+    // The start of a document, then nothing for a minute at most, or until the browser goes away.
+    private static async Task HangAsync(HttpContext context)
+    {
+        try
+        {
+            HttpResponse response = Html(context);
+            await response.WriteAsync(HangStart, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+            await response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMinutes(1), TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The browser went away before the end.
+        }
+
+        context.Abort();
+    }
+
+    // The new document of the race, held back the time of its query; nothing when the browser went away meanwhile.
+    private static async Task RaceNewAsync(HttpContext context)
+    {
+        try
+        {
+            await Task.Delay(Hold(context), TimeProvider.System, context.RequestAborted).ConfigureAwait(false);
+            await Html(context).WriteAsync(RaceNewPage, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The browser went away before the end.
+            context.Abort();
+        }
+    }
+
+    // The time the query s=<ms> holds the new document of the race back: 0 to MaxHold ms; 0 without a plain number.
+    private static TimeSpan Hold(HttpContext context)
+    {
+        string? text = context.Request.Query["s"];
+        bool read = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int ms);
+        return TimeSpan.FromMilliseconds(read ? Math.Min(ms, MaxHold) : 0);
+    }
+
+    // A name of a document of the lab: letters and digits, at most 16, in lower case; "x" otherwise.
+    private static string Name(string value)
+    {
+        bool plain = value.Length is > 0 and <= 16 && value.All(character => char.IsAsciiLetterOrDigit(character));
+        return plain ? value.ToLowerInvariant() : "x";
+    }
+
+    // The head of an HTML answer that is never cached.
+    private static HttpResponse Html(HttpContext context)
+    {
+        HttpResponse response = context.Response;
+        response.StatusCode = 200;
+        response.ContentType = "text/html; charset=utf-8";
+        response.Headers.CacheControl = "no-store";
+        return response;
+    }
+}

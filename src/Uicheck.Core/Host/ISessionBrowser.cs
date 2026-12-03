@@ -23,6 +23,13 @@ public interface ISessionBrowser : IDisposable
     IPage? Page { get; }
 
     /// <summary>
+    /// The frame the commands of the session address: the current frame of the page of the
+    /// session, or its main frame; null until the page is made. A browser without frames of its
+    /// own addresses the main frame.
+    /// </summary>
+    IFrame? Frame => Page?.MainFrame;
+
+    /// <summary>
     /// The requests and the responses the page saw since the last mark.
     /// </summary>
     IReadOnlyList<NetEntry> Net { get; }

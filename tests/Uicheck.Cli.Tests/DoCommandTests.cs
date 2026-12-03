@@ -8,7 +8,7 @@ namespace Uicheck.Cli.Tests;
 public sealed class DoCommandTests
 {
     private const string NotBrowser =
-        "not a browser command (open get set act press tab tabs mark find tree net errors cache shot map)";
+        "not a browser command (open get set act press tab tabs frame frames mark find tree net errors cache shot map)";
 
     // The rows of the split: the step, the count of its words, and the words joined by "|".
     [Theory]

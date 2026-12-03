@@ -12,19 +12,20 @@ namespace Uicheck.Core.Browser;
 public static class SnapshotSearch
 {
     /// <summary>
-    /// Finds the elements of the page whose name holds the text. The text is looked for
-    /// the way it reads, and the case of it does not matter.
+    /// Finds the elements of a frame whose name holds the text. The text is looked for
+    /// the way it reads, and the case of it does not matter. The snapshot of a frame shows the
+    /// frame elements in it, never what they hold: a find reads one frame.
     /// </summary>
-    /// <param name="page">The page of the session.</param>
+    /// <param name="frame">The frame the command addresses.</param>
     /// <param name="text">The text the agent looks for.</param>
-    /// <returns>The elements that hold the text, in the order of the page.</returns>
+    /// <returns>The elements that hold the text, in the order of the frame.</returns>
     [CLSCompliant(false)]
-    public static async Task<IReadOnlyList<SnapshotMatch>> FindAsync(IPage page, string text)
+    public static async Task<IReadOnlyList<SnapshotMatch>> FindAsync(IFrame frame, string text)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(text);
 
-        string snapshot = await page.Locator("body").AriaSnapshotAsync().ConfigureAwait(false);
+        string snapshot = await frame.Locator("body").AriaSnapshotAsync().ConfigureAwait(false);
         IReadOnlyList<SnapshotLine> lines = Snapshot.Parse(snapshot);
         Dictionary<(string Role, string Name), int> seen = [];
         List<SnapshotMatch> matches = [];
@@ -190,23 +191,23 @@ public static class SnapshotSearch
     /// each one; without any, the answer is <c>0 matches</c>. Both are exit 1.
     /// </summary>
     /// <param name="session">The session the command runs in: its layer and its writer.</param>
-    /// <param name="page">The page of the session.</param>
+    /// <param name="frame">The frame the command addresses: the layer is asked in the main frame only.</param>
     /// <param name="text">The text the agent looks for.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the caller.</returns>
     [CLSCompliant(false)]
     public static async Task<Answer> NoMatchAnswerAsync(
         HostSession session,
-        IPage page,
+        IFrame frame,
         string text,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
-        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(text);
 
-        IReadOnlyList<HiddenMatch> hidden = session.Context.Options.SiteLayer is { } layer
-            ? await layer.HiddenAsync(page, text, cancellationToken).ConfigureAwait(false)
+        IReadOnlyList<HiddenMatch> hidden = FrameScope.Layer(frame, session.Context.Options.SiteLayer) is { } layer
+            ? await layer.HiddenAsync(frame.Page, text, cancellationToken).ConfigureAwait(false)
             : [];
         if (hidden.Count is 0)
         {

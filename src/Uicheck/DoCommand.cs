@@ -19,7 +19,7 @@ internal static class DoCommand
 
     // The reason of a step whose first word is not a command of the browser, or that is empty.
     internal const string NotBrowser =
-        "not a browser command (open get set act press tab tabs mark find tree net errors cache shot map)";
+        "not a browser command (open get set act press tab tabs frame frames mark find tree net errors cache shot map)";
 
     // The reason of a step with a quote that does not close.
     internal const string UnbalancedQuote = "unbalanced quote";

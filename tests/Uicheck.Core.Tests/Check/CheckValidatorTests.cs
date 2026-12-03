@@ -58,7 +58,7 @@ public sealed class CheckValidatorTests
     {
         string json = Doc("\"verify\":[" + Route("s2", "field", step) + "]");
 
-        Assert.Equal("check refused: verify 1: step v1 is not a read (get net errors find cache tab)", Refusal(json));
+        Assert.Equal("check refused: verify 1: step v1 is not a read (get net errors find cache tab frame)", Refusal(json));
     }
 
     // A write anywhere in a route refuses it, also behind a read.
@@ -67,7 +67,7 @@ public sealed class CheckValidatorTests
     {
         string json = Doc("\"verify\":[" + Route("s2", "field", RouteRead() + "," + Act("v2")) + "]");
 
-        Assert.Equal("check refused: verify 1: step v2 is not a read (get net errors find cache tab)", Refusal(json));
+        Assert.Equal("check refused: verify 1: step v2 is not a read (get net errors find cache tab frame)", Refusal(json));
     }
 
     // A route whose steps hold no expectation (any exit 0 agrees), only an exit, or compare only errors or cache says
@@ -337,6 +337,18 @@ public sealed class CheckValidatorTests
         Assert.Equal(cap is null ? null : "s3", check.CapStep);
     }
 
+    // A switch of the frame is no write: a judged read after it is not capped.
+    [Fact]
+    public void Cap_AFrameSwitchBeforeTheRead_IsNoWrite()
+    {
+        const string frame = "{\"id\":\"s2\",\"cmd\":\"frame\",\"value\":\"#x\"}";
+
+        CompiledCheck check = Compiled(Doc(plan: PlanOf(Open + "," + frame + "," + Get("s3", "Order.Status", "Open"))));
+
+        Assert.Null(check.Cap);
+        Assert.Null(check.CapStep);
+    }
+
     // A differing read before the new tab lifts the cap, as before any write.
     [Fact]
     public void Cap_ADifferingReadBeforeTheNewTab_IsNone()
@@ -359,6 +371,19 @@ public sealed class CheckValidatorTests
         string alone = Refusal(Doc("\"verify\":[" + Route("s2", "field", tab) + "]"));
 
         Assert.Equal(["t2"], Assert.Single(check.Routes).Steps[0].Args);
+        Assert.Equal("check refused: verify 1: no step compares an answer of the fact (errors and cache do not count)", alone);
+    }
+
+    // A verify route may switch the frame before its read; a route of a switch alone compares nothing of the fact.
+    [Fact]
+    public void Validate_ARouteThatSwitchesTheFrameThenReads_IsAccepted_ASwitchAloneIsRefused()
+    {
+        const string frame = "{\"id\":\"v1\",\"cmd\":\"frame\",\"value\":\"#x\"}";
+
+        CompiledCheck check = Compiled(Doc("\"verify\":[" + Route("s2", "field", frame + "," + RouteRead("v2")) + "]"));
+        string alone = Refusal(Doc("\"verify\":[" + Route("s2", "field", frame) + "]"));
+
+        Assert.Equal(["#x"], Assert.Single(check.Routes).Steps[0].Args);
         Assert.Equal("check refused: verify 1: no step compares an answer of the fact (errors and cache do not count)", alone);
     }
 }

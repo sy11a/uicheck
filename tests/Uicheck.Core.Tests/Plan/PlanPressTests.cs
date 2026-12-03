@@ -60,7 +60,7 @@ public sealed class PlanPressTests
     {
         string refusal = Refusal(Json(Press("s1", "Escape", more: ",\"expect\":{\"within_s\":1}")));
 
-        Assert.Equal("plan refused: step s1: within_s is for reads only (get net errors find cache tab)", refusal);
+        Assert.Equal("plan refused: step s1: within_s is for reads only (get net errors find cache tab frame)", refusal);
     }
 
     // A key the grammar refuses refuses the whole plan, naming the step and never the key.

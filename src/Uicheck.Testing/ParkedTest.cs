@@ -223,11 +223,10 @@ public abstract class ParkedTest : PageTest
         }
 
         IPage current = Current();
+        TabList? tabs = _tabs;
         Answer answer = await StepAsync(
             "open",
-            async () => await OpenCommand
-                .RunOnPageAsync(current, site.Profile, site.Layer, args, cancellationToken)
-                .ConfigureAwait(false))
+            async () => await ParkedTabs.OpenAsync(current, tabs, site, args, cancellationToken).ConfigureAwait(false))
             .ConfigureAwait(false);
         Pass(answer);
 
@@ -250,7 +249,7 @@ public abstract class ParkedTest : PageTest
                 ? new Answer("set needs a value", ExitCode.Usage)
                 : await ElementCommand
                     .RunOnPageAsync(
-                        Current(),
+                        CurrentFrame(),
                         site.Layer,
                         "set",
                         args,
@@ -274,7 +273,7 @@ public abstract class ParkedTest : PageTest
             "act",
             async () => await ElementCommand
                 .RunOnPageAsync(
-                    Current(),
+                    CurrentFrame(),
                     site.Layer,
                     "act",
                     args,
@@ -298,17 +297,26 @@ public abstract class ParkedTest : PageTest
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
         Answer answer = await StepAsync(
             "press",
-            async () => PressCommand.Usage(args) ?? (args.Length is 2
-                ? await ElementCommand
-                    .RunOnPageAsync(
-                        Current(),
-                        site.Layer,
-                        "press",
-                        [args[1], args[0]],
-                        async resolved => await PressCommand.PressOnAsync(resolved, args[0], cancellationToken).ConfigureAwait(false),
-                        cancellationToken)
-                    .ConfigureAwait(false)
-                : await PressCommand.PressFocusedAsync(Current(), site.Layer, args[0], cancellationToken).ConfigureAwait(false)))
+            async () =>
+            {
+                if (PressCommand.Usage(args) is { } usage)
+                {
+                    return usage;
+                }
+
+                IFrame frame = CurrentFrame();
+                return args.Length is 2
+                    ? await ElementCommand
+                        .RunOnPageAsync(
+                            frame,
+                            site.Layer,
+                            "press",
+                            [args[1], args[0]],
+                            async resolved => await PressCommand.PressOnAsync(resolved, args[0], cancellationToken).ConfigureAwait(false),
+                            cancellationToken)
+                        .ConfigureAwait(false)
+                    : await PressCommand.PressFocusedAsync(frame, site.Layer, args[0], cancellationToken).ConfigureAwait(false);
+            })
             .ConfigureAwait(false);
         Pass(answer);
     }
@@ -334,6 +342,26 @@ public abstract class ParkedTest : PageTest
     }
 
     /// <summary>
+    /// Replays a frame step as the frame command does: the current frame of the current tab
+    /// becomes the frame of the name (a frame that has not come yet is waited for a moment), and
+    /// the later steps of the tab address it.
+    /// </summary>
+    /// <param name="args">The words of the step: top, #&lt;id&gt; or a frame name of the layer.</param>
+    /// <returns>The task of the step.</returns>
+    protected internal async Task FrameAsync(params string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ParkedSite site = Opened();
+        TabList tabs = _tabs ?? throw ParkedSite.Failed(NoPage);
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        Answer answer = await StepAsync(
+            "frame",
+            async () => await ParkedTabs.FrameAsync(tabs, site, args, cancellationToken).ConfigureAwait(false))
+            .ConfigureAwait(false);
+        Pass(answer);
+    }
+
+    /// <summary>
     /// Reads an element as the get command does and asserts that its answer line is the
     /// expected one.
     /// </summary>
@@ -348,7 +376,7 @@ public abstract class ParkedTest : PageTest
             "get",
             async () => await ElementCommand
                 .RunOnPageAsync(
-                    Current(),
+                    CurrentFrame(),
                     site.Layer,
                     "get",
                     args,
@@ -479,7 +507,7 @@ public abstract class ParkedTest : PageTest
             "shot",
             async () => await ElementCommand
                 .RunOnPageAsync(
-                    Current(),
+                    CurrentFrame(),
                     site.Layer,
                     "shot",
                     [address],
@@ -571,7 +599,7 @@ public abstract class ParkedTest : PageTest
             "tree",
             async () => await TreeCommand
                 .RunOnPageAsync(
-                    Current(),
+                    CurrentFrame(),
                     site.Layer,
                     address,
                     resolved =>
@@ -746,6 +774,14 @@ public abstract class ParkedTest : PageTest
     {
         TabList? tabs = _tabs;
         return tabs is null || !ReferenceEquals(_recorded, Page) ? Page : ParkedTabs.Current(tabs);
+    }
+
+    // The frame the addressed steps of the test resolve in: the current frame of the current tab,
+    // the main frame of the page of the test until a frame step switched.
+    private IFrame CurrentFrame()
+    {
+        TabList? tabs = _tabs;
+        return tabs is null || !ReferenceEquals(_recorded, Page) ? Page.MainFrame : ParkedTabs.CurrentFrame(tabs);
     }
 
     // The site of a test whose page was opened.

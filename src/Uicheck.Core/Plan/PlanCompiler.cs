@@ -177,6 +177,13 @@ public static class PlanCompiler
             CheckTab(step, targets);
         }
 
+        // A frame step names a frame the command takes once its placeholders are filled in. The
+        // words are not echoed.
+        if (step.Command is "frame" && !FrameWords.Fit([step.Value ?? string.Empty]))
+        {
+            throw new PlanRefusedException("step " + step.Id + ": " + FrameWords.Refused);
+        }
+
         // A glob that reads like the option of the net that reads every tab would switch the
         // mode of the step: a plan reads the current tab only.
         if (step.Command is "net" && string.Equals(step.Glob, "--all-tabs", StringComparison.Ordinal))
