@@ -15,11 +15,9 @@ namespace Uicheck.Host.Tests;
 [Collection("host")]
 public sealed partial class HostLifecycleTests
 {
-    // The busy answer of the queue, asked by bursts of clients until one is busy. A connection the host takes and then
-    // drops without a reply is no answer of the queue: on Unix the pipe of .NET closes its listening socket, with the
-    // connections that wait in it, when the host's last open server instance goes before the host makes the next one,
-    // which a loaded machine makes likely. Such drops are counted and left out here (the Concurrency tests answer every
-    // client); every reply that came is the ping's or the busy one.
+    // The busy answer of the queue, asked by bursts of clients until one is busy. Every client gets a reply, the ping's
+    // or the busy one: the channel always holds a listening instance of the pipe, so no connection that waits to be
+    // taken is dropped without a reply.
     [Fact]
     public async Task Queue_WithNoWait_ABusyRequestAnswersBusyCode4Async()
     {
@@ -42,6 +40,7 @@ public sealed partial class HostLifecycleTests
 
         TestContext.Current.TestOutputHelper?.WriteLine(
             string.Create(CultureInfo.InvariantCulture, $"answered {answered}, dropped without a reply {dropped}"));
+        Assert.Equal(0, dropped);
         Assert.True(busy.Count is not 0, string.Create(
             CultureInfo.InvariantCulture, $"no busy answer in {answered} answers ({dropped} connections dropped without a reply)"));
         Assert.All(busy, reply => Assert.StartsWith("busy: ", reply.Line, StringComparison.Ordinal));

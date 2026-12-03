@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Pipes;
+using System.Net.Sockets;
 
 namespace Uicheck.Core.Host;
 
@@ -14,11 +15,19 @@ internal sealed class HostChannel : IDisposable
     // The number of connections the host serves at the same time. The pipe counts the
     // instances it has open and says that all of them are busy when the host asks for one
     // more than it may have; the host waits for a free connection instead of dying. The
-    // number stays well under the limit of the pipe.
+    // instances open at once are these connections and the listening instance of the
+    // channel, with its replacement while a broken one goes back: well under the limit of
+    // the pipe.
     private const int MaxConnections = 100;
 
     // The number of failures in a row the host takes before it gives up: a pipe that
-    // breaks again and again is a pipe that is not there any more.
+    // breaks again and again is a pipe that is not there any more. A pass of the accept loop
+    // counts as a failure when the pipe breaks or gives no instance, while the channel makes
+    // its listening instance, waits for a client or makes the next instance after it took
+    // one. Only a pass that ends with a client taken and the next instance open sets the
+    // count back to zero. A pass that took a client and then got no next instance counts as
+    // a failure: the client is served, but the pipe gave no instance, and a pipe that gives
+    // none again and again is a pipe that is not there any more.
     private const int MaxFailures = 10;
 
     // The time the host waits after a failure before it asks the pipe for a new instance.
@@ -29,6 +38,9 @@ internal sealed class HostChannel : IDisposable
     private readonly HostDispatcher _dispatcher;
     private readonly HostLog _log;
     private NamedPipeServerStream? _listener;
+
+    // Whether the listening instance holds a connection already: it keeps it when it breaks.
+    private bool _slotHeld;
 
     // Starts the channel of a host.
     public HostChannel(HostPaths paths, HostDispatcher dispatcher, HostLog log)
@@ -51,35 +63,24 @@ internal sealed class HostChannel : IDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                // A connection of its own: the host waits for a free one before it asks the
-                // pipe for another instance.
-                await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
-                NamedPipeServerStream? listener = null;
                 try
                 {
-                    listener = NextListener();
-                    _listener = listener;
-
-                    if (!await WaitForClientAsync(listener, cancellationToken).ConfigureAwait(false))
+                    if (!await AcceptAsync(cancellationToken).ConfigureAwait(false))
                     {
                         // The host stops while it waits for a client.
-                        await ReleaseAsync(listener).ConfigureAwait(false);
                         return;
                     }
 
-                    // The instance belongs to the client that is here; the channel waits for
-                    // the next one.
-                    _listener = null;
                     failures = 0;
-                    _ = Task.Run(
-                        async () => await ServeAsync(listener, cancellationToken).ConfigureAwait(false),
-                        CancellationToken.None);
                 }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ObjectDisposedException)
+                catch (Exception exception) when (IsChannelFailure(exception))
                 {
-                    // The instance is broken: it goes back to the host, which keeps the
-                    // connections it already serves.
-                    await ReleaseAsync(listener).ConfigureAwait(false);
+                    // The instance is broken, or the pipe gave no next one: the broken one goes
+                    // back to the host, which keeps the connections it already serves, and the
+                    // channel asks for a listening instance at once, so the pipe is not left
+                    // without one while the host waits. The connection the instance held stays
+                    // with the channel for the next instance.
+                    await ReleaseAsync(cancellationToken).ConfigureAwait(false);
                     if (cancellationToken.IsCancellationRequested)
                     {
                         // The host leaves: the failure is part of the leaving.
@@ -105,6 +106,62 @@ internal sealed class HostChannel : IDisposable
         {
             // The host stops: the channel stops with it.
         }
+        finally
+        {
+            // The listening instance goes with the channel; the instances that serve a
+            // client go when their client is answered.
+            if (_listener is not null)
+            {
+                await _listener.DisposeAsync().ConfigureAwait(false);
+                _listener = null;
+            }
+        }
+    }
+
+    // Takes one client and hands it to a task that serves it; false when the host stops
+    // while it waits. The channel always holds one listening instance of its own, from the
+    // first pass until the host stops, and makes the next one before it hands an accepted
+    // one to its client. On Unix the pipe closes its listening socket, with the clients that
+    // wait in it, and deletes the socket file when its last instance goes: with one instance
+    // always open, a client that connects while every connection is busy waits, connected,
+    // until one is free. The listening instance holds a connection of its own before it
+    // takes a client, so the channel waits for a free connection with the instance open.
+    private async Task<bool> AcceptAsync(CancellationToken cancellationToken)
+    {
+        _listener ??= NextListener();
+
+        // A connection of its own: the host waits for a free one before it takes the next
+        // client, while the listening instance stays open.
+        if (!_slotHeld)
+        {
+            await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+            _slotHeld = true;
+        }
+
+        if (!await WaitForClientAsync(_listener, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        // The instance and its connection belong to the client that is here. The next
+        // instance is there before the client is served, so the pipe never runs out of
+        // instances while the host runs; the client is served even when the pipe gives no
+        // next instance.
+        NamedPipeServerStream accepted = _listener;
+        _listener = null;
+        _slotHeld = false;
+        try
+        {
+            _listener = NextListener();
+        }
+        finally
+        {
+            _ = Task.Run(
+                async () => await ServeAsync(accepted, cancellationToken).ConfigureAwait(false),
+                CancellationToken.None);
+        }
+
+        return true;
     }
 
     // The channel ends with the host.
@@ -132,24 +189,38 @@ internal sealed class HostChannel : IDisposable
         }
     }
 
-    // The instance goes back to the host: the listener is closed and the slot is free.
-    private async Task ReleaseAsync(NamedPipeServerStream? listener)
+    // Makes sure the channel holds a listening instance after a failure. A broken listening
+    // instance goes back to the host once the next one is open, so the pipe keeps an instance
+    // while the host runs; this holds as well when the failure left no instance. A host that
+    // stops asks for none. When the pipe gives none, the next pass asks again.
+    private async Task ReleaseAsync(CancellationToken cancellationToken)
     {
+        NamedPipeServerStream? broken = _listener;
         _listener = null;
-        if (listener is not null)
-        {
-            await listener.DisposeAsync().ConfigureAwait(false);
-        }
-
         try
         {
-            _ = _slots.Release();
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                _listener = NextListener();
+            }
         }
-        catch (ObjectDisposedException)
+        catch (Exception exception) when (exception is IOException or SocketException or UnauthorizedAccessException)
         {
-            // The host left while the connection was given back.
+            // The next pass asks the pipe again.
+        }
+        finally
+        {
+            if (broken is not null)
+            {
+                await broken.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
+
+    // A failure of the pipe that breaks one instance and leaves the host running. The pipe on
+    // Unix is a socket and may fail with the error of the socket.
+    private static bool IsChannelFailure(Exception exception) =>
+        exception is IOException or SocketException or UnauthorizedAccessException or ObjectDisposedException;
 
     // Answers one client and gives the connection back to the host.
     private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
