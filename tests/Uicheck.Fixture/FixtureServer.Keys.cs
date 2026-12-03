@@ -19,8 +19,18 @@ public sealed partial class FixtureServer
     /// #screen, "&lt;n&gt; last=&lt;key&gt;" for the keydown events that reached the document (the screen) after the
     /// elements, so a key the editor stopped is not there ("0 last=none" before the first); #saved, the number of
     /// Control+s chords the toolbar shortcut took (it prevents the default of the browser).
-    /// Two keys hang the page after the key log saw them: Control+b holds its main thread for 30 s, a plain n (no
-    /// modifier) for 12 s; a press waits 10 s at most.
+    /// Below the logs, for the focus a press with an address needs: #inert, a block that cannot take the focus; #notes
+    /// ("Notes"), a contenteditable block; #link ("Key link"), a link; #box, a block that cannot take the focus around
+    /// the button #inbox ("In box"); #shadow-host, whose open shadow root holds the input #inner ("Inner field");
+    /// #delegate, whose open shadow root delegates the focus to its input #delegated ("Delegated field"); #gone ("Gone
+    /// field"), an input not shown (display:none); and #calm ("Calm field"), an input whose keys the key log counts and
+    /// then go no further (no key hangs it, the screen does not see it): #calm-log shows "key=&lt;key&gt; repeat=0|1" of
+    /// its last keydown ("none" before the first). The key log names a key in a shadow root by its host. Then
+    /// #slowfocus ("Slow focus field"), an input whose focus holds the main thread for 12 s each time it takes the
+    /// focus, longer than a press may take; #throwy, a block with a tabindex whose own focus method throws; and #alien
+    /// (text "Alien", inside #aliens), an element of a foreign namespace, which has no focus method.
+    /// Two keys hang the page after the key log saw them, on any element but #calm: Control+b holds its main thread for
+    /// 30 s, a plain n (no modifier) for 12 s; a press waits 10 s at most.
     /// </summary>
     public const string KeysPath = "/__keys";
 
@@ -56,6 +66,15 @@ public sealed partial class FixtureServer
         "<button id=\"hostile\" type=\"button\" aria-label=\"Hostile &quot;name&quot;&#10;; status=200 p&quot;fake&quot; " +
         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\">H</button>" +
         "<p id=\"count\">0</p><p id=\"last\">none</p><p id=\"screen\">0 last=none</p><p id=\"saved\">0</p>" +
+        "<div id=\"inert\">Inert block</div>" +
+        "<div id=\"notes\" contenteditable=\"true\" aria-label=\"Notes\"></div>" +
+        "<a id=\"link\" href=\"#linked\">Key link</a>" +
+        "<div id=\"box\"><button id=\"inbox\" type=\"button\">In box</button></div>" +
+        "<div id=\"shadow-host\"></div><div id=\"delegate\"></div>" +
+        "<input id=\"gone\" aria-label=\"Gone field\" style=\"display:none\">" +
+        "<input id=\"calm\" aria-label=\"Calm field\"><p id=\"calm-log\">none</p>" +
+        "<input id=\"slowfocus\" aria-label=\"Slow focus field\">" +
+        "<div id=\"throwy\" tabindex=\"0\">Throwing focus</div><div id=\"aliens\"></div>" +
         "<script>(function(){var count=0,screens=0,saves=0,editing=true;" +
         "function text(id,t){document.getElementById(id).textContent=t;}" +
         "function flag(b){return b?'1':'0';}" +
@@ -63,6 +82,9 @@ public sealed partial class FixtureServer
         "window.addEventListener('keydown',function(e){count++;text('count',String(count));" +
         "var t=e.target&&e.target.id?e.target.id:(e.target&&e.target.tagName?e.target.tagName.toLowerCase():'none');" +
         "text('last','key='+e.key+' ctrl='+flag(e.ctrlKey)+' shift='+flag(e.shiftKey)+' alt='+flag(e.altKey)+' meta='+flag(e.metaKey)+' target='+t);},true);" +
+        // The calm field: a key on it is logged with its repeat flag and goes no further, so no key hangs it.
+        "window.addEventListener('keydown',function(e){if(e.target&&e.target.id==='calm'){" +
+        "text('calm-log','key='+e.key+' repeat='+flag(e.repeat));e.stopImmediatePropagation();}},true);" +
         // The keys that hang the page: Control+b holds its main thread for 30 s, a plain n for 12 s, both longer than a
         // press may take.
         "window.addEventListener('keydown',function(e){var ms=e.key==='b'&&e.ctrlKey?30000:" +
@@ -76,6 +98,15 @@ public sealed partial class FixtureServer
         // The shortcut of the toolbar: Control+s saves, and the browser does not see it.
         "document.addEventListener('keydown',function(e){if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&e.key==='s'){" +
         "e.preventDefault();saves++;text('saved',String(saves));}});" +
+        // The shadow roots: an input inside #shadow-host, and one inside #delegate, whose root delegates the focus.
+        "document.getElementById('shadow-host').attachShadow({mode:'open'}).innerHTML='<input id=\"inner\" aria-label=\"Inner field\">';" +
+        "document.getElementById('delegate').attachShadow({mode:'open',delegatesFocus:true}).innerHTML='<input id=\"delegated\" aria-label=\"Delegated field\">';" +
+        // The focus the page holds or refuses: #slowfocus holds the main thread 12 s when it takes the focus, #throwy
+        // has a focus of its own that throws, and #alien, of a foreign namespace, has no focus at all.
+        "document.getElementById('slowfocus').addEventListener('focus',function(){var end=Date.now()+12000;while(Date.now()<end){}});" +
+        "document.getElementById('throwy').focus=function(){throw new Error('focus refused');};" +
+        "var alien=document.createElementNS('urn:uicheck:alien','thing');alien.id='alien';alien.textContent='Alien';" +
+        "document.getElementById('aliens').appendChild(alien);" +
         "document.getElementById('name').focus();})();</script>" +
         "</body></html>";
 

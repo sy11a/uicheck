@@ -51,6 +51,15 @@ public sealed class StepJudgeTests
     public void Judge_GetValueWithEscapes_ComparesTheUnescapedText() =>
         Assert.Equal(("pass", null, null), Verdict(Get(new PlanExpect { Value = "a \"b\" \\ c" }), 0, "p\"a \\\"b\\\" \\\\ c\""));
 
+    // A press whose element does not hold the focus fails as one whose element is not shown: hidden. A press without an
+    // address whose key would not reach the frame stays a miss.
+    [Theory]
+    [InlineData("no focus: css:#x", "hidden")]
+    [InlineData("not shown: css:#x", "hidden")]
+    [InlineData("no focus in frame: the focus is outside it, press with an address or focus an element of the frame first", "miss")]
+    public void Judge_PressThatTakesNoFocus_IsHiddenAsNotShown(string line, string why) =>
+        Assert.Equal(("fail", why, "exit 0"), Verdict(Step("press", value: "Enter"), 1, line));
+
     [Theory]
     [InlineData("unknown field: Order.Nope", "miss")]
     [InlineData("not shown: Order.ShipVia on tab b\"Shipping\"; act Shipping", "hidden")]

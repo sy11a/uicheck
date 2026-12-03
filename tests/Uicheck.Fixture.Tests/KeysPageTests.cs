@@ -89,6 +89,32 @@ public sealed partial class KeysPageTests : IAsyncLifetime
         Assert.Contains(script, html, StringComparison.Ordinal);
     }
 
+    // The elements below the logs, for the focus a press with an address needs, and their scripts: the calm field's
+    // listener runs after the key log and before the keys that hang the page, the two shadow roots, the field whose
+    // focus holds the page, the block whose focus throws and the element of a foreign namespace.
+    [Theory]
+    [InlineData("<div id=\"inert\">Inert block</div>")]
+    [InlineData("<div id=\"notes\" contenteditable=\"true\" aria-label=\"Notes\"></div>")]
+    [InlineData("<a id=\"link\" href=\"#linked\">Key link</a>")]
+    [InlineData("<div id=\"box\"><button id=\"inbox\" type=\"button\">In box</button></div>")]
+    [InlineData("<div id=\"shadow-host\"></div><div id=\"delegate\"></div>")]
+    [InlineData("<input id=\"gone\" aria-label=\"Gone field\" style=\"display:none\">")]
+    [InlineData("<input id=\"calm\" aria-label=\"Calm field\"><p id=\"calm-log\">none</p>")]
+    [InlineData("target='+t);},true);window.addEventListener('keydown',function(e){if(e.target&&e.target.id==='calm'){")]
+    [InlineData("text('calm-log','key='+e.key+' repeat='+flag(e.repeat));e.stopImmediatePropagation();}},true);window.addEventListener('keydown',function(e){var ms=")]
+    [InlineData("attachShadow({mode:'open'}).innerHTML='<input id=\"inner\" aria-label=\"Inner field\">';")]
+    [InlineData("<input id=\"slowfocus\" aria-label=\"Slow focus field\"><div id=\"throwy\" tabindex=\"0\">Throwing focus</div><div id=\"aliens\"></div>")]
+    [InlineData("document.getElementById('slowfocus').addEventListener('focus',function(){var end=Date.now()+12000;while(Date.now()<end){}});")]
+    [InlineData("document.getElementById('throwy').focus=function(){throw new Error('focus refused');};")]
+    [InlineData("var alien=document.createElementNS('urn:uicheck:alien','thing');alien.id='alien';alien.textContent='Alien';document.getElementById('aliens').appendChild(alien);")]
+    [InlineData("attachShadow({mode:'open',delegatesFocus:true}).innerHTML='<input id=\"delegated\" aria-label=\"Delegated field\">';")]
+    public async Task Page_HoldsTheFocusTargetsOfTheLabAsync(string part)
+    {
+        string html = await _http.GetStringAsync(Rel(FixtureServer.KeysPath), Ct);
+
+        Assert.Contains(part, html, StringComparison.Ordinal);
+    }
+
     // The name of #hostile, decoded as the browser decodes the attribute, is HostileName: longer than 60 characters,
     // with a quote, a line break, "; status=200" and a forged p".
     [Fact]

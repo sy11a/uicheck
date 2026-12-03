@@ -29,6 +29,17 @@ internal static class FramesLab
         "f.src='" + FixtureServer.FramesDocPath + "swapped';document.getElementById('x').replaceWith(f);});" +
         "})();</script></body></html>";
 
+    private const string OddPage =
+        "<!doctype html><html><head><title>frames odd</title></head><body><p id=\"who\">odd</p>" +
+        "<iframe id=\"o\" src=\"" + FixtureServer.FramesOddDocPath + "\"></iframe></body></html>";
+
+    // A document whose hasFocus throws, so a script that asks it where the focus is fails.
+    private const string OddDocPage =
+        "<!doctype html><html><head><title>frames odd doc</title></head><body><p id=\"who\">odd doc</p>" +
+        "<p id=\"last\">none</p><input id=\"name\" aria-label=\"Odd name\">" +
+        "<script>(function(){document.addEventListener('keydown',function(e){document.getElementById('last').textContent=e.key;});" +
+        "document.hasFocus=function(){throw new Error('focus unread');};})();</script></body></html>";
+
     private const string NestPage =
         "<!doctype html><html><head><title>frames nest</title></head><body><p id=\"who\">nest</p>" +
         "<iframe id=\"outer\" src=\"" + FixtureServer.FramesOuterPath + "\"></iframe>" +
@@ -252,6 +263,8 @@ internal static class FramesLab
             FixtureServer.FramesRenamePath => RenamePage,
             FixtureServer.FramesBusyPath => BusyPage,
             FixtureServer.FramesBusyDocPath => BusyDocPage,
+            FixtureServer.FramesOddPath => OddPage,
+            FixtureServer.FramesOddDocPath => OddDocPage,
             _ when path.StartsWith(FixtureServer.FramesDocPath, StringComparison.Ordinal) => DocPage(Name(path[FixtureServer.FramesDocPath.Length..])),
             _ => null,
         };

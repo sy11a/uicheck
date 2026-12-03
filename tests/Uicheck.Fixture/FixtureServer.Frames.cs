@@ -176,4 +176,15 @@ public sealed partial class FixtureServer
     /// the page, nor of any frame on its origin, runs.
     /// </summary>
     public const string FramesBusyDocPath = FramesPath + "/busy-doc";
+
+    /// <summary>
+    /// A frame whose document will not tell where its focus is: #who shows "odd"; iframe#o of FramesOddDocPath.
+    /// </summary>
+    public const string FramesOddPath = FramesPath + "/odd";
+
+    /// <summary>
+    /// The document of iframe#o of FramesOddPath: #who shows "odd doc", #last the key of the last keydown in the
+    /// document, #name is a text field ("Odd name"); its document.hasFocus throws.
+    /// </summary>
+    public const string FramesOddDocPath = FramesPath + "/odd-doc";
 }

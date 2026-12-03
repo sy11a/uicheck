@@ -149,6 +149,23 @@ public sealed class ReasonTableTests
     [InlineData("p\"Open\"", null)]
     public void MissOf_AnAnswer_GivesMissOrHidden(string line, string? word) => Assert.Equal(word, Reason.MissOf(line));
 
+    // A press with an address whose element does not hold the focus is a grounding hidden, as an element that is not
+    // shown: the table has a row of its own for the head, apart from the row of a press without an address in a frame.
+    [Fact]
+    public void NoFocus_IsAGroundingHiddenOfItsOwnRow()
+    {
+        const string Line = "no focus: css:#x";
+        const string InFrame = "no focus in frame: the focus is outside it, press with an address or focus an element of the frame first";
+
+        ReasonRow row = Assert.Single(Reason.Table, row => row.Producer is "no focus: ");
+
+        Assert.Equal((ReasonMatch.Prefix, "hidden", ReasonClass.Grounding), (row.Match, row.Word, row.Class));
+        Assert.Equal("hidden", Reason.MissOf(Line));
+        Assert.Equal(Reason.MissOf("not shown: css:#x"), Reason.MissOf(Line));
+        Assert.Equal(ReasonClass.Grounding, Reason.ClassOf(Reason.MissOf(Line)));
+        Assert.Equal("miss", Reason.MissOf(InFrame));
+    }
+
     // A press without an address whose key would not reach the current frame is a grounding miss, inside a check too:
     // the table has a row of its own for the head.
     [Fact]

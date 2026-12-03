@@ -37,6 +37,13 @@ public sealed partial class PressCommandTests(LoggedInLab fixture) : IClassFixtu
         Assert.Equal("p\"0\"", (await AskAsync(session, "get", "css:#count")).Line);
     }
 
+    // The line and the exit of a command.
+    private async Task<(string Line, int Code)> LineAsync(string session, params string[] command)
+    {
+        HostReply reply = await AskAsync(session, command);
+        return (reply.Line, reply.Code);
+    }
+
     // The text of an element of the lab, as get answers it.
     private async Task<string> ReadAsync(string session, string id)
     {
@@ -202,6 +209,132 @@ public sealed partial class PressCommandTests(LoggedInLab fixture) : IClassFixtu
         Assert.Equal((expected, 1), (press.Line, press.Code));
         Assert.Equal((act.Line, act.Code), (press.Line, press.Code));
         Assert.Equal("p\"0\"", await ReadAsync(s, "count"));
+    }
+
+    // ---- the focus a press with an address needs ----
+
+    // An element that cannot take the focus (a block, an input not shown, a block whose child could take it) leaves the
+    // focus on #name: no key is sent, the answer is "no focus: <addr>" with exit 1, and the key reaches nothing (the key
+    // log is unchanged, the field holds no text).
+    [Theory]
+    [InlineData("css:#inert")]
+    [InlineData("css:#gone")]
+    [InlineData("css:#box")]
+    public async Task Press_OnAnElementThatTakesNoFocus_IsNoFocusExitOne_AndSendsNoKeyAsync(string address)
+    {
+        const string s = "press-nofocus";
+        await OpenAsync(s);
+
+        HostReply press = await AskAsync(s, "press", "q", address);
+
+        Assert.Equal(("no focus: " + address, 1), (press.Line, press.Code));
+        Assert.Equal("p\"0\"", await ReadAsync(s, "count"));
+        Assert.Equal("p\"none\"", await ReadAsync(s, "last"));
+        Assert.Equal("p\"\"", await ReadAsync(s, "name"));
+    }
+
+    // A page that makes the focus fail is refused as an element that does not take it: #throwy's own focus throws, and
+    // #alien, of a foreign namespace, has no focus at all. The answer is "no focus: <addr>" with exit 1, no key reaches
+    // the page, and the next read is of the same page (no restart prefix).
+    [Theory]
+    [InlineData("css:#throwy")]
+    [InlineData("css:#alien")]
+    public async Task Press_OnAnElementWhoseFocusFails_IsNoFocusExitOne_AndSendsNoKeyAsync(string address)
+    {
+        const string s = "press-focusfails";
+        await OpenAsync(s);
+
+        HostReply press = await AskAsync(s, "press", "q", address);
+
+        Assert.Equal(("no focus: " + address, 1), (press.Line, press.Code));
+        Assert.Equal(("p\"0\"", 0), await LineAsync(s, "get", "css:#count"));
+        Assert.Equal("p\"none\"", await ReadAsync(s, "last"));
+        Assert.Equal("p\"\"", await ReadAsync(s, "name"));
+    }
+
+    // An element that takes the focus gets the key: a link, a contenteditable block, an input in a shadow root and a
+    // shadow host that delegates the focus to its input. The key log names a key in a shadow root by its host, and a
+    // character lands in the element that holds the focus (a link keeps its text).
+    [Theory]
+    [InlineData("css:#link", "link", "css:#link", "Key link")]
+    [InlineData("css:#notes", "notes", "css:#notes", "q")]
+    [InlineData("css:#inner", "shadow-host", "css:#inner", "q")]
+    [InlineData("css:#delegate", "delegate", "css:#delegated", "q")]
+    public async Task Press_OnAnElementThatTakesTheFocus_ReachesItAsync(string address, string target, string holder, string text)
+    {
+        const string s = "press-takes";
+        await OpenAsync(s);
+
+        HostReply press = await AskAsync(s, "press", "q", address);
+
+        Assert.Equal(("pressed q on " + address, 0), (press.Line, press.Code));
+        Assert.Equal("p\"key=q ctrl=0 shift=0 alt=0 meta=0 target=" + target + "\"", await ReadAsync(s, "last"));
+        Assert.Equal("p\"1\"", await ReadAsync(s, "count"));
+        Assert.Equal("p\"\"", await ReadAsync(s, "name"));
+        Assert.Equal(("p\"" + text + "\"", 0), await LineAsync(s, "get", holder));
+    }
+
+    // A block that cannot take the focus holds it when its child has it: the key goes to that child.
+    [Fact]
+    public async Task Press_OnABlockWhoseChildHasTheFocus_GoesToTheChildAsync()
+    {
+        const string s = "press-box";
+        await OpenAsync(s);
+        Assert.Equal(("pressed Shift on css:#inbox", 0), await LineAsync(s, "press", "Shift", "css:#inbox"));
+
+        HostReply press = await AskAsync(s, "press", "q", "css:#box");
+
+        Assert.Equal(("pressed q on css:#box", 0), (press.Line, press.Code));
+        Assert.Equal("p\"key=q ctrl=0 shift=0 alt=0 meta=0 target=inbox\"", await ReadAsync(s, "last"));
+        Assert.Equal("p\"2\"", await ReadAsync(s, "count"));
+    }
+
+    // The body holds the focus when no element has it (a click on a block that cannot take the focus took it from
+    // #name): the key goes to the body.
+    [Fact]
+    public async Task Press_OnTheBody_WhenNoElementHasTheFocus_GoesToTheBodyAsync()
+    {
+        const string s = "press-body";
+        await OpenAsync(s);
+        Assert.Equal(("clicked css:#inert", 0), await LineAsync(s, "act", "css:#inert"));
+
+        HostReply press = await AskAsync(s, "press", "q", "css:body");
+
+        Assert.Equal(("pressed q on css:body", 0), (press.Line, press.Code));
+        Assert.Equal("p\"key=q ctrl=0 shift=0 alt=0 meta=0 target=body\"", await ReadAsync(s, "last"));
+        Assert.Equal("p\"\"", await ReadAsync(s, "name"));
+    }
+
+    // The body holds every element of the page: while #name has the focus, a press on the body holds the focus too, and
+    // the key goes to #name.
+    [Fact]
+    public async Task Press_OnTheBody_WhileAFieldHasTheFocus_GoesToTheFieldAsync()
+    {
+        const string s = "press-body-field";
+        await OpenAsync(s);
+
+        HostReply press = await AskAsync(s, "press", "q", "css:body");
+
+        Assert.Equal(("pressed q on css:body", 0), (press.Line, press.Code));
+        Assert.Equal("p\"key=q ctrl=0 shift=0 alt=0 meta=0 target=name\"", await ReadAsync(s, "last"));
+        Assert.Equal("p\"q\"", await ReadAsync(s, "name"));
+    }
+
+    // A field that did not have the focus gets its caret at the start when a press with an address focuses it: the
+    // character goes before the text it holds.
+    [Fact]
+    public async Task Press_OnAFieldThatHadNoFocus_TypesAtTheStartOfItsTextAsync()
+    {
+        const string s = "press-caret";
+        await OpenAsync(s);
+        Assert.Equal(0, (await AskAsync(s, "press", "x")).Code);
+        Assert.Equal(0, (await AskAsync(s, "press", "y")).Code);
+        Assert.Equal(("pressed Shift on css:#go", 0), await LineAsync(s, "press", "Shift", "css:#go"));
+
+        HostReply press = await AskAsync(s, "press", "a", "css:#name");
+
+        Assert.Equal(("pressed a on css:#name", 0), (press.Line, press.Code));
+        Assert.Equal("p\"axy\"", await ReadAsync(s, "name"));
     }
 
     // Fails without press. A css address of two elements presses the first and says so as act does; a bare word of two

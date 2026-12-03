@@ -4,10 +4,11 @@ using Xunit;
 
 namespace Uicheck.Browser.Tests;
 
-// A press that holds a modifier and comes back without an answer may leave the modifier down in the browser: the page
-// of the session is marked dead, so the next command runs on a fresh page and says so, and no later key carries the
-// modifier. A press of a plain key that fails leaves the page as it is. And a page that changes what the description
-// of the focus reads gets the fixed word "element", never its text. A lab of its own: the keyboard lab hangs its page.
+// A press that comes back without an answer once its key was sent may leave its key or a modifier down in the browser:
+// the page of the session is marked dead, so the next command runs on a fresh page and says so, and no later key carries
+// the modifier or comes as a repeat. A press that ends before its key leaves the page as it is. And a page that changes
+// what the description of the focus reads gets the fixed word "element", never its text. A lab of its own: the keyboard
+// lab hangs its page.
 public sealed class PressGuardTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>
 {
     // The longest one command of these tests may take: a stuck host fails the test well within a minute.
@@ -58,21 +59,68 @@ public sealed class PressGuardTests(LoggedInLab fixture) : IClassFixture<LoggedI
         Assert.Equal(("p\"key=x ctrl=0 shift=0 alt=0 meta=0 target=name\"", 0), (last.Line, last.Code));
     }
 
-    // A plain n hangs the page past the press timeout too, but it holds no modifier: the page stays, and the next
-    // command reads it (the key log saw the n) once the hang is over, without the restart prefix.
+    // Fails without the guard on a plain key: a plain n hangs the page past the press timeout too, and the browser may
+    // still hold its key down, so the next command reopens the lab on a new page (its key log starts at zero), and a later
+    // n arrives as a fresh key, not as a repeat (on #calm, where no key hangs the page).
     [Fact]
-    public async Task Press_APlainKeyThatTimesOut_LeavesThePageAsync()
+    public async Task Press_APlainKeyThatTimesOut_RestartsThePage_AndTheKeyComesAgainFreshAsync()
     {
         const string s = "guard-plain";
         await OpenAsync(s, FixtureServer.KeysPath);
 
         HostReply press = await AskAsync(s, "press", "n");
         HostReply count = await AskAsync(s, "get", "css:#count");
+        HostReply again = await AskAsync(s, "press", "n", "css:#calm");
+        HostReply calm = await AskAsync(s, "get", "css:#calm-log");
+        HostReply after = await AskAsync(s, "get", "css:#count");
+
+        Assert.Equal(("timeout: press", 4), (press.Line, press.Code));
+        string origin = _lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority);
+        Assert.Equal(("page restarted: reopened " + origin + FixtureServer.KeysPath + ", marks lost; p\"0\"", 0), (count.Line, count.Code));
+        Assert.Equal(("pressed n on css:#calm", 0), (again.Line, again.Code));
+        Assert.Equal(("p\"key=n repeat=0\"", 0), (calm.Line, calm.Code));
+        Assert.Equal(("p\"1\"", 0), (after.Line, after.Code));
+    }
+
+    // A press that ends before its key is sent leaves the page as it is, a chord too: an address that misses, a key the
+    // grammar refuses and an element that cannot take the focus. The next command reads the same page (no restart
+    // prefix), and no key reached it. The words of a row are split at '|'.
+    [Theory]
+    [InlineData("Control+x|css:#nope", "not found: css:#nope", 1)]
+    [InlineData("ctrl+x|css:#name", "bad key: \"ctrl+x\"", 2)]
+    [InlineData("Control+x|css:#inert", "no focus: css:#inert", 1)]
+    [InlineData("n|css:#inert", "no focus: css:#inert", 1)]
+    public async Task Press_ThatEndsBeforeItsKey_LeavesThePageAsync(string words, string answer, int code)
+    {
+        const string s = "guard-before";
+        await OpenAsync(s, FixtureServer.KeysPath);
+
+        HostReply press = await AskAsync(s, ["press", .. words.Split('|')]);
+        HostReply count = await AskAsync(s, "get", "css:#count");
+
+        Assert.Equal((answer, code), (press.Line, press.Code));
+        Assert.Equal(("p\"0\"", 0), (count.Line, count.Code));
+    }
+
+    // Fails when the guard restarts the page on any press without an answer, or counts the key as sent before the focus:
+    // the focus of #slowfocus holds the main thread 12 s, so the focus step runs out of the 10 s of the press before
+    // any key is sent. The press answers the timeout, and the next command reads the same page (no restart prefix, the
+    // key log still at zero). The page is free again at most about 2 s after the timeout, as the hang is a fixed 12 s
+    // from the focus and the press gives up at 10 s (11 s at most), well within the 5 s the next read waits for its
+    // element: the read waits for the page, it never races it.
+    [Fact]
+    public async Task Press_WhoseFocusTimesOutBeforeItsKey_LeavesThePageAsync()
+    {
+        const string s = "guard-slowfocus";
+        await OpenAsync(s, FixtureServer.KeysPath);
+
+        HostReply press = await AskAsync(s, "press", "n", "css:#slowfocus");
+        HostReply count = await AskAsync(s, "get", "css:#count");
         HostReply last = await AskAsync(s, "get", "css:#last");
 
-        AssertNoAnswer(press);
-        Assert.Equal(("p\"1\"", 0), (count.Line, count.Code));
-        Assert.Equal(("p\"key=n ctrl=0 shift=0 alt=0 meta=0 target=name\"", 0), (last.Line, last.Code));
+        Assert.Equal(("timeout: press", 4), (press.Line, press.Code));
+        Assert.Equal(("p\"0\"", 0), (count.Line, count.Code));
+        Assert.Equal(("p\"none\"", 0), (last.Line, last.Code));
     }
 
     // Fails without the bound on the description: the page makes the describe script return more than it can make (its

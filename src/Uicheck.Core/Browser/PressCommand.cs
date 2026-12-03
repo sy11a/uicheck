@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -72,22 +73,70 @@ public sealed class PressCommand : ElementCommand
     // Where the focus of the page is, seen from the document of a frame: 0 on an element of
     // that document, 1 not in that document, 2 in a frame inside it (its active element is an
     // element that holds a document of its own: a frame, an object, an embed or a fenced frame).
-    // A focus inside a shadow root is followed to its element.
+    // A focus inside a shadow root is followed to its element. A script of the page that makes
+    // the read fail gives 1: nothing is pressed.
     private const string FocusScript = """
         () => {
-          if (!document.hasFocus()) { return 1; }
-          let element = document.activeElement;
-          while (element && element.shadowRoot && element.shadowRoot.activeElement) {
-            element = element.shadowRoot.activeElement;
+          try {
+            if (!document.hasFocus()) { return 1; }
+            let element = document.activeElement;
+            while (element && element.shadowRoot && element.shadowRoot.activeElement) {
+              element = element.shadowRoot.activeElement;
+            }
+            const tag = element && element.tagName ? element.tagName.toLowerCase() : '';
+            return ['iframe', 'frame', 'object', 'embed', 'fencedframe'].includes(tag) ? 2 : 0;
+          } catch (e) {
+            return 1;
           }
-          const tag = element && element.tagName ? element.tagName.toLowerCase() : '';
-          return ['iframe', 'frame', 'object', 'embed', 'fencedframe'].includes(tag) ? 2 : 0;
+        }
+        """;
+
+    // Focuses the element of an address as the driver focuses the element of a press (an
+    // element with an editable content first takes the focus from the element that has it, and
+    // an input that did not have the focus gets its caret at the start), then tells whether the
+    // element holds the focus of the page: its document has the focus, and the focus is on the
+    // element or on an element inside it, followed into shadow roots. An element that cannot
+    // take the focus leaves it where it was, and a key pressed then would go there. An element
+    // with no focus method, or a script of the page that makes the focus or the check fail,
+    // gives false: no key is sent.
+    private const string FocusOnScript = """
+        element => {
+          try {
+            if (typeof element.focus !== 'function') { return false; }
+            const owner = element.ownerDocument;
+            const active = element.getRootNode().activeElement;
+            const was = active === element && owner.hasFocus();
+            if (element.isContentEditable && !was && active && active.blur) { active.blur(); }
+            element.focus();
+            element.focus();
+            if (!was && element.nodeName.toLowerCase() === 'input') {
+              try { element.setSelectionRange(0, 0); } catch (e) { }
+            }
+            if (!owner.hasFocus()) { return false; }
+            let focused = owner.activeElement;
+            while (focused) {
+              if (focused === element || element.contains(focused)) { return true; }
+              focused = focused.shadowRoot ? focused.shadowRoot.activeElement : null;
+            }
+            return false;
+          } catch (e) {
+            return false;
+          }
         }
         """;
 
     // The head of the answer of a press without an address whose key would not go to the
     // current frame: the reason table classes it as a grounding miss.
     private const string NoFocusHead = "no focus in frame: ";
+
+    // The head of the answer of a press with an address whose element does not hold the focus
+    // once it is focused: the reason table classes it as an element that is there but not
+    // usable, as one that is not shown.
+    private const string NoFocusOnHead = "no focus: ";
+
+    // Whether the key of the running press was sent, for the flow of that press alone: the
+    // commands of several sessions run at once. Null for a press with no guard (a parked test).
+    private static readonly AsyncLocal<StrongBox<bool>?> _sent = new();
 
     // The time a press may take.
     private static readonly TimeSpan _press = TimeSpan.FromSeconds(10);
@@ -167,7 +216,6 @@ public sealed class PressCommand : ElementCommand
         string key = args[0];
         return await GuardAsync(
             session,
-            key,
             async () => await PressFocusedAsync(frame, session.Context.Options.SiteLayer, key, cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);
@@ -186,22 +234,25 @@ public sealed class PressCommand : ElementCommand
         string key = args[1];
         Answer answer = await GuardAsync(
             session,
-            key,
             async () => await PressOnAsync(address, key, cancellationToken).ConfigureAwait(false))
             .ConfigureAwait(false);
         return answer;
     }
 
-    // A press holds the modifiers of its key down from before its key until after it, and the
-    // browser keeps them down for every later key, click and pointer action of the page.
-    // A press that does not come back with an answer (a failure, a timeout, a stop) may have
-    // left them down, and the abandoned press may still run in the browser after the answer, so
-    // no release sent now can be known to come after it. Such a press of a key that holds a
-    // modifier marks the page of the session dead: the next command of the session gets a new
-    // context and page (the old context is closed, with every key it held), and its answer says
-    // that the page restarted.
-    private static async Task<Answer> GuardAsync(HostSession session, string key, Func<Task<Answer>> press)
+    // The browser holds a key down from its key-down until its key-up, and the modifiers of a
+    // chord around it, and keeps every key it holds for the later keys, clicks and pointer
+    // actions of the page: a key it still holds comes again as a repeat, which a page may
+    // ignore. A press that does not come back with an answer (a failure, a timeout, a stop)
+    // once its key was sent may have left a key down, and the abandoned press may still run in
+    // the browser after the answer, so no release sent now can be known to come after it. Such
+    // a press marks the page of the session dead, a plain key as well as a chord: the next
+    // command of the session gets a new context and page (the old context is closed, with every
+    // key it held), and its answer says that the page restarted. A press that ends before its
+    // key was sent leaves the page as it is.
+    private static async Task<Answer> GuardAsync(HostSession session, Func<Task<Answer>> press)
     {
+        StrongBox<bool> sent = new();
+        _sent.Value = sent;
         bool answered = false;
         try
         {
@@ -211,7 +262,7 @@ public sealed class PressCommand : ElementCommand
         }
         finally
         {
-            if (!answered && PressKey.HoldsModifier(key))
+            if (!answered && sent.Value)
             {
                 session.Browser?.MarkDead();
             }
@@ -223,7 +274,9 @@ public sealed class PressCommand : ElementCommand
     /// address as the agent typed it: the work of the press command with an address, in a
     /// session or on the page of a parked test. An address in a frame other than the main one
     /// is bound to that frame already, so the key goes to the element in that frame. The key
-    /// fits the grammar already.
+    /// fits the grammar already. An element that does not hold the focus once it is focused
+    /// gets no key (exit 1): the key would go to the element that has the focus, maybe in
+    /// another document.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <param name="key">The key or the chord.</param>
@@ -234,11 +287,37 @@ public sealed class PressCommand : ElementCommand
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(key);
 
-        // The press of the locator ends in its own time; a renderer that hangs keeps the driver
-        // from telling it, so the wait gives the driver a moment past that time.
-        await PageCall.BoundAsync(
-            address.Locator.PressAsync(key, new LocatorPressOptions { Timeout = (float)_press.TotalMilliseconds }),
+        // The focus and the key share the time of one press. Each call of the locator ends in
+        // its own time; a renderer that hangs keeps the driver from telling it, so each wait
+        // gives the driver a moment past that time.
+        long start = TimeProvider.System.GetTimestamp();
+        bool holds = await PageCall.BoundAsync(
+            address.Locator.EvaluateAsync<bool>(
+                FocusOnScript,
+                null,
+                new LocatorEvaluateOptions { Timeout = (float)_press.TotalMilliseconds }),
             _press + _late,
+            cancellationToken)
+            .ConfigureAwait(false);
+        if (!holds)
+        {
+            // No key is sent: the answer names the address as the agent typed it.
+            return new Answer(NoFocusOnHead + address.Logical, ExitCode.CheckFalse);
+        }
+
+        // A time of zero is no limit to the driver: a press with no time left is not sent.
+        TimeSpan left = _press - TimeProvider.System.GetElapsedTime(start);
+        if (left < TimeSpan.FromMilliseconds(1))
+        {
+            throw new TimeoutException("The press ran out of time before its key.");
+        }
+
+        // The element holds the focus: the press of the locator focuses it again (a no-op on the
+        // element that has it) and presses the key, and waits for what the key starts as before.
+        _sent.Value?.Value = true;
+        await PageCall.BoundAsync(
+            address.Locator.PressAsync(key, new LocatorPressOptions { Timeout = (float)left.TotalMilliseconds }),
+            left + _late,
             cancellationToken)
             .ConfigureAwait(false);
 
@@ -312,6 +391,7 @@ public sealed class PressCommand : ElementCommand
             ? Unread
             : PageText.Quote(focused, MaxFocused);
 
+        _sent.Value?.Value = true;
         await PageCall.BoundAsync(page.Keyboard.PressAsync(key), _press, cancellationToken).ConfigureAwait(false);
 
         // The description is text of the page: quoted, cut and marked as page content, after

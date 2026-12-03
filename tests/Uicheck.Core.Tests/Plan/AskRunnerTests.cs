@@ -57,6 +57,24 @@ public sealed class AskRunnerTests
         Assert.Equal("hidden", Assert.Single(asks.Requests).Why);
     }
 
+    // A press step whose element does not hold the focus fails hidden and asks with why hidden, as a step whose element
+    // is not shown.
+    [Theory]
+    [InlineData("no focus: Order.Status")]
+    [InlineData("not shown: Order.Status")]
+    public async Task Run_PressThatTakesNoFocus_AsksWithWhyHiddenAsync(string line)
+    {
+        ScriptHost host = new ScriptHost().On("press Enter Order.Status", line, 1);
+        FakeAsks asks = new();
+        string json = Json(Step("s1", "press", ",\"value\":\"Enter\",\"addr\":\"Order.Status\""));
+
+        PlanRunResult result = await PlanRunner.RunAsync(Compiled(json), host, host.Clock, asks, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["s1 fail hidden"], Records(result));
+        AskRequest request = Assert.Single(asks.Requests);
+        Assert.Equal(("hidden", "press", "Order.Status"), (request.Why, request.Command, request.Addr));
+    }
+
     [Theory]
     [InlineData("not found: Order.Status")]
     [InlineData("0 matches: \"Order.Status\"")]

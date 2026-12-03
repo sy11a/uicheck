@@ -89,6 +89,25 @@ public sealed class ParkedReplayPressTests(ParkedCoreLab fixture) : IClassFixtur
         await run.Test.ExpectGetAsync("p\"0\"", "css:#count");
     }
 
+    // A press on an element that cannot take the focus fails its step with the line the host answers, "no focus:
+    // <addr>", and no key reaches the page: the focus stays on #name, which holds no text.
+    [Fact]
+    public async Task Press_OnAnElementThatTakesNoFocus_FailsWithNoFocusAsTheHostDoesAsync()
+    {
+        string session = "replay-press-nofocus-" + Guid.NewGuid().ToString("N")[..8];
+        Assert.Equal(0, (await _lab.AskAsync(session, "open", FixtureServer.KeysPath)).Code);
+        HostReply host = await _lab.AskAsync(session, "press", "q", "css:#inert");
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenAsync(FixtureServer.KeysPath);
+
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.PressAsync("q", "css:#inert"));
+
+        Assert.Equal(("no focus: css:#inert", 1), (host.Line, host.Code));
+        Assert.Equal(host.Line, message);
+        await run.Test.ExpectGetAsync("p\"0\"", "css:#count");
+        await run.Test.ExpectGetAsync("p\"\"", "css:#name");
+    }
+
     // Before an open there is no page to press on, with or without an address.
     [Fact]
     public async Task Press_BeforeOpen_FailsWithNoPageAsync()

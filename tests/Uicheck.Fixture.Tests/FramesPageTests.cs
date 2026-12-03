@@ -151,6 +151,25 @@ public sealed class FramesPageTests : IAsyncLifetime
         Assert.Contains(part, html, StringComparison.Ordinal);
     }
 
+    // The frame whose document will not tell where its focus is: its paths, served uncached as HTML, the frame, the
+    // elements of its document and the hasFocus that throws.
+    [Theory]
+    [InlineData(FixtureServer.FramesOddPath, "/__frames/odd", "<p id=\"who\">odd</p><iframe id=\"o\" src=\"/__frames/odd-doc\"></iframe>")]
+    [InlineData(FixtureServer.FramesOddDocPath, "/__frames/odd-doc", "<p id=\"who\">odd doc</p><p id=\"last\">none</p><input id=\"name\" aria-label=\"Odd name\">")]
+    [InlineData(FixtureServer.FramesOddDocPath, "/__frames/odd-doc", "document.addEventListener('keydown',function(e){document.getElementById('last').textContent=e.key;});")]
+    [InlineData(FixtureServer.FramesOddDocPath, "/__frames/odd-doc", "document.hasFocus=function(){throw new Error('focus unread');};")]
+    public async Task Odd_IsServedAndHoldsWhatTheTestsUseAsync(string path, string expected, string part)
+    {
+        using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);
+        string html = await response.Content.ReadAsStringAsync(Ct);
+
+        Assert.Equal(expected, path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        Assert.Contains(part, html, StringComparison.Ordinal);
+    }
+
     // The document a frame moves away from has no #there: an address of it is found only once the frame moved.
     [Fact]
     public async Task Mover_HasNoThereAsync()

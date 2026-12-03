@@ -235,6 +235,51 @@ public sealed class FrameEdgeTests(LoggedInLab fixture) : IClassFixture<LoggedIn
         Assert.Equal(("p\"G\"", 0), (topLast.Line, topLast.Code));
     }
 
+    // A block of the frame that cannot take the focus, while the focus is on a field of the top page: the document of the
+    // frame does not get the focus, so the press is refused with "no focus: <addr>", exit 1, and no key reaches either
+    // document (the key logs of both are unchanged, the field of the top holds no text).
+    [Fact]
+    public async Task Press_WithAnAddressInAFrame_OnABlockThatTakesNoFocus_IsRefused_AndSendsNoKeyAsync()
+    {
+        const string s = "frames-edge-press-nofocus";
+        Assert.Equal(0, (await AskAsync(s, "open", FixtureServer.FramesPath)).Code);
+        await ExpectAsync(s, "clicked css:#name", "act", "css:#name");
+        await ExpectAsync(s, "frame #x " + Doc("x"), "frame", "#x");
+
+        HostReply press = await AskAsync(s, "press", "a", "css:#box");
+        HostReply inFrame = await AskAsync(s, "get", "css:#last");
+        await ExpectAsync(s, "frame top " + Top, "frame", "top");
+        HostReply onTop = await AskAsync(s, "get", "css:#last");
+        HostReply topName = await AskAsync(s, "get", "css:#name");
+
+        Assert.Equal(("no focus: css:#box", 1), (press.Line, press.Code));
+        Assert.Equal(("p\"none\"", 0), (inFrame.Line, inFrame.Code));
+        Assert.Equal(("p\"none\"", 0), (onTop.Line, onTop.Code));
+        Assert.Equal(("p\"\"", 0), (topName.Line, topName.Code));
+    }
+
+    // A frame whose document makes the read of its focus fail (its hasFocus throws), with the focus on its field: a press
+    // without an address is refused as a focus outside the frame, and one with an address as an element that does not
+    // hold the focus, each exit 1, and no key reaches the frame.
+    [Fact]
+    public async Task Press_InAFrameWhoseFocusReadFails_IsRefused_AndSendsNoKeyAsync()
+    {
+        const string s = "frames-edge-press-odd";
+        Assert.Equal(0, (await AskAsync(s, "open", FixtureServer.FramesOddPath)).Code);
+        await ExpectAsync(s, "frame #o " + Origin(_lab) + FixtureServer.FramesOddDocPath, "frame", "#o");
+        await ExpectAsync(s, "clicked css:#name", "act", "css:#name");
+
+        HostReply press = await AskAsync(s, "press", "q");
+        HostReply pressOn = await AskAsync(s, "press", "q", "css:#name");
+        HostReply last = await AskAsync(s, "get", "css:#last");
+        HostReply name = await AskAsync(s, "get", "css:#name");
+
+        Assert.Equal((OutsideIt, 1), (press.Line, press.Code));
+        Assert.Equal(("no focus: css:#name", 1), (pressOn.Line, pressOn.Code));
+        Assert.Equal(("p\"none\"", 0), (last.Line, last.Code));
+        Assert.Equal(("p\"\"", 0), (name.Line, name.Code));
+    }
+
     // ---- a frame element removed while it is looked for ----
 
     // The frame found first (its document never loads) is removed while the switch waits for its document, and a new

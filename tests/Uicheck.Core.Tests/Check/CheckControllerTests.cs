@@ -145,6 +145,32 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
     }
 
+    // A press whose element does not hold the focus gives the verdict a press whose element is not shown gives: blocked
+    // on its ask with the word hidden, exit 1, no rerun.
+    [Fact]
+    public async Task Attempts_PressThatTakesNoFocus_IsBlockedAsNotShownAsync()
+    {
+        const string Press = "press Enter Order.Status";
+        string plan = PlanOf(Open + ",{\"id\":\"s2\",\"cmd\":\"press\",\"value\":\"Enter\",\"addr\":\"Order.Status\",\"effect\":\"read\"},"
+            + Get("s3", "Order.Status", "Open"));
+        CheckHosts noFocus = Green().On(Press, "no focus: Order.Status", 1);
+        CheckHosts notShown = Green().On(Press, "not shown: Order.Status", 1);
+        FiledAsks focusAsks = new(new AskOutcome(AskOutcomeKind.Asked, 7));
+        FiledAsks shownAsks = new(new AskOutcome(AskOutcomeKind.Asked, 7));
+        using TempDirectory other = new();
+        _ = Directory.CreateDirectory(other.Path);
+
+        using Ran focus = await RunAsync(Doc(Limits(3, 5), plan), noFocus, jitter: 0, focusAsks);
+        using Ran shown = await RunAsync(Doc(Limits(3, 5), plan), notShown, jitter: 0, shownAsks, other.Path);
+
+        Assert.Equal(("blocked", "s2", "hidden", "hidden", "1", "answer:q7"), Line(focus.First));
+        Assert.Equal(Line(shown.First), Line(focus.First));
+        Assert.Equal((shown.Exit, Words(shown)), (focus.Exit, Words(focus)));
+        Assert.Equal(1, focus.Exit);
+        Assert.Equal(1, focusAsks.Filed);
+        Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], noFocus.Asked);
+    }
+
     // A step that wants its element absent, answered from a frame that went, is blocked on frame-gone (a grounding miss,
     // exit 1) without a rerun: never a pass, never an absent element.
     [Theory]
@@ -791,11 +817,11 @@ public sealed partial class CheckControllerTests : IDisposable
 
     private static JsonElement[] Attempts(Ran ran) => [.. ran.Verdict.RootElement.GetProperty("attempts").EnumerateArray()];
 
-    private async Task<Ran> RunAsync(string json, CheckHosts hosts, double jitter, IAskStore? asks = null)
+    private async Task<Ran> RunAsync(string json, CheckHosts hosts, double jitter, IAskStore? asks = null, string? state = null)
     {
         CompiledCheck check = Compiled(json);
         CheckOutcome outcome = await CheckController.RunAsync(
-            check, _state.Path, session => hosts.For(session), hosts.Clock, hosts.Delays, () => jitter, asks, TestContext.Current.CancellationToken);
+            check, state ?? _state.Path, session => hosts.For(session), hosts.Clock, hosts.Delays, () => jitter, asks, TestContext.Current.CancellationToken);
         Assert.True(outcome.VerdictPath is not null, string.Join('\n', outcome.Lines));
         return new Ran(outcome, JsonDocument.Parse(await File.ReadAllBytesAsync(outcome.VerdictPath, TestContext.Current.CancellationToken)));
     }

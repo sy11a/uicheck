@@ -88,6 +88,7 @@ public static class Reason
         new("no frame ", ReasonMatch.Prefix, Exit: null, Miss, ReasonClass.Grounding, CheckOnly: false),
         new("frame gone: ", ReasonMatch.Prefix, Exit: null, FrameGone, ReasonClass.Grounding, CheckOnly: false),
         new("no focus in frame: ", ReasonMatch.Prefix, Exit: null, Miss, ReasonClass.Grounding, CheckOnly: false),
+        new("no focus: ", ReasonMatch.Prefix, Exit: null, Hidden, ReasonClass.Grounding, CheckOnly: false),
         new("0 visible; ", ReasonMatch.Prefix, Exit: null, Hidden, ReasonClass.Grounding, CheckOnly: false),
 
         // The exits no prefix above names.
