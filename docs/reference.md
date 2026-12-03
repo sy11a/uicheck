@@ -112,8 +112,8 @@ pass the same command-line parser as the `do` command; nothing goes through a sh
 
 - The run uses the session `plan-<id>`; `--session` is refused. A rerun reuses the session.
 - `--site` overrides the plan's `site`.
-- `--from <stepId>` resumes on the live page at that step of `steps`, skipping `pre` and the earlier steps. It
-  needs an earlier result file of the same plan bytes, and reuses that run's `{nonce}`; otherwise
+- `--from <stepId>` resumes on the live page, in the tab and frame the session is in, at that step of `steps`,
+  skipping `pre` and the earlier steps. It needs an earlier result file of the same plan bytes, and reuses that run's `{nonce}`; otherwise
   `plan refused: --from needs the previous run of this plan` (exit 2).
 - `--ctrf <path>` also writes a CTRF 0.2.0 report to `<path>` (see [CTRF report](#ctrf-report)).
 
@@ -254,6 +254,11 @@ reason word (`why`); see [Reason words](#4-reason-words-and-exit-codes).
    after an exit 3 or an interrupt. Cleanup is also skipped (why `no-pass`) when no step of `pre`/`steps` passed and
    no write step (`set`, `act`, `press`, `tab new`, `tab close`) was sent.
 5. A browser that restarted before any `mark` of the run is only a warning (`restarted at <step>`).
+6. **The frame**: a run from its first step, and its evidence and its cleanup phase, each start with the current
+   tab at its top frame (see [Frames](#7-frames)); a run resumed with `--from` keeps the frame for its `steps`.
+   When the host cannot do that (it is busy, for example), nothing of the phase is sent: its first step is an
+   `error` with the host's answer and the rest are `skipped` with why `stopped`. A step that was never sent is no
+   write.
 
 A signal (Ctrl+C, SIGTERM) stops the run as an interrupt; the result file is still written before the process exits.
 
@@ -852,12 +857,17 @@ step.
 | `#<id>` | The frame of the frame element with that id. The id takes 1-128 letters, digits, `_`, `-`, `:` and `.`. |
 | `<name>` | A frame name of the site layer: 1-64 lower-case letters, digits, `_` and `-`, starting with a letter. Without a layer, or with a name the layer does not know, the answer is `no frame <name>` at once. |
 
-- The name is looked for in every frame of the page, whatever frame is current. Of several frame elements that
-  match, the frame attached last is taken; the answer names its URL.
+- The name is looked for in every frame of the page that may be read (see the origin rule below), whatever frame
+  is current. Of several frame elements that match, the frame attached last is taken; the answer names its URL.
+  `no frame <name>` means none in those documents: a frame element inside a frame of another origin is never
+  matched.
+- `no frame` and a match come only from a look in which every such frame answered. A frame that is busy, or whose
+  document is being replaced, is looked at again; when the wait ends so, the answer is `timeout: frame` (exit 4).
 - A frame that has not come yet is waited for, and its document too, as long as the element of an address may take.
   A frame whose document is still loading then becomes current and the answer ends with ` loading`.
 - A switch clears the refs of `find` and `tree`: a ref names an element of the frame it was found in.
-- Each tab keeps its own current frame; a `tab` switch does not change it.
+- Each tab keeps its own current frame; a `tab` switch does not change it. A change of the current tab (`tab <n>`
+  to another tab, `tab new`, closing the current tab) clears the refs as well.
 
 | Line | Exit | `why` in a plan |
 |---|---|---|
@@ -865,9 +875,19 @@ step.
 | `no frame <name>` | 1 | `miss` |
 | `frame takes top, #<id> or a frame name` | 2 | `usage` (a plan with such a step is refused) |
 | `frame <name> cross-origin` | 3 | `site` |
+| `timeout: frame` | 4 | `timeout` |
 
 A frame whose document is on another origin than the page is never read: the switch is refused and the current
-frame stays. `about:blank` and `srcdoc` frames count as the page's origin.
+frame stays. The origin rule: a frame may be read only when it and every frame above it are on the page's origin
+(scheme, host and port).
+
+- A frame with no URL yet, at exactly `about:blank` or at exactly `about:srcdoc` counts as the frame that holds it.
+- A `blob:` URL counts as its inner origin (`blob:https://site.example/...`).
+- `about:blank` or `about:srcdoc` followed by `#` or `?` is refused as another origin: the browser gives no access
+  to such a document.
+
+The origin is checked before a command and again after its wait and its read: a frame that moved to another origin
+meanwhile answers `frame cross-origin: <addr>` (exit 3) and no value.
 
 ### `frames`
 
@@ -877,8 +897,9 @@ frame stays. `about:blank` and `srcdoc` frames count as the page's origin.
 2 frames: depth=1 id=p"panel" name=p"side" https://site.example/panel current; depth=2 id=- name=- about:blank
 ```
 
-The id and the name of a frame element are page text, quoted and bounded; `-` when there is none. The current frame
-is marked `current`. A frame on another origin is listed too, with its URL. A page without frames answers `0 frames`.
+The id and the name are the `id` and `name` attributes of the frame element: page text, quoted and bounded; `-`
+when there is none, and for a frame inside a frame of another origin. The current frame is marked `current`. A
+frame on another origin is listed too, with its URL. A page without frames answers `0 frames`.
 `frames` takes no arguments (`frames takes no arguments`, exit 2).
 
 ### When the current frame is gone
@@ -902,6 +923,11 @@ A frame that navigates on the page's origin, and a page that changes its URL wit
 - `open` in the current tab: the tab is at `top` before the navigation, so also when the navigation fails. The refs
   are cleared when the tab was in a frame. An `open` refused for its words (exit 2) changes nothing.
 - `tab new`, a page restart (`page restarted: ...`) and `cache clear`.
+- A plan run from its first step, every attempt and every second route of a check, and the evidence and the
+  cleanup phase of a plan: the current tab is put at `top` first, and the refs are cleared when it was in a frame.
+  This is no step: nothing in the result, the journal or a parked test shows it. A run resumed with `--from` keeps
+  the frame for its steps. The evidence shots of a check that follow a step stay in the frame of that step.
+  A plan that needs a frame in its evidence or cleanup puts a `frame` step there.
 
 ### `press` in a frame
 
@@ -919,8 +945,12 @@ current tab. A `frames` step is not replayed.
 
 - The site layer reads the main frame only: its screen, readiness and layer addresses do not follow the current
   frame.
-- A plan starts in the frame the session is in, not at `top`: start a plan that uses frames with an `open` or a
-  `frame top` step.
+- The start at `top` of a run resets the current tab only: a later `tab <n>` step lands in the frame that tab was
+  left in.
+- A host started by an older build cannot start a run at `top`: plan and check runs against it fail before their
+  first step until it is stopped (`uicheck stop`) and started anew.
+- The origin rule reads the URLs of the frames: a blank frame that a frame of another origin navigated is taken for
+  the page's own, and a sandboxed frame is read as its URL says.
 
 ## 8. Dashboards (`acuui`)
 
