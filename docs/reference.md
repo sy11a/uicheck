@@ -607,7 +607,7 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `stopped` | env-terminal | The run was interrupted, or the step was skipped after an earlier stop. |
 | `miss` | grounding | The address did not resolve: `unknown field`, `not found`, `0 matches`, an unknown ref. Files an ask. |
 | `frame-gone` | grounding | The current frame of the tab went (`frame gone:`), also when the step expected a miss. Files an ask. |
-| `hidden` | grounding | The element exists but is not shown (`not shown:`, `0 visible;`). Files an ask. |
+| `hidden` | grounding | The element exists but is not shown (`not shown:`, `0 visible;`) or cannot take the focus of a `press` (`no focus:`). Files an ask. |
 | `ambiguous` | grounding | check: the address matched several elements. |
 | `stale-ref` | grounding | check: a `ref:` that no longer exists (exit 2). |
 | `cut` | grounding | The value quote was cut, so it cannot equal the expectation. |
@@ -623,10 +623,11 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `usage` | caller | The host refused the step's words at run time (a bad selector, for example). |
 | `no-pass` | - | Cleanup skipped because no main step passed and nothing was written. |
 
-`press` and `tab` add no word of their own; `frame` adds `frame-gone`. `no frame <name>` and `no focus in frame:`
-(exit 1) are `miss`; a frame on another origin (exit 3) is `site`. A closed tab or browser (exit 3) is `site`, so
-it stops a plan and blocks a check; a tab that never came and the last tab closed (exit 2) are `usage`. The lines are in
-[Keys](#5-keys-press), [Tabs](#6-tabs) and [Frames](#7-frames).
+`press` and `tab` add no word of their own; `frame` adds `frame-gone`. `no focus: <addr>` of a `press` with an
+address (exit 1) is `hidden`. `no frame <name>` and `no focus in frame:` (exit 1) are `miss`; a frame on another
+origin (exit 3) is `site`. A closed tab or browser (exit 3) is `site`, so it stops a plan and blocks a check; a tab
+that never came and the last tab closed (exit 2) are `usage`. The lines are in [Keys](#5-keys-press),
+[Tabs](#6-tabs) and [Frames](#7-frames).
 
 ### Verdict reason words (`reason=` of `check run`)
 
@@ -682,18 +683,28 @@ The words are checked before the browser comes up, so a refused key never reache
 - With an address, the element is resolved and waited for as `act` does, focused, and the key is pressed on it. The
   answer names the address as typed: `pressed Enter on css:#go`; several elements of a `css:` address add
   ` (1 of 2)` as `act` does. An address that misses, is not shown or is ambiguous answers as `act` answers for it.
+- Once focused, the element must hold the focus: its document has the focus of the page, and the focus is on the
+  element or inside it. Otherwise no key is sent and the answer is `no focus: <addr>` (exit 1). An element that
+  cannot take the focus is refused in this way, and the key never goes to whatever holds the focus instead: a block
+  with no `tabindex`, an input that is attached but not displayed, a paragraph inside an editable block (address
+  the editable block). A page whose script makes the focus fail is refused too. A container is pressed while
+  something inside it has the focus, and the key goes to that element: `css:body` always counts as such a container.
 - Without an address, the key goes to the element that has the focus, and the answer names that element as page
   text: `pressed a on focused p"textbox Customer name"`. The element is named before the key is pressed (a `Tab`
-  names the element the key left). The name is its role and accessible name, else its role and `#id`, else its
-  `#id`, else its role or tag, followed into a shadow root, cut to 60 characters. A page whose description is
+  names the element the key left): the name is the focus the command saw, and a page that moves its focus by
+  script between that look and the key gets the key on another element than the one named. The name is its role
+  and accessible name, else its role and `#id`, else its `#id`, else its role or tag, followed into a shadow root, cut to 60 characters. A page whose description is
   longer than the script can make answers the fixed word `element`, unquoted. On a page of a site layer that is not
   ready yet, the press waits for it as an address would.
 - A press that answered 0 waits for a page it may open, as `act` does (see [Answer notes](#answer-notes)).
 
-A press may take 10 s. A press that does not come back with an answer (a timeout, a failure, a stop) and whose key
-holds a modifier (a chord, a modifier alone, a sided modifier) may have left that modifier down in the browser: the
-page of the session is marked dead, and the next command gets a fresh context and page and answers
-`page restarted: reopened <url>, marks lost; ...`. A plain key that times out leaves the page as it is.
+A press may take 10 s; with an address, the focus and the key share that time. A press that does not come back
+with an answer (a timeout, a failure, a stop) after its key was sent may have left a key down in the browser (a
+plain key or a modifier): the page of the session is marked dead, and the next command gets a fresh context and
+page and answers `page restarted: reopened <url>, marks lost; ...`. A press that ends before its key (an address
+that misses or is refused, a bad key, a focus that does not come in time) leaves the page as it is. In a frame
+that goes away after the key was sent, the answer is `browser closed: run the command again` (exit 3), not
+`frame gone: press`: the page is restarted first.
 
 In a plan a `press` is a write unless a check marks it `"effect": "read"` (see [Checks](#3-checks-uicheck-check1)).
 
@@ -702,7 +713,7 @@ In a plan a `press` is a write unless a check marks it `"effect": "read"` (see [
 | `pressed <key> on <addr>`, `pressed <key> on focused p"..."` | 0 | - |
 | `press needs a key`, `press takes a key and maybe an address` | 2 | `usage` |
 | `bad key: "<key>"` (the key as your own text, escaped, cut to 40 characters) | 2 | `usage` (a plan refuses it before the run: `step <id>: bad key`) |
-| `not found: <addr>`, `0 matches: "<text>"`, `not shown: <addr>` | 1 | `miss`, `hidden` (files an ask) |
+| `not found: <addr>`, `0 matches: "<text>"`, `not shown: <addr>`, `no focus: <addr>` | 1 | `miss`, `hidden` (files an ask) |
 | `timeout: press` | 4 | `timeout` |
 
 ## 6. Tabs
