@@ -154,9 +154,9 @@ public sealed class CacheCommand : BrowserCommand
 
         // A page that shows no build (a blank page before any open, or a marker that gives
         // nothing) has no build to judge: the verdict is unknown, never stale.
-        string? pageBuild = Shown(await BuildMarker.ReadAsync(page, build.Page).ConfigureAwait(false));
+        string? pageBuild = Shown(await BuildMarker.ReadAsync(page, build.Page, cancellationToken).ConfigureAwait(false));
         string? serverBuild = await ServerAsync(page.Context, build).ConfigureAwait(false);
-        Timing? timing = await TimingAsync(page, build.Bundle).ConfigureAwait(false);
+        Timing? timing = await TimingAsync(page, build.Bundle, cancellationToken).ConfigureAwait(false);
 
         string line = Line(serverBuild, pageBuild, timing);
 
@@ -450,7 +450,7 @@ public sealed class CacheCommand : BrowserCommand
 
     // The timing of the main bundle of the page: the first entry of the resource timing
     // of the page whose path matches the glob of the bundle.
-    private static async Task<Timing?> TimingAsync(IPage page, string? glob)
+    private static async Task<Timing?> TimingAsync(IPage page, string? glob, CancellationToken cancellationToken)
     {
         if (glob is null)
         {
@@ -460,15 +460,21 @@ public sealed class CacheCommand : BrowserCommand
         string? json;
         try
         {
-            json = await page.EvaluateAsync<string>(
-                "JSON.stringify(performance.getEntriesByType('resource').map(e => ({"
-                + " name: e.name,"
-                + " transferSize: typeof e.transferSize === 'number' ? e.transferSize : -1,"
-                + " deliveryType: e.deliveryType || '' })))")
+            json = await PageCall
+                .BoundAsync(
+                    page.EvaluateAsync<string>(
+                        "JSON.stringify(performance.getEntriesByType('resource').map(e => ({"
+                        + " name: e.name,"
+                        + " transferSize: typeof e.transferSize === 'number' ? e.transferSize : -1,"
+                        + " deliveryType: e.deliveryType || '' })))"),
+                    PageCall.Bound,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        catch (PlaywrightException)
         {
+            // The page does not tell its timing; a page that does not answer in time is the
+            // timeout of the command.
             return null;
         }
 

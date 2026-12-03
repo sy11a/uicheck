@@ -69,7 +69,8 @@ public abstract class ElementCommand : BrowserCommand
             resolution,
             args[0],
             ReadsTab,
-            async address => await RunElementAsync(address, args, session, cancellationToken).ConfigureAwait(false))
+            async address => await RunElementAsync(address, args, session, cancellationToken).ConfigureAwait(false),
+            cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -118,7 +119,7 @@ public abstract class ElementCommand : BrowserCommand
             return OneArgument(command);
         }
 
-        return await RunResolvedAsync(frame, resolution, args[0], reads, work).ConfigureAwait(false);
+        return await RunResolvedAsync(frame, resolution, args[0], reads, work, cancellationToken).ConfigureAwait(false);
     }
 
     // The usage failure of a command with more arguments than the direct answer of the
@@ -136,7 +137,8 @@ public abstract class ElementCommand : BrowserCommand
         AddressResolution resolution,
         string text,
         bool reads,
-        Func<Address, Task<Answer>> work)
+        Func<Address, Task<Answer>> work,
+        CancellationToken cancellationToken)
     {
         if (resolution.Direct is { } direct)
         {
@@ -149,7 +151,7 @@ public abstract class ElementCommand : BrowserCommand
         }
 
         Answer? missing = await AddressResolver
-            .WaitAsync(address.Locator, address.Logical)
+            .WaitAsync(address.Locator, address.Logical, cancellationToken)
             .ConfigureAwait(false);
         if (FrameScope.Refusal(frame, text) is { } before)
         {

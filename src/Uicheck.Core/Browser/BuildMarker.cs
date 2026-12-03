@@ -14,9 +14,11 @@ public static class BuildMarker
     /// </summary>
     /// <param name="page">The page of the session.</param>
     /// <param name="marker">The marker of the profile: <c>js:</c> or <c>meta:</c>.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The build as the page tells it.</returns>
+    /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
     [CLSCompliant(false)]
-    public static async Task<string?> ReadAsync(IPage page, string? marker)
+    public static async Task<string?> ReadAsync(IPage page, string? marker, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
 
@@ -35,7 +37,9 @@ public static class BuildMarker
                     return null;
                 }
 
-                object? value = await page.EvaluateAsync<object?>(expression).ConfigureAwait(false);
+                object? value = await PageCall
+                    .BoundAsync(page.EvaluateAsync<object?>(expression), PageCall.Bound, cancellationToken)
+                    .ConfigureAwait(false);
                 return Convert.ToString(value, CultureInfo.InvariantCulture);
             }
 
@@ -47,15 +51,20 @@ public static class BuildMarker
                     return null;
                 }
 
-                return await page.EvaluateAsync<string?>(
-                    "name => { for (const m of document.querySelectorAll('meta')) { if (m.getAttribute('name') === name) { return m.getAttribute('content'); } } return null; }",
-                    name)
+                return await PageCall
+                    .BoundAsync(
+                        page.EvaluateAsync<string?>(
+                            "name => { for (const m of document.querySelectorAll('meta')) { if (m.getAttribute('name') === name) { return m.getAttribute('content'); } } return null; }",
+                            name),
+                        PageCall.Bound,
+                        cancellationToken)
                     .ConfigureAwait(false);
             }
         }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        catch (PlaywrightException)
         {
-            // The page does not tell the build: the answer of the command goes without it.
+            // The page does not tell the build: the answer of the command goes without it. A
+            // page that does not answer in time throws the timeout to the caller.
             return null;
         }
 

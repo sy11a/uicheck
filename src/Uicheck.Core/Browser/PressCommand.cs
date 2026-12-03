@@ -92,6 +92,9 @@ public sealed class PressCommand : ElementCommand
     // The time a press may take.
     private static readonly TimeSpan _press = TimeSpan.FromSeconds(10);
 
+    // The time past its own bound a press of a locator may take to say it ran out.
+    private static readonly TimeSpan _late = TimeSpan.FromSeconds(1);
+
     // The time the page may take to name the element that has the focus.
     private static readonly TimeSpan _describe = TimeSpan.FromSeconds(5);
 
@@ -231,10 +234,11 @@ public sealed class PressCommand : ElementCommand
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(key);
 
-        // The press of the locator ends in its own time: the wait adds no bound of its own.
-        await AwaitPressAsync(
+        // The press of the locator ends in its own time; a renderer that hangs keeps the driver
+        // from telling it, so the wait gives the driver a moment past that time.
+        await PageCall.BoundAsync(
             address.Locator.PressAsync(key, new LocatorPressOptions { Timeout = (float)_press.TotalMilliseconds }),
-            Timeout.InfiniteTimeSpan,
+            _press + _late,
             cancellationToken)
             .ConfigureAwait(false);
 
@@ -291,9 +295,8 @@ public sealed class PressCommand : ElementCommand
 
         // The element is named before the press: the press may move the focus (Tab) or leave
         // the page, and the answer names the element the key went to.
-        string? focused = await frame
-            .EvaluateAsync<string?>(DescribeScript, MaxPart)
-            .WaitAsync(_describe, TimeProvider.System, cancellationToken)
+        string? focused = await PageCall
+            .BoundAsync(frame.EvaluateAsync<string?>(DescribeScript, MaxPart), _describe, cancellationToken)
             .ConfigureAwait(false);
 
         // The frame may have gone, or moved to another origin, while the focus was read: the
@@ -309,35 +312,19 @@ public sealed class PressCommand : ElementCommand
             ? Unread
             : PageText.Quote(focused, MaxFocused);
 
-        await AwaitPressAsync(page.Keyboard.PressAsync(key), _press, cancellationToken).ConfigureAwait(false);
+        await PageCall.BoundAsync(page.Keyboard.PressAsync(key), _press, cancellationToken).ConfigureAwait(false);
 
         // The description is text of the page: quoted, cut and marked as page content, after
         // the fixed word that tells it from an address.
         return new Answer("pressed " + key + " on focused " + shown, ExitCode.Ok);
     }
 
-    // Waits for a press of the browser, within the bound: a press left on a stop or past the
-    // bound goes on alone in the browser, and its end is observed.
-    private static async Task AwaitPressAsync(Task press, TimeSpan bound, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await press.WaitAsync(bound, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
-        {
-            HandOver.Observe(press);
-            throw;
-        }
-    }
-
     // The answer of a press in a frame whose document does not hold the focus of the page, or
     // whose focus is in a frame inside it; null when the focus is on an element of the frame.
     private static async Task<Answer?> FocusAwayAsync(IFrame frame, CancellationToken cancellationToken)
     {
-        int focus = await frame
-            .EvaluateAsync<int>(FocusScript)
-            .WaitAsync(_describe, TimeProvider.System, cancellationToken)
+        int focus = await PageCall
+            .BoundAsync(frame.EvaluateAsync<int>(FocusScript), _describe, cancellationToken)
             .ConfigureAwait(false);
         return focus switch
         {

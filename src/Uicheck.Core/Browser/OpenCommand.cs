@@ -239,11 +239,22 @@ public sealed class OpenCommand : BrowserCommand
         ISiteLayer? layer,
         CancellationToken cancellationToken)
     {
+        // The open went through: a page that does not tell its build in time leaves the
+        // build out of the answer, as a page that does not tell it at all.
         if (profile.Build?.Page is not null)
         {
-            string? build = await BuildMarker
-                .ReadAsync(page, profile.Build.Page)
-                .ConfigureAwait(false);
+            string? build;
+            try
+            {
+                build = await BuildMarker
+                    .ReadAsync(page, profile.Build.Page, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                build = null;
+            }
+
             return " build=" + PageText.Quote(build);
         }
 
@@ -251,9 +262,18 @@ public sealed class OpenCommand : BrowserCommand
         {
             // The site does not say where its build is: the layer of the site knows the
             // build of the page it opened.
-            string? build = await layer
-                .BuildMarkerAsync(page, cancellationToken)
-                .ConfigureAwait(false);
+            string? build;
+            try
+            {
+                build = await layer
+                    .BuildMarkerAsync(page, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                build = null;
+            }
+
             if (build is not null)
             {
                 return " build=" + PageText.Quote(build);

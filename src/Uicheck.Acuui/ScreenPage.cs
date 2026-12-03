@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Playwright;
+using Uicheck.Core.Browser;
 
 namespace Uicheck.Acuui;
 
@@ -152,11 +153,13 @@ internal static class ScreenPage
     /// </summary>
     /// <param name="page">The page of the screen.</param>
     /// <param name="text">The text of the find.</param>
-    /// <returns>The hidden elements; empty when there are none or the page did not answer.</returns>
-    public static async Task<IReadOnlyList<HiddenElement>> HiddenAsync(IPage page, string text)
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The hidden elements; empty when there are none or the script failed.</returns>
+    /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
+    public static async Task<IReadOnlyList<HiddenElement>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken)
     {
         List<HiddenElement> found = [];
-        using JsonDocument? document = await RunAsync(page, HiddenScript, new { text, max = MaxHidden })
+        using JsonDocument? document = await RunAsync(page, HiddenScript, new { text, max = MaxHidden }, cancellationToken)
             .ConfigureAwait(false);
         foreach (JsonElement item in ScriptAnswer.Items(document, MaxHidden))
         {
@@ -176,10 +179,12 @@ internal static class ScreenPage
     /// </summary>
     /// <param name="page">The page of the screen.</param>
     /// <param name="word">The word the agent typed.</param>
-    /// <returns>The ids of the tabs, in the order of the page.</returns>
-    public static async Task<IReadOnlyList<string>> TabsAsync(IPage page, string word)
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The ids of the tabs, in the order of the page.; empty when the script failed.</returns>
+    /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
+    public static async Task<IReadOnlyList<string>> TabsAsync(IPage page, string word, CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, TabsScript, new { word, max = MaxTabs })
+        using JsonDocument? document = await RunAsync(page, TabsScript, new { word, max = MaxTabs }, cancellationToken)
             .ConfigureAwait(false);
         return Ids(document);
     }
@@ -190,10 +195,16 @@ internal static class ScreenPage
     /// <param name="page">The page of the screen.</param>
     /// <param name="tab">The id of the tab; it must be safe.</param>
     /// <param name="ids">The ids of the grids; they must be safe.</param>
-    /// <returns>The ids of the grids in the tab.</returns>
-    public static async Task<IReadOnlyList<string>> GridsInTabAsync(IPage page, string tab, IReadOnlyList<string> ids)
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The ids of the grids in the tab.; empty when the script failed.</returns>
+    /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
+    public static async Task<IReadOnlyList<string>> GridsInTabAsync(
+        IPage page,
+        string tab,
+        IReadOnlyList<string> ids,
+        CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, GridsInTabScript, new { tab, ids })
+        using JsonDocument? document = await RunAsync(page, GridsInTabScript, new { tab, ids }, cancellationToken)
             .ConfigureAwait(false);
         return [.. Ids(document).Where(id => ids.Contains(id, StringComparer.Ordinal))];
     }
@@ -203,10 +214,12 @@ internal static class ScreenPage
     /// </summary>
     /// <param name="page">The page of the screen.</param>
     /// <param name="id">The id of the grid; it must be safe.</param>
-    /// <returns>The state of the grid; null when the page did not answer.</returns>
-    public static async Task<GridState?> GridAsync(IPage page, string id)
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The state of the grid; null when the script failed or its answer is not one.</returns>
+    /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
+    public static async Task<GridState?> GridAsync(IPage page, string id, CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, GridScript, id).ConfigureAwait(false);
+        using JsonDocument? document = await RunAsync(page, GridScript, id, cancellationToken).ConfigureAwait(false);
         if (document?.RootElement is not { ValueKind: JsonValueKind.Object } root)
         {
             return null;
@@ -268,9 +281,9 @@ internal static class ScreenPage
         return ids;
     }
 
-    // Runs a script of the layer and parses its JSON; null when the page did not answer,
-    // the answer is too long, or it is not JSON.
-    private static async Task<JsonDocument?> RunAsync(IPage page, string script, object arg)
+    // Runs a script of the layer and parses its JSON; null when the script failed, the answer
+    // is too long, or it is not JSON. A page that does not answer in time throws the timeout.
+    private static async Task<JsonDocument?> RunAsync(IPage page, string script, object arg, CancellationToken cancellationToken)
     {
         string body = script
             .Replace("HELPERS", Helpers, StringComparison.Ordinal)
@@ -278,10 +291,14 @@ internal static class ScreenPage
         string? json;
         try
         {
-            json = await page.EvaluateAsync<string?>(body, arg).ConfigureAwait(false);
+            json = await PageCall
+                .BoundAsync(page.EvaluateAsync<string?>(body, arg), PageCall.Bound, cancellationToken)
+                .ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        catch (PlaywrightException)
         {
+            // A script that failed has no answer; a page that did not answer in time is the
+            // command's timeout, never a miss.
             return null;
         }
 

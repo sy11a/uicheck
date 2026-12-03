@@ -159,7 +159,7 @@ public sealed class SessionBrowser : ISessionBrowser
         SiteProfile profile,
         HostPaths paths,
         CancellationToken cancellationToken) =>
-        await OpenAsync(profile, paths, carried: null, cancellationToken).ConfigureAwait(false);
+        await OpenAsync(profile, paths, carried: null, PageCall.Bound, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Makes the context and the page of the session, as <see cref="OpenAsync(SiteProfile, HostPaths, CancellationToken)"/>
@@ -171,12 +171,14 @@ public sealed class SessionBrowser : ISessionBrowser
     /// <param name="profile">The profile of the site.</param>
     /// <param name="paths">The paths of the state of the site.</param>
     /// <param name="carried">The context this one replaces, whose state of the login is carried over; null to use the file.</param>
+    /// <param name="carriedBound">The time the read of the state of the carried context may take: it asks its pages.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>Null when the page is there; the answer of the caller otherwise.</returns>
     internal async Task<Answer?> OpenAsync(
         SiteProfile profile,
         HostPaths paths,
         IBrowserContext? carried,
+        TimeSpan carriedBound,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -195,10 +197,12 @@ public sealed class SessionBrowser : ISessionBrowser
 
         // The state of the context this one replaces is read as the last step before the
         // open: nothing but the open comes after it. A cookie the old page rotates after
-        // the read is lost.
+        // the read is lost. The read asks the pages of the old context for their storage, so a
+        // page that is stuck makes it time out: nothing is opened, and the old context keeps
+        // its state.
         string state = carried is null
             ? use.Json!
-            : await carried.StorageStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            : await PageCall.BoundAsync(carried.StorageStateAsync(), carriedBound, cancellationToken).ConfigureAwait(false);
 
         IBrowserContext? context = null;
         try

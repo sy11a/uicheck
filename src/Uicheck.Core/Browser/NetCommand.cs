@@ -21,6 +21,21 @@ public sealed class NetCommand : BrowserCommand
     // The time the answer waits for a request that has not started yet.
     private static readonly TimeSpan _grace = TimeSpan.FromMilliseconds(300);
 
+    // The time the sizes of the answers of one command may take, read side by side: the browser
+    // tells a size once the body is in, and a body the page never reads never comes in.
+    private static readonly TimeSpan _sizesWait = TimeSpan.FromSeconds(3);
+
+    // The time the bodies of the answers of one command may take, read side by side, when a
+    // path in them is asked for: a body that is still coming is read once it is in.
+    private static readonly TimeSpan _bodiesWait = PageCall.Bound;
+
+    // The number of bodies one command reads at a time: a body may hold up to 8 MB, and the
+    // host and the driver keep copies of it while it is read.
+    private const int BodyReads = 4;
+
+    // The value token of a body that is not JSON, cannot be read, or did not come in.
+    private const string NotJson = "not-json";
+
     // The number of characters of a number of a body that may reach an answer.
     private const int MaxNumber = 80;
 
@@ -75,11 +90,12 @@ public sealed class NetCommand : BrowserCommand
             ? await AcrossAsync(tabs, glob, session.Context.Time, cancellationToken).ConfigureAwait(false)
             : await CurrentAsync(session.Browser, glob, session.Context.Time, cancellationToken).ConfigureAwait(false);
 
+        IReadOnlyList<string> lines = await ItemsAsync([.. matches.Select(match => match.Entry)], path, cancellationToken)
+            .ConfigureAwait(false);
         List<string> items = [];
-        foreach ((string? tab, NetEntry match) in matches)
+        for (int index = 0; index < matches.Count; index++)
         {
-            string item = await ItemAsync(match, path).ConfigureAwait(false);
-            items.Add(tab is null ? item : tab + " " + item);
+            items.Add(matches[index].Tab is { } tab ? tab + " " + lines[index] : lines[index]);
         }
 
         // The count comes first, and the rest of the matches go to a spill when there are
@@ -283,9 +299,135 @@ public sealed class NetCommand : BrowserCommand
         return matches;
     }
 
-    // The line of one match: the method, the path, the status and the size of the
-    // answer, and the value of the path in the body when one was asked for.
-    private static async Task<string> ItemAsync(NetEntry entry, string? path)
+    // The lines of the matches, in their order. The answers are read side by side under one wait
+    // of the command: their sizes, and their bodies when a path is asked for. An answer whose
+    // body never comes in holds its own row only: an answer that is in gives its size and its
+    // value whatever its place in the table. A size that did not come in the wait is pending, and
+    // a value whose body did not come, or was not read in the wait, is not-json. A read that fails
+    // in a way the browser does not explain ends the wait, and its failure reaches the failure
+    // map of the command.
+    private static async Task<IReadOnlyList<string>> ItemsAsync(
+        IReadOnlyList<NetEntry> entries,
+        string? path,
+        CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using SemaphoreSlim gate = new(BodyReads, BodyReads);
+        TaskCompletionSource failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        HandOver.Observe(failed.Task);
+        Reads reads = Start(entries, path, gate, failed, stop.Token);
+        if (reads.All.Count > 0)
+        {
+            try
+            {
+                _ = await PageCall
+                    .BoundAsync(Task.WhenAny(Task.WhenAll(reads.All), failed.Task), path is null ? _sizesWait : _bodiesWait, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // The reads that did not end show what they lack.
+            }
+        }
+
+        // A body that did not get its turn in the wait is not read any more.
+        await stop.CancelAsync().ConfigureAwait(false);
+        if (failed.Task.IsFaulted)
+        {
+            await failed.Task.ConfigureAwait(false);
+        }
+
+        List<string> lines = [];
+        for (int index = 0; index < entries.Count; index++)
+        {
+            // A read that did not end in the wait shows what it lacks; one that ended is read
+            // without a wait.
+            string size = reads.Sizes[index] is { IsCompletedSuccessfully: true } sized ? await sized.ConfigureAwait(false) : "pending";
+            string value = reads.Values[index] is { IsCompletedSuccessfully: true } valued ? await valued.ConfigureAwait(false) : NotJson;
+            lines.Add(Line(entries[index], path, size, value));
+        }
+
+        return lines;
+    }
+
+    // Starts the reads of the answers of the matches that have one: their sizes, and with a path
+    // the rows that read their bodies through one gate of the reads of the bodies.
+    private static Reads Start(
+        IReadOnlyList<NetEntry> entries,
+        string? path,
+        SemaphoreSlim gate,
+        TaskCompletionSource failed,
+        CancellationToken stop)
+    {
+        Reads reads = new(new Task<string>?[entries.Count], new Task<string>?[entries.Count], []);
+
+        for (int index = 0; index < entries.Count; index++)
+        {
+            if (entries[index] is not { Pending: false, Failed: false, Response: { } response })
+            {
+                continue;
+            }
+
+            if (path is null)
+            {
+                reads.Sizes[index] = SizeTextAsync(response);
+                reads.All.Add(reads.Sizes[index]!);
+                continue;
+            }
+
+            TaskCompletionSource<string> size = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            reads.Sizes[index] = size.Task;
+            reads.Values[index] = RowAsync(new Row(response, path, size, gate, failed), stop);
+            HandOver.Observe(reads.Values[index]!);
+            reads.All.Add(reads.Values[index]!);
+        }
+
+        return reads;
+    }
+
+    // The size of an answer, given as soon as the browser tells it (once the body is in), then
+    // the value of the path in its body, read when one of the reads of the bodies is free: a body
+    // that never comes in holds no read. A failure of another kind than the browser's is the
+    // failure of the command; a row the wait of the command left behind meets its gate stopped
+    // or let go (a cancellation, or the gate disposed), which is no failure.
+    private static async Task<string> RowAsync(Row row, CancellationToken stop)
+    {
+        try
+        {
+            _ = row.Size.TrySetResult(await SizeTextAsync(row.Response).ConfigureAwait(false));
+            await row.Gate.WaitAsync(stop).ConfigureAwait(false);
+            try
+            {
+                return await BodyValueAsync(row.Response, row.Path).ConfigureAwait(false);
+            }
+            finally
+            {
+                _ = row.Gate.Release();
+            }
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or ObjectDisposedException))
+        {
+            _ = row.Failed.TrySetException(exception);
+            throw;
+        }
+    }
+
+    // The reads of the answers of one command, by the place of their match: the sizes, the
+    // values (with a path), and all of them to wait for.
+    private sealed record Reads(Task<string>?[] Sizes, Task<string>?[] Values, List<Task> All);
+
+    // One row of a net with a path: its answer, the path, the size it gives, the gate of the
+    // reads of the bodies and the failure of the command.
+    private sealed record Row(
+        IResponse Response,
+        string Path,
+        TaskCompletionSource<string> Size,
+        SemaphoreSlim Gate,
+        TaskCompletionSource Failed);
+
+    // The line of one match: the method, the path, the status and the size of the answer,
+    // and the value of the path in the body when one was asked for.
+    private static string Line(NetEntry entry, string? path, string size, string value)
     {
         // The path of the request holds no query and no fragment: a query may hold
         // tokens, and it never reaches the answer.
@@ -305,17 +447,10 @@ public sealed class NetCommand : BrowserCommand
             return method + " " + shown + " failed";
         }
 
-        string size = await SizeAsync(entry).ConfigureAwait(false);
         string item = string.Create(
             CultureInfo.InvariantCulture,
             $"{method} {shown} {entry.Status} {size}");
-
-        if (path is null)
-        {
-            return item;
-        }
-
-        return item + " " + path + "=" + await ValueAsync(entry, path).ConfigureAwait(false);
+        return path is null ? item : item + " " + path + "=" + value;
     }
 
     /// <summary>
@@ -323,20 +458,22 @@ public sealed class NetCommand : BrowserCommand
     /// answer of the command shows it: a string and an object are quoted as page content,
     /// a number, a boolean and null are shown as they are, a missing path says
     /// <c>missing</c>, and a body that is not JSON, cannot be read or holds more than 8 MB
-    /// says <c>not-json</c>. The body never
+    /// says <c>not-json</c>, and so does a body that is not in within the bound of a call into
+    /// the page (a body the page never reads never comes in). The body never
     /// leaves here whole. The caller owes the probe of the login and the map of the
     /// exceptions that <see cref="BrowserCommand"/> gives the host.
     /// </summary>
     /// <param name="entry">The request and its answer.</param>
     /// <param name="path">The JSON path in the body.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The value token.</returns>
     [CLSCompliant(false)]
-    public static async Task<string> ValueAsync(NetEntry entry, string path)
+    public static async Task<string> ValueAsync(NetEntry entry, string path, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(path);
 
-        string body = await BodyAsync(entry).ConfigureAwait(false);
+        string body = await BodyAsync(entry, cancellationToken).ConfigureAwait(false);
         return Value(body, path);
     }
 
@@ -356,31 +493,37 @@ public sealed class NetCommand : BrowserCommand
         };
     }
 
-    // The size of the body of the answer: a request that is still on its way has no size
-    // yet.
-    private static async Task<string> SizeAsync(NetEntry entry)
+    // The size of the body of the answer, without a bound of its own (the caller bounds the
+    // wait): a size the browser does not know, or cannot tell, is pending.
+    private static async Task<string> SizeTextAsync(IResponse response)
     {
-        IResponse? response = entry.Response;
-        if (response is null)
-        {
-            return "pending";
-        }
-
         try
         {
             RequestSizesResult sizes = await response.Request.SizesAsync().ConfigureAwait(false);
             long size = sizes.ResponseBodySize;
-            if (size < 0)
-            {
-                return "pending";
-            }
-
-            return size.ToString("N0", CultureInfo.InvariantCulture) + " B";
+            return size < 0 ? "pending" : size.ToString("N0", CultureInfo.InvariantCulture) + " B";
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
             return "pending";
         }
+    }
+
+    // The value token of the path in the body of the answer, without a bound of its own (the
+    // caller bounds the wait): a body that cannot be read is not JSON.
+    private static async Task<string> BodyValueAsync(IResponse response, string path)
+    {
+        string body;
+        try
+        {
+            body = await ReadAsync(response).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        {
+            body = string.Empty;
+        }
+
+        return Value(body, path);
     }
 
     // The body of the answer: it is read only when a path in it is asked for. A body over
@@ -392,7 +535,10 @@ public sealed class NetCommand : BrowserCommand
     // a compressed body under the cap encoded and over it decoded is still read whole:
     // Playwright reads no body in parts, and the decoded body already sits in the driver. The
     // check after the read stays for it.
-    private static async Task<string> BodyAsync(NetEntry entry)
+    // The whole read is bounded as one call into the page: the browser gives the headers, the
+    // size and the body of an answer once its body is in, and a body the page never reads
+    // never comes in.
+    private static async Task<string> BodyAsync(NetEntry entry, CancellationToken cancellationToken)
     {
         IResponse? response = entry.Response;
         if (response is null)
@@ -402,25 +548,31 @@ public sealed class NetCommand : BrowserCommand
 
         try
         {
-            string? length = await response.HeaderValueAsync("content-length").ConfigureAwait(false);
-            if (length is not null && IsOverCap(length))
-            {
-                return string.Empty;
-            }
-
-            if (!IsLength(length) && await IsReceivedOverCapAsync(response).ConfigureAwait(false))
-            {
-                return string.Empty;
-            }
-
-            byte[] body = await response.BodyAsync().ConfigureAwait(false);
-            return body.LongLength > MaxBodyBytes ? string.Empty : Encoding.UTF8.GetString(body);
+            return await PageCall.BoundAsync(ReadAsync(response), PageCall.Bound, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
             // The body is not there: the answer says that it is not JSON.
             return string.Empty;
         }
+    }
+
+    // The body of an answer as BodyAsync reads it, without a bound.
+    private static async Task<string> ReadAsync(IResponse response)
+    {
+        string? length = await response.HeaderValueAsync("content-length").ConfigureAwait(false);
+        if (length is not null && IsOverCap(length))
+        {
+            return string.Empty;
+        }
+
+        if (!IsLength(length) && await IsReceivedOverCapAsync(response).ConfigureAwait(false))
+        {
+            return string.Empty;
+        }
+
+        byte[] body = await response.BodyAsync().ConfigureAwait(false);
+        return body.LongLength > MaxBodyBytes ? string.Empty : Encoding.UTF8.GetString(body);
     }
 
     // Tells whether the length the site gives is over the cap: a length of digits only that
@@ -462,7 +614,7 @@ public sealed class NetCommand : BrowserCommand
                 ? Cut(value.Text ?? string.Empty)
                 : PageText.Quote(value.Text),
             JsonPath.Kind.Missing => "missing",
-            _ => "not-json",
+            _ => NotJson,
         };
     }
 

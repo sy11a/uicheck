@@ -82,7 +82,8 @@ public interface ISiteLayer
 
     /// <summary>
     /// The build of the open page: the marker of the layer, asked when the profile of the
-    /// site does not name one. A null answer means that the page has no build.
+    /// site does not name one. A null answer means that the page has no build; a page that does
+    /// not answer in time throws <see cref="TimeoutException"/>.
     /// </summary>
     /// <param name="page">The page of the session.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>

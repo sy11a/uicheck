@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Playwright;
+using Uicheck.Core.Browser;
 using Uicheck.Core.Output;
 
 namespace Uicheck.Acuui;
@@ -300,11 +301,16 @@ internal static class DashboardPage
 
         try
         {
-            IJSHandle handle = await page
-                .WaitForFunctionAsync(
-                    ReadyScript,
-                    arg: null,
-                    new PageWaitForFunctionOptions { Timeout = (float)left.TotalMilliseconds, PollingInterval = AcuuiLayer.ReadyPollMilliseconds })
+            // The wait of the driver ends at the bound; a page whose main thread is stuck keeps
+            // it from saying so, and the bound ends the wait then.
+            IJSHandle handle = await PageCall
+                .BoundOwnedAsync(
+                    page.WaitForFunctionAsync(
+                        ReadyScript,
+                        arg: null,
+                        new PageWaitForFunctionOptions { Timeout = (float)left.TotalMilliseconds, PollingInterval = AcuuiLayer.ReadyPollMilliseconds }),
+                    left,
+                    cancellationToken)
                 .ConfigureAwait(false);
             await handle.DisposeAsync().ConfigureAwait(false);
         }
@@ -432,9 +438,8 @@ internal static class DashboardPage
         string? fingerprint;
         try
         {
-            fingerprint = await page
-                .EvaluateAsync<string?>(FingerprintScript)
-                .WaitAsync(wait, TimeProvider.System, cancellationToken)
+            fingerprint = await PageCall
+                .BoundAsync(page.EvaluateAsync<string?>(FingerprintScript), wait, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
@@ -459,13 +464,15 @@ internal static class DashboardPage
         string? url;
         try
         {
-            url = await page
-                .EvaluateAsync<string?>(
-                    NavigationScript.Replace(
-                        "MAX_URL",
-                        (MaxUrl + 1).ToString(CultureInfo.InvariantCulture),
-                        StringComparison.Ordinal))
-                .WaitAsync(wait, TimeProvider.System, cancellationToken)
+            url = await PageCall
+                .BoundAsync(
+                    page.EvaluateAsync<string?>(
+                        NavigationScript.Replace(
+                            "MAX_URL",
+                            (MaxUrl + 1).ToString(CultureInfo.InvariantCulture),
+                            StringComparison.Ordinal)),
+                    wait,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
@@ -494,11 +501,13 @@ internal static class DashboardPage
         string? json;
         try
         {
-            json = await page
-                .EvaluateAsync<string?>(
-                    WidgetsScript,
-                    new { max = MaxWidgets, caption = MaxCaption, text = MaxWidgetText, tables = TableSelector })
-                .WaitAsync(wait, TimeProvider.System, cancellationToken)
+            json = await PageCall
+                .BoundAsync(
+                    page.EvaluateAsync<string?>(
+                        WidgetsScript,
+                        new { max = MaxWidgets, caption = MaxCaption, text = MaxWidgetText, tables = TableSelector }),
+                    wait,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)

@@ -254,7 +254,7 @@ public abstract class ParkedTest : PageTest
                         "set",
                         args,
                         reads: false,
-                        async resolved => await SetCommand.WriteAsync(resolved, args).ConfigureAwait(false),
+                        async resolved => await SetCommand.WriteAsync(resolved, args, cancellationToken).ConfigureAwait(false),
                         cancellationToken)
                     .ConfigureAwait(false))
             .ConfigureAwait(false);
@@ -384,7 +384,7 @@ public abstract class ParkedTest : PageTest
                     "get",
                     args,
                     reads: true,
-                    async resolved => await GetCommand.AnswerAsync(resolved).ConfigureAwait(false),
+                    async resolved => await GetCommand.AnswerAsync(resolved, cancellationToken).ConfigureAwait(false),
                     cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);
@@ -769,7 +769,7 @@ public abstract class ParkedTest : PageTest
 
         string value = await StepAsync(
             "net",
-            async () => await NetCommand.ValueAsync(match, path).ConfigureAwait(false))
+            async () => await NetCommand.ValueAsync(match, path, TestContext.CurrentContext.CancellationToken).ConfigureAwait(false))
             .ConfigureAwait(false);
         Assert.That(value, Is.EqualTo(expected.Value), label + ": " + path);
     }

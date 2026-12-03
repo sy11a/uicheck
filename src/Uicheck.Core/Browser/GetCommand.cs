@@ -31,26 +31,28 @@ public sealed class GetCommand : ElementCommand
         string[] args,
         HostSession session,
         CancellationToken cancellationToken) =>
-        await AnswerAsync(address).ConfigureAwait(false);
+        await AnswerAsync(address, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Reads the element of a resolved address: its value, quoted as text of the page. The
     /// work of the get command, in a session or on the page of a parked test.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the get.</returns>
-    public static async Task<Answer> AnswerAsync(Address address)
+    public static async Task<Answer> AnswerAsync(Address address, CancellationToken cancellationToken)
     {
-        string value = await ReadAsync(address.Locator).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(address);
+        string value = await ReadAsync(address.Locator, cancellationToken).ConfigureAwait(false);
         return new Answer(PageText.Quote(value), ExitCode.Ok);
     }
 
     // The value of an element: the inputs, the textareas and the selects give their
     // value, the checkboxes and the radios say whether they are checked, and the rest
     // gives the text it shows.
-    private static async Task<string> ReadAsync(ILocator locator)
+    private static async Task<string> ReadAsync(ILocator locator, CancellationToken cancellationToken)
     {
-        string tag = await TagAsync(locator).ConfigureAwait(false);
+        string tag = await TagAsync(locator, cancellationToken).ConfigureAwait(false);
         if (tag is "input")
         {
             string? type = await locator.GetAttributeAsync("type").ConfigureAwait(false);
@@ -72,10 +74,13 @@ public sealed class GetCommand : ElementCommand
     }
 
     // The tag of an element: the page tells it, and the browser does not.
-    private static async Task<string> TagAsync(ILocator locator)
+    private static async Task<string> TagAsync(ILocator locator, CancellationToken cancellationToken)
     {
-        string tag = await locator
-            .EvaluateAsync<string>("element => element.tagName.toLowerCase()")
+        string tag = await PageCall
+            .BoundAsync(
+                locator.EvaluateAsync<string>("element => element.tagName.toLowerCase()"),
+                PageCall.Bound,
+                cancellationToken)
             .ConfigureAwait(false);
         return tag ?? string.Empty;
     }

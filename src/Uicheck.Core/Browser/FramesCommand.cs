@@ -132,13 +132,13 @@ public sealed class FramesCommand : BrowserCommand
     // holds it, never the name the frame's own document may give itself; the element is let go.
     private static async Task<(string? Id, string? Name)> AttributesAsync(IFrame frame, Listing listing, CancellationToken cancellationToken)
     {
-        IElementHandle element = await FrameCommand.BoundAsync(frame.FrameElementAsync(), listing.Start, cancellationToken)
+        IElementHandle element = await PageCall.BoundOwnedAsync(frame.FrameElementAsync(), FrameCommand.Bound(listing.Start), cancellationToken)
             .ConfigureAwait(false);
         try
         {
-            string? id = await FrameCommand.BoundAsync(element.GetAttributeAsync("id"), listing.Start, cancellationToken)
+            string? id = await PageCall.BoundAsync(element.GetAttributeAsync("id"), FrameCommand.Bound(listing.Start), cancellationToken)
                 .ConfigureAwait(false);
-            string? name = await FrameCommand.BoundAsync(element.GetAttributeAsync("name"), listing.Start, cancellationToken)
+            string? name = await PageCall.BoundAsync(element.GetAttributeAsync("name"), FrameCommand.Bound(listing.Start), cancellationToken)
                 .ConfigureAwait(false);
             return (id, name);
         }

@@ -78,7 +78,8 @@ public sealed class TreeCommand : BrowserCommand
                 // A snapshot taken while the frame went, or moved to another origin, gives no
                 // references and no spill.
                 return FrameScope.Refusal(frame, region) ?? Show(session, snapshot, address.Concrete, depth);
-            })
+            },
+            cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -109,7 +110,7 @@ public sealed class TreeCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(frame, region, session: null, layer, "tree", cancellationToken)
             .ConfigureAwait(false);
-        return await RunResolvedAsync(frame, resolution, region, resolved: null, work).ConfigureAwait(false);
+        return await RunResolvedAsync(frame, resolution, region, resolved: null, work, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -138,7 +139,8 @@ public sealed class TreeCommand : BrowserCommand
         AddressResolution resolution,
         string region,
         Action<Address>? resolved,
-        Func<Address, Task<Answer>> work)
+        Func<Address, Task<Answer>> work,
+        CancellationToken cancellationToken)
     {
         if (resolution.Address is not { } address)
         {
@@ -148,7 +150,7 @@ public sealed class TreeCommand : BrowserCommand
         resolved?.Invoke(address);
 
         Answer? missing = await AddressResolver
-            .WaitAsync(address.Locator, address.Logical)
+            .WaitAsync(address.Locator, address.Logical, cancellationToken)
             .ConfigureAwait(false);
         if (FrameScope.Refusal(frame, region) is { } before)
         {

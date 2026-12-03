@@ -47,6 +47,9 @@ internal static class CacheClear
     // The answer of a session whose page is not there: the line of the other commands.
     private const string Closed = "browser closed: run the command again";
 
+    // The least time a detach of the session of the protocol is waited for.
+    private static readonly TimeSpan _detach = TimeSpan.FromSeconds(1);
+
     // The deadline of the whole clear: the open of the fresh context, the close of the old
     // one and the reopen of the page all count against it. The cache command passes it.
     internal static TimeSpan Deadline { get; } = TimeSpan.FromSeconds(45);
@@ -110,11 +113,12 @@ internal static class CacheClear
         SessionBrowser? pending = new(session, host);
         try
         {
-            // On the old context: nothing of the session changes until the swap. The state
-            // of the login of the old context is read right before the fresh one opens.
-            await ClearAsync(context, page, origin, blank, step, token).ConfigureAwait(false);
+            // On the old context: nothing of the session changes until the swap. The state of the
+            // login of the old context is read right before the fresh one opens. The calls to the
+            // old page share one bound: a stuck page makes the clear its timeout, no context opens.
+            long start = await ClearAsync(context, page, origin, blank, step, token).ConfigureAwait(false);
 
-            Answer? refusal = await OpenFreshAsync(pending, session, profile, context, token).ConfigureAwait(false);
+            Answer? refusal = await OpenFreshAsync(pending, session, profile, context, Left(start), token).ConfigureAwait(false);
             if (refusal is not null)
             {
                 return refusal;
@@ -142,12 +146,13 @@ internal static class CacheClear
         HostSession session,
         SiteProfile profile,
         IBrowserContext context,
+        TimeSpan bound,
         CancellationToken token)
     {
         try
         {
             return await pending
-                .OpenAsync(profile, session.Context.Paths, context, token)
+                .OpenAsync(profile, session.Context.Paths, context, bound, token)
                 .ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -353,8 +358,12 @@ internal static class CacheClear
     // Clears the HTTP cache of the browser, and the cache storage and the service workers
     // of the origin of the site; a blank clear sends the page to about:blank first, so the
     // page loads nothing during the clear. The session of the protocol is detached in every
-    // case.
-    private static async Task ClearAsync(
+    // case. The attach and the clear calls go to the page: a page whose main thread is stuck
+    // holds them, so together they take no longer than the bound of a call into the page, and
+    // past it the clear is the timeout of the command (TimeoutException) with nothing of the
+    // session changed; calls that went out may still clear the cache of the browser. Gives the
+    // start of that bound: the read of the state of the login shares it.
+    private static async Task<long> ClearAsync(
         IBrowserContext context,
         IPage page,
         string origin,
@@ -362,11 +371,14 @@ internal static class CacheClear
         Func<CancellationToken, Task>? step,
         CancellationToken token)
     {
+        // The blank page comes within its own wait (the time of a reopen, and the deadline of
+        // the clear); the bound of the calls to the page starts after it.
         if (blank)
         {
             await BlankAsync(page, token).ConfigureAwait(false);
         }
 
+        long start = TimeProvider.System.GetTimestamp();
         // Either this method takes the session of the protocol, or the attach sees that
         // nobody waits any more and detaches it itself.
         HandOver handOver = new();
@@ -374,14 +386,14 @@ internal static class CacheClear
         ICDPSession? cdp = null;
         try
         {
-            cdp = await made.WaitAsync(token).ConfigureAwait(false);
+            cdp = await PageCall.BoundAsync(made, Left(start), token).ConfigureAwait(false);
             if (step is not null)
             {
                 // A test holds the clear here (null in production).
                 await step(token).ConfigureAwait(false);
             }
 
-            await SendAsync(cdp, origin, token).ConfigureAwait(false);
+            await SendAsync(cdp, origin, start, token).ConfigureAwait(false);
         }
         finally
         {
@@ -393,9 +405,11 @@ internal static class CacheClear
 
             if (cdp is not null)
             {
-                await DetachAsync(cdp, token).ConfigureAwait(false);
+                await DetachAsync(cdp, Left(start), token).ConfigureAwait(false);
             }
         }
+
+        return start;
 
         // Attaches the session of the protocol: a session that comes after nobody waits
         // any more detaches itself.
@@ -404,7 +418,7 @@ internal static class CacheClear
             ICDPSession attached = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
             if (!handOver.Claim())
             {
-                await DetachAsync(attached, CancellationToken.None).ConfigureAwait(false);
+                await DetachAsync(attached, _detach, CancellationToken.None).ConfigureAwait(false);
                 throw new OperationCanceledException(token);
             }
 
@@ -412,44 +426,44 @@ internal static class CacheClear
         }
     }
 
+    // The time left of the bound of the calls of the clear to the page since the start.
+    private static TimeSpan Left(long start) => PageCall.Bound - TimeProvider.System.GetElapsedTime(start);
+
     // The two calls of the clear: the HTTP cache of the browser, then the cache storage and
     // the service workers of the origin of the site. Cookies and local storage stay.
-    private static async Task SendAsync(ICDPSession cdp, string origin, CancellationToken token)
+    private static async Task SendAsync(ICDPSession cdp, string origin, long start, CancellationToken token)
     {
-        _ = await cdp.SendAsync("Network.clearBrowserCache").WaitAsync(token).ConfigureAwait(false);
-        _ = await cdp
-            .SendAsync(
-                "Storage.clearDataForOrigin",
-                new Dictionary<string, object>(StringComparer.Ordinal)
-                {
-                    ["origin"] = origin,
-                    ["storageTypes"] = "cache_storage,service_workers",
-                })
-            .WaitAsync(token)
+        _ = await PageCall.BoundAsync(cdp.SendAsync("Network.clearBrowserCache"), Left(start), token).ConfigureAwait(false);
+        _ = await PageCall
+            .BoundAsync(
+                cdp.SendAsync(
+                    "Storage.clearDataForOrigin",
+                    new Dictionary<string, object>(StringComparer.Ordinal)
+                    {
+                        ["origin"] = origin,
+                        ["storageTypes"] = "cache_storage,service_workers",
+                    }),
+                Left(start),
+                token)
             .ConfigureAwait(false);
     }
 
-    // Detaches the session of the protocol; the detach goes on without a waiter when the
+    // Detaches the session of the protocol within the time left of the bound of the calls of
+    // the clear (at least a moment); the detach goes on without a waiter past it or when the
     // token stops the wait, and its failure is read when it comes.
-    private static async Task DetachAsync(ICDPSession cdp, CancellationToken token)
+    private static async Task DetachAsync(ICDPSession cdp, TimeSpan bound, CancellationToken token)
     {
-        Task? detach = null;
         try
         {
-            detach = cdp.DetachAsync();
-            await detach.WaitAsync(token).ConfigureAwait(false);
+            await PageCall.BoundAsync(cdp.DetachAsync(), bound > _detach ? bound : _detach, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             // The detach goes on without a waiter.
-            if (detach is not null)
-            {
-                HandOver.Observe(detach);
-            }
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
-            // The session is gone already.
+            // The session is gone already, or the page holds the detach: it goes on alone.
         }
     }
 

@@ -388,19 +388,24 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            double left = (ReadyTimeout - TimeProvider.System.GetElapsedTime(start)).TotalMilliseconds;
-            if (left < 1)
+            TimeSpan left = ReadyTimeout - TimeProvider.System.GetElapsedTime(start);
+            if (left.TotalMilliseconds < 1)
             {
                 return NotReady(screen);
             }
 
             try
             {
-                IJSHandle handle = await page
-                    .WaitForFunctionAsync(
-                        ReadyScript,
-                        arg: null,
-                        new PageWaitForFunctionOptions { Timeout = (float)left, PollingInterval = ReadyPollMilliseconds })
+                // The wait of the driver ends at the bound; a page whose main thread is stuck
+                // keeps it from saying so, and the bound ends the wait then.
+                IJSHandle handle = await PageCall
+                    .BoundOwnedAsync(
+                        page.WaitForFunctionAsync(
+                            ReadyScript,
+                            arg: null,
+                            new PageWaitForFunctionOptions { Timeout = (float)left.TotalMilliseconds, PollingInterval = ReadyPollMilliseconds }),
+                        left,
+                        cancellationToken)
                     .ConfigureAwait(false);
                 await handle.DisposeAsync().ConfigureAwait(false);
                 return null;
@@ -446,15 +451,20 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         string[]? sources;
         try
         {
-            sources = await page
-                .EvaluateAsync<string[]>(
-                    "Array.from(document.scripts).slice(0, " + MaxScripts.ToString(CultureInfo.InvariantCulture)
-                    + ").map(s => (s.getAttribute('src') || '').slice(0, "
-                    + MaxScriptSource.ToString(CultureInfo.InvariantCulture) + "))")
+            sources = await PageCall
+                .BoundAsync(
+                    page.EvaluateAsync<string[]>(
+                        "Array.from(document.scripts).slice(0, " + MaxScripts.ToString(CultureInfo.InvariantCulture)
+                        + ").map(s => (s.getAttribute('src') || '').slice(0, "
+                        + MaxScriptSource.ToString(CultureInfo.InvariantCulture) + "))"),
+                    PageCall.Bound,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        catch (PlaywrightException)
         {
+            // The page does not tell it; a page that does not answer in time is the timeout of
+            // the command.
             return null;
         }
 
@@ -491,7 +501,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         cancellationToken.ThrowIfCancellationRequested();
         string? serverBuild = await ServerBuildAsync(page.Context, url, screen).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        (long TransferSize, string DeliveryType)? timing = await TimingAsync(page, screen).ConfigureAwait(false);
+        (long TransferSize, string DeliveryType)? timing = await TimingAsync(page, screen, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         bool stale = pageBuild is not null && serverBuild is not null && pageBuild != serverBuild;
@@ -658,21 +668,30 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
 
     // The timing of the bundle of the screen: the first resource-timing entry whose path
     // matches it.
-    private static async Task<(long TransferSize, string DeliveryType)?> TimingAsync(IPage page, string screen)
+    private static async Task<(long TransferSize, string DeliveryType)?> TimingAsync(
+        IPage page,
+        string screen,
+        CancellationToken cancellationToken)
     {
         string glob = "/Scripts/Screens/" + screen + ".*.bundle.js";
         string? json;
         try
         {
-            json = await page.EvaluateAsync<string>(
-                "JSON.stringify(performance.getEntriesByType('resource').map(e => ({"
-                + " name: e.name,"
-                + " transferSize: typeof e.transferSize === 'number' ? e.transferSize : -1,"
-                + " deliveryType: e.deliveryType || '' })))")
+            json = await PageCall
+                .BoundAsync(
+                    page.EvaluateAsync<string>(
+                        "JSON.stringify(performance.getEntriesByType('resource').map(e => ({"
+                        + " name: e.name,"
+                        + " transferSize: typeof e.transferSize === 'number' ? e.transferSize : -1,"
+                        + " deliveryType: e.deliveryType || '' })))"),
+                    PageCall.Bound,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        catch (PlaywrightException)
         {
+            // The page does not tell it; a page that does not answer in time is the timeout of
+            // the command.
             return null;
         }
 
@@ -753,7 +772,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
             return [];
         }
 
-        IReadOnlyList<HiddenElement> hidden = await ScreenPage.HiddenAsync(page, text).ConfigureAwait(false);
+        IReadOnlyList<HiddenElement> hidden = await ScreenPage.HiddenAsync(page, text, cancellationToken).ConfigureAwait(false);
         if (hidden.Count is 0)
         {
             return [];
@@ -764,7 +783,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         // hidden matches.
         ScreenWrapper? wrapper = await WrapperAsync(page, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
-        return await ScreenTabs.HiddenAsync(page, hidden, wrapper).ConfigureAwait(false);
+        return await ScreenTabs.HiddenAsync(page, hidden, wrapper, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

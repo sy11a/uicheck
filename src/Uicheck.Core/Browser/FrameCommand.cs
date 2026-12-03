@@ -202,22 +202,10 @@ public sealed class FrameCommand : BrowserCommand
         }
     }
 
-    // A call of the browser in a lookup, bounded by the time left of the wait of an address since
-    // the start, and never less than a moment (the last look of a wait still gets its answer):
-    // past it the call goes on alone, and the command answers its timeout.
-    internal static async Task<T> BoundAsync<T>(Task<T> call, long start, CancellationToken cancellationToken)
-    {
-        TimeSpan bound = Left(start) > _lastLook ? Left(start) : _lastLook;
-        try
-        {
-            return await call.WaitAsync(bound, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
-        {
-            HandOver.Observe(call);
-            throw;
-        }
-    }
+    // The bound of a call of the browser in a lookup: the time left of the wait of an address
+    // since the start, and never less than a moment (the last look of a wait still gets its
+    // answer). Past it the call goes on alone, and the command answers its timeout.
+    internal static TimeSpan Bound(long start) => Left(start) > _lastLook ? Left(start) : _lastLook;
 
     // The time left of the wait of an address since the start; never below zero.
     internal static TimeSpan Left(long start)
@@ -441,7 +429,7 @@ public sealed class FrameCommand : BrowserCommand
     {
         try
         {
-            IFrame? content = await BoundAsync(element.ContentFrameAsync(), start, cancellationToken).ConfigureAwait(false);
+            IFrame? content = await PageCall.BoundAsync(element.ContentFrameAsync(), Bound(start), cancellationToken).ConfigureAwait(false);
             return content is null ? -1 : IndexOf(frames, content);
         }
         catch (PlaywrightException)

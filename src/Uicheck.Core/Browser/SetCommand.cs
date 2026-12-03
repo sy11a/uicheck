@@ -49,7 +49,7 @@ public sealed class SetCommand : ElementCommand
         string[] args,
         HostSession session,
         CancellationToken cancellationToken) =>
-        await WriteAsync(address, args).ConfigureAwait(false);
+        await WriteAsync(address, args, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Writes the value into the element of a resolved address and says what was written: the
@@ -57,14 +57,19 @@ public sealed class SetCommand : ElementCommand
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <param name="args">The arguments of the command: the address, then the value.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the set.</returns>
-    public static async Task<Answer> WriteAsync(Address address, IReadOnlyList<string> args)
+    public static async Task<Answer> WriteAsync(Address address, IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(args);
         string value = args[1];
 
-        string tag = await address.Locator
-            .EvaluateAsync<string>("element => element.tagName.toLowerCase()")
+        string tag = await PageCall
+            .BoundAsync(
+                address.Locator.EvaluateAsync<string>("element => element.tagName.toLowerCase()"),
+                PageCall.Bound,
+                cancellationToken)
             .ConfigureAwait(false);
         if (tag is "select")
         {

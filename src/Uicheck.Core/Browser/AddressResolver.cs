@@ -23,6 +23,9 @@ public static class AddressResolver
     /// </summary>
     public static TimeSpan ElementWait { get; } = TimeSpan.FromSeconds(5);
 
+    // The time the page may take to count the elements of an address whose wait ran out.
+    private static readonly TimeSpan _missLook = TimeSpan.FromSeconds(2);
+
     /// <summary>
     /// Resolves the address of an element of the frame the command addresses. A session holds
     /// the references of its last find or tree; without one (a parked test) a reference is a
@@ -105,22 +108,22 @@ public static class AddressResolver
     {
         if (text.StartsWith(RolePrefix, StringComparison.Ordinal))
         {
-            return await RoleAsync(frame, text).ConfigureAwait(false);
+            return await RoleAsync(frame, text, cancellationToken).ConfigureAwait(false);
         }
 
         if (text.StartsWith(TestIdPrefix, StringComparison.Ordinal))
         {
-            return await TestIdAsync(frame, text).ConfigureAwait(false);
+            return await TestIdAsync(frame, text, cancellationToken).ConfigureAwait(false);
         }
 
         if (text.StartsWith(CssPrefix, StringComparison.Ordinal))
         {
-            return await CssAsync(frame, text).ConfigureAwait(false);
+            return await CssAsync(frame, text, cancellationToken).ConfigureAwait(false);
         }
 
         if (text.StartsWith(RefPrefix, StringComparison.Ordinal))
         {
-            return await RefAsync(frame, text, session).ConfigureAwait(false);
+            return await RefAsync(frame, text, session, cancellationToken).ConfigureAwait(false);
         }
 
         // The bare text means find: one match is the element, and more than one is a
@@ -130,35 +133,50 @@ public static class AddressResolver
 
     /// <summary>
     /// Waits for the element of an address: an element that does not come in time is not
-    /// there, and the text of the browser never reaches the agent.
+    /// there, and the text of the browser never reaches the agent. A wait that ran out is
+    /// checked by a short count of the elements: a page that does not answer it is the
+    /// timeout of the command (<see cref="TimeoutException"/>), never a miss, and an element
+    /// that is there after all is taken.
     /// </summary>
     /// <param name="locator">The locator of the element.</param>
     /// <param name="logical">The address as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the caller; null when the element is there.</returns>
+    /// <exception cref="TimeoutException">The page did not answer the count.</exception>
     [CLSCompliant(false)]
-    public static async Task<Answer?> WaitAsync(ILocator locator, string logical)
+    public static async Task<Answer?> WaitAsync(ILocator locator, string logical, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(locator);
         ArgumentNullException.ThrowIfNull(logical);
 
         try
         {
-            await locator.WaitForAsync(new LocatorWaitForOptions
-            {
-                State = WaitForSelectorState.Attached,
-                Timeout = (float)ElementWait.TotalMilliseconds,
-            }).ConfigureAwait(false);
+            // The wait of the driver ends at the element wait; a renderer that hangs keeps the
+            // driver from saying so, and the bound ends the wait a moment later.
+            await PageCall
+                .BoundAsync(
+                    locator.WaitForAsync(new LocatorWaitForOptions
+                    {
+                        State = WaitForSelectorState.Attached,
+                        Timeout = (float)ElementWait.TotalMilliseconds,
+                    }),
+                    ElementWait + _missLook,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            return new Answer("not found: " + logical, ExitCode.CheckFalse);
+            // The driver runs out on a page whose main thread is busy as well as on a page
+            // without the element: only a page that answers the count says that it is not there.
+            int count = await PageCall.BoundAsync(locator.CountAsync(), _missLook, cancellationToken).ConfigureAwait(false);
+            return count > 0 ? null : new Answer("not found: " + logical, ExitCode.CheckFalse);
         }
 
         return null;
     }
 
     // The address of a role: role:button[name="Save"].
-    private static async Task<AddressResolution> RoleAsync(IFrame frame, string text)
+    private static async Task<AddressResolution> RoleAsync(IFrame frame, string text, CancellationToken cancellationToken)
     {
         string body = text[RolePrefix.Length..];
         string role = body;
@@ -177,12 +195,12 @@ public static class AddressResolver
         }
 
         ILocator locator = frame.Locator(RoleSelector(role, name));
-        int count = await locator.CountAsync().ConfigureAwait(false);
+        int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
         return Ok(locator, text, RoleSelector(role, name), count);
     }
 
     // The address of a test id: testid:save.
-    private static async Task<AddressResolution> TestIdAsync(IFrame frame, string text)
+    private static async Task<AddressResolution> TestIdAsync(IFrame frame, string text, CancellationToken cancellationToken)
     {
         string id = text[TestIdPrefix.Length..].Trim();
         if (id.Length is 0)
@@ -192,12 +210,12 @@ public static class AddressResolver
 
         string concrete = "internal:testid=[data-testid=\"" + Escape(id) + "\" s]";
         ILocator locator = frame.Locator(concrete);
-        int count = await locator.CountAsync().ConfigureAwait(false);
+        int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
         return Ok(locator, text, concrete, count);
     }
 
     // The address of a selector: css:#desc.
-    private static async Task<AddressResolution> CssAsync(IFrame frame, string text)
+    private static async Task<AddressResolution> CssAsync(IFrame frame, string text, CancellationToken cancellationToken)
     {
         string selector = text[CssPrefix.Length..].Trim();
         if (selector.Length is 0)
@@ -206,13 +224,17 @@ public static class AddressResolver
         }
 
         ILocator locator = frame.Locator(selector);
-        int count = await locator.CountAsync().ConfigureAwait(false);
+        int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
         return Ok(locator, text, "css=" + selector, count);
     }
 
     // The address of a reference of the last find or tree: ref:e12. Without a session
     // there is no table of references.
-    private static async Task<AddressResolution> RefAsync(IFrame frame, string text, HostSession? session)
+    private static async Task<AddressResolution> RefAsync(
+        IFrame frame,
+        string text,
+        HostSession? session,
+        CancellationToken cancellationToken)
     {
         string reference = text[RefPrefix.Length..].Trim();
         if (session is null)
@@ -227,7 +249,7 @@ public static class AddressResolver
         }
 
         ILocator locator = frame.Locator(selector);
-        int count = await locator.CountAsync().ConfigureAwait(false);
+        int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
         return Ok(locator, text, selector, count);
     }
 
