@@ -120,6 +120,42 @@ public sealed class ParkedReplayFrameTests(ParkedCoreLab fixture) : IClassFixtur
         await run.Test.ExpectGetAsync("p\"top\"", "css:#who");
     }
 
+    // The frame moves to another origin while a step waits for an element only the document of that origin has: the
+    // step fails with the line of the host, frame cross-origin; a tree step writes no received file and compares nothing.
+    [Theory]
+    [InlineData("get")]
+    [InlineData("tree")]
+    public async Task Frame_ThatMovesToAnotherOriginDuringAStep_FailsItWithFrameCrossOriginAsync(string step)
+    {
+        string directory = Directory.CreateTempSubdirectory("uct-frame-").FullName;
+        try
+        {
+            await using ParkedRun run = await ParkedRun.StartAsync(_world);
+            await run.Test.OpenAsync(FixtureServer.FramesMovePath);
+            await run.Test.FrameAsync("#m");
+            await run.Test.ActAsync("css:#later");
+
+            string message = await ParkedAssert.FailureAsync(async () =>
+            {
+                if (step is "get")
+                {
+                    await run.Test.ExpectGetAsync("p\"there\"", "css:#there");
+                }
+                else
+                {
+                    await run.Test.ExpectTreeAsync("css:#there", "step1", Path.Combine(directory, "Steps.cs"));
+                }
+            });
+
+            Assert.Equal("frame cross-origin: css:#there", message);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // Before an open there is no page to switch in.
     [Fact]
     public async Task Frame_BeforeOpen_FailsWithNoPageAsync()

@@ -65,6 +65,13 @@ public sealed class FindCommand : BrowserCommand
             .FindAsync(frame, text)
             .ConfigureAwait(false);
 
+        // Matches read while the frame went, or moved to another origin, are not given and
+        // give no references.
+        if (FrameScope.Refusal(frame, text) is { } moved)
+        {
+            return moved;
+        }
+
         // The table of the session holds the references of these matches, and only of
         // them: the table is replaced by every find.
         SnapshotSearch.Publish(session, matches);

@@ -105,6 +105,74 @@ internal static class FramesLab
         "on('focus-embed',function(){document.getElementById('emb').focus();});" +
         "})();</script></body></html>";
 
+    private const string ScopePage =
+        "<!doctype html><html><head><title>frames scope</title></head><body><p id=\"who\">scope</p>" +
+        "<iframe id=\"dup\" src=\"" + FixtureServer.FramesDocPath + "mine\"></iframe>" +
+        "<iframe id=\"walled\"></iframe>" +
+        "<script>document.getElementById('walled').src='http://localhost:'+location.port+'" + FixtureServer.FramesWalledPath + "';</script>" +
+        "</body></html>";
+
+    private const string WalledPage =
+        "<!doctype html><html><head><title>frames walled</title></head><body><p id=\"who\">walled</p>" +
+        "<iframe id=\"dup\" src=\"" + FixtureServer.FramesDocPath + "theirs\"></iframe>" +
+        "<iframe id=\"only\" name=\"hidden\" src=\"" + FixtureServer.FramesDocPath + "only\"></iframe>" +
+        "<iframe id=\"inblank\" srcdoc=\"<p id='who'>srcdoc</p>\"></iframe>" +
+        "<iframe id=\"inempty\"></iframe>" +
+        "</body></html>";
+
+    private const string InheritPage =
+        "<!doctype html><html><head><title>frames inherit</title></head><body><p id=\"who\">inherit</p>" +
+        "<iframe id=\"blob\"></iframe>" +
+        "<script>var b=new Blob(['<p id=\"who\">blob</p>'],{type:'text/html'});document.getElementById('blob').src=URL.createObjectURL(b);</script>" +
+        "</body></html>";
+
+    private const string HashedPage =
+        "<!doctype html><html><head><title>frames hashed</title></head><body><p id=\"who\">hashed</p>" +
+        "<iframe id=\"plain\" src=\"" + FixtureServer.FramesDocPath + "plain\"></iframe>" +
+        "<script>(function(){" +
+        "var h=document.createElement('iframe');h.id='hashed';" +
+        "h.addEventListener('load',function(){var d=h.contentDocument;if(d&&d.body&&!d.getElementById('who')){d.body.innerHTML='<p id=\"who\">blank</p>';}});" +
+        "h.src='about:blank#x';document.body.appendChild(h);" +
+        "})();</script></body></html>";
+
+    private const string MovePage =
+        "<!doctype html><html><head><title>frames move</title></head><body><p id=\"who\">move</p>" +
+        "<iframe id=\"m\" name=\"mn\" src=\"" + FixtureServer.FramesMoverPath + "\"></iframe></body></html>";
+
+    private const string MoverPage =
+        "<!doctype html><html><head><title>frames mover</title></head><body><p id=\"who\">mover</p>" +
+        "<button id=\"later\" type=\"button\">Later</button>" +
+        "<script>document.getElementById('later').addEventListener('click',function(){setTimeout(function(){" +
+        "location.href='http://localhost:'+location.port+'" + FixtureServer.FramesElsewherePath + "';},1000);});</script>" +
+        "</body></html>";
+
+    private const string ElsewherePage =
+        "<!doctype html><html><head><title>frames elsewhere</title></head><body><p id=\"who\">elsewhere</p>" +
+        "<p id=\"there\">there</p></body></html>";
+
+    private const string NamedPage =
+        "<!doctype html><html><head><title>frames named</title></head><body><p id=\"who\">named</p>" +
+        "<iframe id=\"r\" name=\"rn\" src=\"" + FixtureServer.FramesRenamePath + "\"></iframe>" +
+        "<iframe id=\"r2\" src=\"" + FixtureServer.FramesRenamePath + "\"></iframe></body></html>";
+
+    private const string RenamePage =
+        "<!doctype html><html><head><title>frames rename</title></head><body>" +
+        "<script>window.name='self';location.replace('" + FixtureServer.FramesDocPath + "renamed');</script></body></html>";
+
+    private const string BusyPage =
+        "<!doctype html><html><head><title>frames busy</title></head><body><p id=\"who\">busy</p>" +
+        "<iframe id=\"b\" src=\"" + FixtureServer.FramesBusyDocPath + "\"></iframe></body></html>";
+
+    private const string BusyDocPage =
+        "<!doctype html><html><head><title>frames busy doc</title></head><body><p id=\"who\">busy doc</p>" +
+        "<button id=\"block\" type=\"button\">Block</button>" +
+        "<button id=\"freeze\" type=\"button\">Freeze</button>" +
+        "<iframe id=\"inb\" src=\"" + FixtureServer.FramesDocPath + "inb\"></iframe>" +
+        "<script>(function(){function busy(ms){setTimeout(function(){var t=Date.now();while(Date.now()-t<ms){}},300);}" +
+        "document.getElementById('block').addEventListener('click',function(){busy(3000);});" +
+        "document.getElementById('freeze').addEventListener('click',function(){busy(8000);});" +
+        "})();</script></body></html>";
+
     // The longest the server holds the new document of the race back.
     private const int MaxHold = 3000;
 
@@ -121,22 +189,7 @@ internal static class FramesLab
             return false;
         }
 
-        string? page = path switch
-        {
-            FixtureServer.FramesPath => TopPage,
-            FixtureServer.FramesNestPath => NestPage,
-            FixtureServer.FramesOuterPath => OuterPage,
-            FixtureServer.FramesTwicePath => TwicePage,
-            FixtureServer.FramesFarPath => FarPage,
-            FixtureServer.FramesLatePath => LatePage,
-            FixtureServer.FramesSlowPath => SlowPage,
-            FixtureServer.FramesRacePath => RacePage,
-            FixtureServer.FramesRemountPath => RemountPage,
-            FixtureServer.FramesHoldersPath => HoldersPage,
-            FixtureServer.FramesHolderPath => HolderPage,
-            _ when path.StartsWith(FixtureServer.FramesDocPath, StringComparison.Ordinal) => DocPage(Name(path[FixtureServer.FramesDocPath.Length..])),
-            _ => null,
-        };
+        string? page = PageOf(path);
         if (page is not null)
         {
             await Html(context).WriteAsync(page, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
@@ -170,6 +223,38 @@ internal static class FramesLab
                     return false;
                 }
         }
+    }
+
+    // The HTML of a page of the lab; null for a path that is no page.
+    private static string? PageOf(string path)
+    {
+        return path switch
+        {
+            FixtureServer.FramesPath => TopPage,
+            FixtureServer.FramesNestPath => NestPage,
+            FixtureServer.FramesOuterPath => OuterPage,
+            FixtureServer.FramesTwicePath => TwicePage,
+            FixtureServer.FramesFarPath => FarPage,
+            FixtureServer.FramesLatePath => LatePage,
+            FixtureServer.FramesSlowPath => SlowPage,
+            FixtureServer.FramesRacePath => RacePage,
+            FixtureServer.FramesRemountPath => RemountPage,
+            FixtureServer.FramesHoldersPath => HoldersPage,
+            FixtureServer.FramesHolderPath => HolderPage,
+            FixtureServer.FramesScopePath => ScopePage,
+            FixtureServer.FramesWalledPath => WalledPage,
+            FixtureServer.FramesInheritPath => InheritPage,
+            FixtureServer.FramesHashedPath => HashedPage,
+            FixtureServer.FramesMovePath => MovePage,
+            FixtureServer.FramesMoverPath => MoverPage,
+            FixtureServer.FramesElsewherePath => ElsewherePage,
+            FixtureServer.FramesNamedPath => NamedPage,
+            FixtureServer.FramesRenamePath => RenamePage,
+            FixtureServer.FramesBusyPath => BusyPage,
+            FixtureServer.FramesBusyDocPath => BusyDocPage,
+            _ when path.StartsWith(FixtureServer.FramesDocPath, StringComparison.Ordinal) => DocPage(Name(path[FixtureServer.FramesDocPath.Length..])),
+            _ => null,
+        };
     }
 
     // The document of a frame of the given name.

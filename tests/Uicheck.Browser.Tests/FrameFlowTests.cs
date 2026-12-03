@@ -561,15 +561,15 @@ public sealed partial class FrameFlowTests(LoggedInLab fixture) : IClassFixture<
 
     // ---- the list of the frames ----
 
-    // Every frame below the top, in tree order, each after the frame that holds it; the id and the name of its frame
-    // element (a frame without a name of its own is named by its id), - for none; the current one marked.
+    // Every frame below the top, in tree order, each after the frame that holds it; the id and the name attributes of its
+    // frame element, - for none (a frame element with an id and no name shows name=-); the current one marked.
     [Fact]
     public async Task Frames_ListsTheFramesInTreeOrder_AndMarksTheCurrentOneAsync()
     {
         const string s = "frames-list";
         await OpenAsync(s, FixtureServer.FramesNestPath, "nest");
         string deep = "depth=2 id=p\"inner\" name=p\"deep\" " + Doc("deep");
-        string outer = "depth=1 id=p\"outer\" name=p\"outer\" " + Origin(_lab) + FixtureServer.FramesOuterPath;
+        string outer = "depth=1 id=p\"outer\" name=- " + Origin(_lab) + FixtureServer.FramesOuterPath;
         string anon = "depth=1 id=- name=- " + Doc("anon");
 
         HostReply atTop = await AskAsync(s, "frames");
@@ -587,7 +587,7 @@ public sealed partial class FrameFlowTests(LoggedInLab fixture) : IClassFixture<
     {
         const string s = "frames-list-current-gone";
         await OpenAsync(s, FixtureServer.FramesNestPath, "nest");
-        string outer = "depth=1 id=p\"outer\" name=p\"outer\" " + Origin(_lab) + FixtureServer.FramesOuterPath;
+        string outer = "depth=1 id=p\"outer\" name=- " + Origin(_lab) + FixtureServer.FramesOuterPath;
         string anon = "depth=1 id=- name=- " + Doc("anon");
         await SwitchAsync(s, "#inner", "frame #inner " + Doc("deep"));
         Assert.Equal("clicked css:#leave", (await AskAsync(s, "act", "css:#leave")).Line);
@@ -607,7 +607,7 @@ public sealed partial class FrameFlowTests(LoggedInLab fixture) : IClassFixture<
     {
         const string s = "frames-list-other-gone";
         await OpenAsync(s, FixtureServer.FramesNestPath, "nest");
-        string outer = "depth=1 id=p\"outer\" name=p\"outer\" " + Origin(_lab) + FixtureServer.FramesOuterPath;
+        string outer = "depth=1 id=p\"outer\" name=- " + Origin(_lab) + FixtureServer.FramesOuterPath;
         string anon = "depth=1 id=- name=- " + Doc("anon");
         await SwitchAsync(s, "#inner", "frame #inner " + Doc("deep"));
 
@@ -633,7 +633,7 @@ public sealed partial class FrameFlowTests(LoggedInLab fixture) : IClassFixture<
         HostReply frames = await AskAsync(s, "frames");
 
         Assert.Equal(
-            ("2 frames: depth=1 id=p\"near\" name=p\"near\" " + Doc("near") + "; depth=1 id=p\"far\" name=p\"far\" " + Far + FixtureServer.FramesDocPath + "far", 0),
+            ("2 frames: depth=1 id=p\"near\" name=- " + Doc("near") + "; depth=1 id=p\"far\" name=- " + Far + FixtureServer.FramesDocPath + "far", 0),
             (frames.Line, frames.Code));
     }
 

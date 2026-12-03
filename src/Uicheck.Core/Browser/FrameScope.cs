@@ -31,9 +31,13 @@ internal static class FrameScope
     /// </summary>
     internal const string CurrentGone = "current frame gone";
 
-    // The documents of a frame that take the origin of the document that made them.
+    // The documents of a frame that take the origin of the document that made them: exactly
+    // these, never one followed by a fragment or a query.
     private const string Blank = "about:blank";
     private const string Srcdoc = "about:srcdoc";
+
+    // The scheme of a URL of a blob: the origin of the document that made it follows it.
+    private const string BlobScheme = "blob:";
 
     /// <summary>
     /// A copy of a list of frames of the browser, whose events change the list meanwhile: a copy
@@ -106,22 +110,56 @@ internal static class FrameScope
         !IsTop(frame) && frame.IsDetached && session.Page is { IsClosed: false };
 
     /// <summary>
-    /// Tells whether the document of a frame is on the origin of the document of its page: an
-    /// empty document and a document of the frame element's own text take the origin of the
-    /// document that made them.
+    /// Tells whether the document of a frame is on the origin of the document of its page: the
+    /// main frame is; any other frame only when it and every frame that holds it up to the main
+    /// frame are. An empty document (no URL, or exactly <c>about:blank</c>) and a document of the
+    /// frame element's own text (exactly <c>about:srcdoc</c>) take the origin of the frame that
+    /// holds them. Either one followed by a fragment or a query is on no origin of the page: the
+    /// driver gets no script context for such a document, and a read in it would never end. A
+    /// blob is on the origin its URL names after <c>blob:</c>. A URL that does not parse, and a
+    /// blob whose origin is opaque, are on no origin of the page. Nothing of the page is evaluated: the URLs of the frames and their
+    /// parents decide.
     /// </summary>
     /// <param name="frame">The frame.</param>
     /// <returns>True when both are on one origin.</returns>
     internal static bool SameOrigin(IFrame frame)
     {
-        string url = frame.Url;
-        if (string.Equals(url, Blank, StringComparison.Ordinal) || string.Equals(url, Srcdoc, StringComparison.Ordinal))
+        Uri? top = null;
+        for (IFrame current = frame; current.ParentFrame is { } parent; current = parent)
         {
-            return true;
+            string url = current.Url;
+            if (Inherits(url))
+            {
+                // The verdict of the frame that holds it: the walk goes on to that one.
+                continue;
+            }
+
+            top ??= Uri.TryCreate(frame.Page.MainFrame.Url, UriKind.Absolute, out Uri? main) ? main : null;
+            if (top is null || Own(url) is not { } own || !SiteOrigin.Same(own, top))
+            {
+                return false;
+            }
         }
 
-        return Uri.TryCreate(url, UriKind.Absolute, out Uri? own)
-            && Uri.TryCreate(frame.Page.MainFrame.Url, UriKind.Absolute, out Uri? top)
-            && SiteOrigin.Same(own, top);
+        return true;
+    }
+
+    // Tells whether a document of a frame takes the origin of the frame that holds it: an empty
+    // URL, exactly about:blank and exactly about:srcdoc. Followed by a fragment or a query they
+    // do not: the driver gets no script context for such a document, so a read in it would hang
+    // the host; it is refused as a URL of no origin of the page.
+    private static bool Inherits(string url)
+    {
+        return url.Length is 0
+            || string.Equals(url, Blank, StringComparison.Ordinal)
+            || string.Equals(url, Srcdoc, StringComparison.Ordinal);
+    }
+
+    // The URL whose origin a document of a frame is on: the URL itself, or for a blob the URL
+    // after blob:. Null when it does not parse.
+    private static Uri? Own(string url)
+    {
+        string named = url.StartsWith(BlobScheme, StringComparison.Ordinal) ? url[BlobScheme.Length..] : url;
+        return Uri.TryCreate(named, UriKind.Absolute, out Uri? own) ? own : null;
     }
 }

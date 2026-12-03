@@ -75,7 +75,8 @@ public sealed class TabCommand : BrowserCommand
 
         SiteProfile? profile = session.Context.Options.Profile;
         TimeProvider time = session.Context.Time;
-        return args[0] switch
+        Tab? before = browser.Tabs.Current;
+        Answer answer = args[0] switch
         {
             TabWords.New => await NewAsync(
                 browser.Tabs,
@@ -89,6 +90,16 @@ public sealed class TabCommand : BrowserCommand
             _ => await SwitchAsync(browser.Tabs, tab => browser.SwitchTo(tab), TabWords.Number(args[0])!.Value, profile, time, cancellationToken)
                 .ConfigureAwait(false),
         };
+
+        // The references of the last find or tree name elements of the page and the frame they
+        // came from: a command that leaves the current tab (a switch to another tab, a new tab, the
+        // close of the current one) lets them go. A switch to the current tab keeps them.
+        if (!ReferenceEquals(browser.Tabs.Current, before))
+        {
+            session.ResetRefs();
+        }
+
+        return answer;
     }
 
     /// <summary>

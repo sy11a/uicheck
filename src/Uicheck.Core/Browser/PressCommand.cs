@@ -285,7 +285,8 @@ public sealed class PressCommand : ElementCommand
         // and another pressed.
         if (!FrameScope.IsTop(frame) && await FocusAwayAsync(frame, cancellationToken).ConfigureAwait(false) is { } away)
         {
-            return away;
+            // The frame may have gone, or moved to another origin, while its focus was read.
+            return FrameScope.Refusal(frame, "press") ?? away;
         }
 
         // The element is named before the press: the press may move the focus (Tab) or leave
@@ -294,6 +295,13 @@ public sealed class PressCommand : ElementCommand
             .EvaluateAsync<string?>(DescribeScript, MaxPart)
             .WaitAsync(_describe, TimeProvider.System, cancellationToken)
             .ConfigureAwait(false);
+
+        // The frame may have gone, or moved to another origin, while the focus was read: the
+        // element read is not named, and no key is pressed.
+        if (FrameScope.Refusal(frame, "press") is { } moved)
+        {
+            return moved;
+        }
 
         // The script runs in the world of the page, which may change what it calls: a text
         // longer than the script can make is not read at all.

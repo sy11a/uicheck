@@ -11,7 +11,9 @@ namespace Uicheck.Core.Browser;
 /// never their content, each as <c>depth=1 id=p"x" name=p"x" &lt;url&gt;</c>, for example
 /// <c>2 frames: depth=1 id=p"x" name=p"x" &lt;url&gt; current; depth=2 id=- name=- &lt;url&gt;</c>.
 /// A frame follows the frame that holds it, one depth further. The id and the name of a frame
-/// element are page text, quoted; <c>-</c> when there is none. The frame the commands address is
+/// element are its attributes in the document that holds it, page text, quoted; <c>-</c> when there
+/// is none, and for a frame held by a frame on another origin than the page (they are text of that
+/// frame's document). The frame the commands address is
 /// marked <c>current</c>; a current frame that went is in no list, and the head says
 /// <c>current frame gone</c> after the count, for example <c>0 frames, current frame gone</c>.
 /// A page without frames answers <c>0 frames</c>, exit 0.
@@ -102,19 +104,16 @@ public sealed class FramesCommand : BrowserCommand
 
         IFrame? current = listing.Current;
         SiteProfile? profile = listing.Profile;
-        string? id;
+
+        // The id and the name are attributes of the frame element, in the document that holds
+        // it: of a frame held by a frame on another origin than the page, neither is read.
+        bool readable = frame.ParentFrame is { } parent && FrameScope.SameOrigin(parent);
+        (string? Id, string? Name) shown = (null, null);
         try
         {
-            IElementHandle element = await FrameCommand.BoundAsync(frame.FrameElementAsync(), listing.Start, cancellationToken)
-                .ConfigureAwait(false);
-            try
+            if (readable)
             {
-                id = await FrameCommand.BoundAsync(element.GetAttributeAsync("id"), listing.Start, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            finally
-            {
-                await FrameCommand.LetGoAsync(element, listing.Start).ConfigureAwait(false);
+                shown = await AttributesAsync(frame, listing, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (PlaywrightException) when (frame.IsDetached)
@@ -123,10 +122,30 @@ public sealed class FramesCommand : BrowserCommand
         }
 
         string item = string.Create(CultureInfo.InvariantCulture, $"depth={depth}")
-            + " id=" + Shown(id)
-            + " name=" + Shown(frame.Name)
+            + " id=" + Shown(shown.Id)
+            + " name=" + Shown(shown.Name)
             + " " + TabAnswers.Shown(frame.Url, profile);
         return ReferenceEquals(frame, current) ? item + " current" : item;
+    }
+
+    // The id and the name attributes of the frame element of a frame, read in the document that
+    // holds it, never the name the frame's own document may give itself; the element is let go.
+    private static async Task<(string? Id, string? Name)> AttributesAsync(IFrame frame, Listing listing, CancellationToken cancellationToken)
+    {
+        IElementHandle element = await FrameCommand.BoundAsync(frame.FrameElementAsync(), listing.Start, cancellationToken)
+            .ConfigureAwait(false);
+        try
+        {
+            string? id = await FrameCommand.BoundAsync(element.GetAttributeAsync("id"), listing.Start, cancellationToken)
+                .ConfigureAwait(false);
+            string? name = await FrameCommand.BoundAsync(element.GetAttributeAsync("name"), listing.Start, cancellationToken)
+                .ConfigureAwait(false);
+            return (id, name);
+        }
+        finally
+        {
+            await FrameCommand.LetGoAsync(element, listing.Start).ConfigureAwait(false);
+        }
     }
 
     // An id or a name of a frame element as the answer shows it: page text, quoted; - for none.

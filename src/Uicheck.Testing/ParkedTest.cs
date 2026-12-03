@@ -253,6 +253,7 @@ public abstract class ParkedTest : PageTest
                         site.Layer,
                         "set",
                         args,
+                        reads: false,
                         async resolved => await SetCommand.WriteAsync(resolved, args).ConfigureAwait(false),
                         cancellationToken)
                     .ConfigureAwait(false))
@@ -277,6 +278,7 @@ public abstract class ParkedTest : PageTest
                     site.Layer,
                     "act",
                     args,
+                    reads: false,
                     async resolved => await ActCommand.ClickAsync(resolved).ConfigureAwait(false),
                     cancellationToken)
                 .ConfigureAwait(false))
@@ -312,6 +314,7 @@ public abstract class ParkedTest : PageTest
                             site.Layer,
                             "press",
                             [args[1], args[0]],
+                            reads: false,
                             async resolved => await PressCommand.PressOnAsync(resolved, args[0], cancellationToken).ConfigureAwait(false),
                             cancellationToken)
                         .ConfigureAwait(false)
@@ -380,6 +383,7 @@ public abstract class ParkedTest : PageTest
                     site.Layer,
                     "get",
                     args,
+                    reads: true,
                     async resolved => await GetCommand.AnswerAsync(resolved).ConfigureAwait(false),
                     cancellationToken)
                 .ConfigureAwait(false))
@@ -511,6 +515,7 @@ public abstract class ParkedTest : PageTest
                     site.Layer,
                     "shot",
                     [address],
+                    reads: true,
                     async resolved =>
                     {
                         // The picture as the shot command takes it: the PNG of the element.
@@ -567,10 +572,13 @@ public abstract class ParkedTest : PageTest
 
         ParkedSite site = Opened();
         ParkedBaseline files = ParkedBaseline.Of(GetType().Name, baseline, sourceFile, ".tree", ".yml");
-        ILocator region = await RegionAsync(site, address).ConfigureAwait(false);
+        IFrame frame = CurrentFrame();
+        ILocator region = await RegionAsync(site, frame, address).ConfigureAwait(false);
         if (!files.HasVerified())
         {
-            files.WriteReceived(await SettledAsync(region).ConfigureAwait(false));
+            string settled = await SettledAsync(region).ConfigureAwait(false);
+            Readable(frame, address);
+            files.WriteReceived(settled);
             throw ParkedSite.Failed(files.NoBaseline);
         }
 
@@ -581,7 +589,9 @@ public abstract class ParkedTest : PageTest
             throw ParkedSite.Failed("bad baseline: " + files.VerifiedName);
         }
 
-        if (await DifferenceAsync(region, expected).ConfigureAwait(false) is { } received)
+        string? difference = await DifferenceAsync(region, expected).ConfigureAwait(false);
+        Readable(frame, address);
+        if (difference is { } received)
         {
             files.WriteReceived(received);
             throw ParkedSite.Failed("tree differs: baseline=" + files.Stem);
@@ -590,8 +600,22 @@ public abstract class ParkedTest : PageTest
         files.DeleteReceived();
     }
 
+    // The snapshots of a tree step are taken from a frame that may still be read, as the tree
+    // command takes them: one that went, or moved to another origin, while they were taken fails
+    // the step with the answer of the tree command: nothing of them is written, and their
+    // comparison decides nothing.
+    private static void Readable(IFrame frame, string address)
+    {
+        if (TreeCommand.FrameRefusal(frame, address) is not { } refused)
+        {
+            return;
+        }
+
+        throw ParkedSite.Failed(refused.Line);
+    }
+
     // The region of a tree step, resolved and waited for as the tree command does.
-    private async Task<ILocator> RegionAsync(ParkedSite site, string address)
+    private static async Task<ILocator> RegionAsync(ParkedSite site, IFrame frame, string address)
     {
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
         ILocator? region = null;
@@ -599,7 +623,7 @@ public abstract class ParkedTest : PageTest
             "tree",
             async () => await TreeCommand
                 .RunOnPageAsync(
-                    CurrentFrame(),
+                    frame,
                     site.Layer,
                     address,
                     resolved =>

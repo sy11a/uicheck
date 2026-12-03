@@ -65,8 +65,9 @@ public sealed class OpenCommand : BrowserCommand
     // nothing in the top document: they go.
     private static Action TopOf(HostSession session) => () => Top(session);
 
-    // Sets the current tab of the session at the main frame of its page (see TopOf).
-    private static void Top(HostSession session)
+    // Sets the current tab of the session at the main frame of its page (see TopOf); the top
+    // command does the same at the start of a plan run and of a second route of a check.
+    internal static void Top(HostSession session)
     {
         if (session.Browser is not SessionBrowser { Tabs: { Current: { } tab } tabs }
             || tabs.FrameOf(tab) is null

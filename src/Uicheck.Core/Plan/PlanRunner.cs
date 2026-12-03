@@ -13,6 +13,9 @@ public sealed class PlanRunner
 {
     private readonly CompiledPlan _plan;
     private readonly IPlanHost _host;
+
+    // The answer of TopAsync when the run was stopped from outside while the host was asked.
+    private static readonly HostReply _stoppedTop = new(Reason.Stopped, (int)ExitCode.Timeout);
     private readonly TimeProvider _time;
     private readonly IAskStore? _asks;
     private readonly List<StepRecord> _records = [];
@@ -70,8 +73,21 @@ public sealed class PlanRunner
         ArgumentNullException.ThrowIfNull(time);
 
         PlanRunner runner = new(plan, host, time, asks) { _afterStep = afterStep };
+
+        // A run from its first step starts at the main frame of the current tab; a resumed run
+        // (--from) goes on in the tab and the frame the session is in.
+        HostReply? notTop = plan.From is null ? await runner.TopAsync(cancellationToken).ConfigureAwait(false) : null;
+
         long start = time.GetTimestamp();
-        await runner.MainAsync(start, cancellationToken).ConfigureAwait(false);
+        if (notTop is null)
+        {
+            await runner.MainAsync(start, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await runner.NotTopAsync(notTop, cancellationToken).ConfigureAwait(false);
+        }
+
         await runner.AfterStepAsync(record: null, cancellationToken).ConfigureAwait(false);
 
         if (afterMain is not null && !runner._siteGone && !cancellationToken.IsCancellationRequested)
@@ -79,6 +95,8 @@ public sealed class PlanRunner
             await afterMain(runner, [.. runner._records], cancellationToken).ConfigureAwait(false);
         }
 
+        // The evidence and the cleanup each start at the main frame of the current tab, in every
+        // run (see SideAsync), whatever frame the main phases or second routes left current.
         await runner.SideAsync(plan.Evidence, start + runner._pausedTicks, plan.RunTime, cancellationToken).ConfigureAwait(false);
 
         // When no step of pre and steps passed and no write of theirs was sent, nothing ran
@@ -100,16 +118,38 @@ public sealed class PlanRunner
             plan, runner._records, runner._warnings, runner._build, (long)time.GetElapsedTime(start).TotalMilliseconds);
     }
 
+    // The steps of the main phases: pre (not on a resume), then steps from the resumed one.
+    private IEnumerable<PlanStep> MainSteps()
+    {
+        IEnumerable<PlanStep> pre = _plan.From is null ? _plan.Pre : [];
+        IEnumerable<PlanStep> steps = _plan.From is { } from
+            ? _plan.Steps.SkipWhile(step => !string.Equals(step.Id, from, StringComparison.Ordinal))
+            : _plan.Steps;
+        return pre.Concat(steps);
+    }
+
+    // The main phases of a run whose host did not set it at the top (notTop, its reply): no step
+    // is sent. The first step is recorded with that reply as the error of a host that could not
+    // take it, or as interrupted when the run was stopped from outside meanwhile; the others are
+    // stopped.
+    private async Task NotTopAsync(HostReply notTop, CancellationToken cancellationToken)
+    {
+        bool first = true;
+        foreach (PlanStep step in MainSteps())
+        {
+            StepRecord unsent = first ? Unsent(step, notTop) : Skipped(step, Reason.Stopped);
+            first = false;
+            _records.Add(unsent);
+            await AfterStepAsync(unsent, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     // The main phases: pre (not on a resume), then steps from the resumed one.
     private async Task MainAsync(long start, CancellationToken cancellationToken)
     {
         string? stop = null;
         int errors = 0;
-        IEnumerable<PlanStep> pre = _plan.From is null ? _plan.Pre : [];
-        IEnumerable<PlanStep> steps = _plan.From is { } from
-            ? _plan.Steps.SkipWhile(step => !string.Equals(step.Id, from, StringComparison.Ordinal))
-            : _plan.Steps;
-        foreach (PlanStep step in pre.Concat(steps))
+        foreach (PlanStep step in MainSteps())
         {
             if (stop is null && _time.GetElapsedTime(start + _pausedTicks) >= _plan.RunTime)
             {
@@ -118,14 +158,7 @@ public sealed class PlanRunner
 
             if (stop is not null)
             {
-                // The steps the run time left out weigh as a timeout of the run.
-                StepRecord skipped = new()
-                {
-                    Step = step,
-                    Status = StepStatus.Skipped,
-                    Why = stop,
-                    Severity = stop is "run-time" ? (int)ExitCode.Timeout : 0,
-                };
+                StepRecord skipped = Skipped(step, stop);
                 _records.Add(skipped);
                 await AfterStepAsync(skipped, cancellationToken).ConfigureAwait(false);
                 continue;
@@ -223,6 +256,9 @@ public sealed class PlanRunner
         };
     }
 
+    // Tells whether a step of the main phases was sent: a main phase that sent none never started.
+    internal bool MainStarted => _records.Exists(record => record.IsMain && record.Polls > 0);
+
     // A runner of the plan in another session of the host, with no record and no ask: the reopen
     // route of a check runs the plan's first open and its reads there.
     internal static PlanRunner For(CompiledPlan plan, IPlanHost host, TimeProvider time)
@@ -260,6 +296,94 @@ public sealed class PlanRunner
         return records;
     }
 
+    // A second route of a check: the steps of the route (RouteAsync) from the main frame of the
+    // current tab of the session. An evidence shot of a check is no route: it runs through
+    // RouteAsync alone, in the frame the plan is in, and never moves it.
+    // A route whose session the host did not set at the top runs no step: every step is stopped;
+    // when the run was stopped from outside meanwhile, its first step is interrupted.
+    internal async Task<IReadOnlyList<StepRecord>> SecondRouteAsync(IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        HostReply? notTop = await TopAsync(cancellationToken).ConfigureAwait(false);
+        if (ReferenceEquals(notTop, _stoppedTop))
+        {
+            return StoppedAt(steps);
+        }
+
+        if (notTop is not null)
+        {
+            return [.. steps.Select(step => StepRecord.Skipped(step, Reason.Stopped))];
+        }
+
+        return await RouteAsync(steps, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The records of steps whose first one the run was stopped at from outside before it was
+    // sent: that one is interrupted (the run ends as for a stop during a step: nothing more is
+    // sent, the result is still written), the others are stopped.
+    private List<StepRecord> StoppedAt(IReadOnlyList<PlanStep> steps)
+    {
+        List<StepRecord> records = [];
+        foreach (PlanStep step in steps)
+        {
+            records.Add(records.Count is 0 ? Interrupted(step, _time.GetTimestamp(), polls: 0) : StepRecord.Skipped(step, Reason.Stopped));
+        }
+
+        return records;
+    }
+
+    // The record of the first step of a run, never sent, whose host did not set it at the top.
+    private StepRecord Unsent(PlanStep step, HostReply notTop) =>
+        ReferenceEquals(notTop, _stoppedTop) ? Interrupted(step, _time.GetTimestamp(), polls: 0) : NotTop(step, notTop);
+
+    // A run from its first step, every second route of a check, and the evidence and the cleanup
+    // of every run start at the main frame of the current tab of their session, never in a frame
+    // an earlier command left current. It is no step and no record. Null when the host did it;
+    // otherwise the reply that says why not: a reply other than exit 0, or, for a failure of the
+    // request that is not a stop of the run, the answer of a command that failed (exit 3). No
+    // step is then sent in that frame. A stop of the run from outside meanwhile answers
+    // _stoppedTop: the run ends as for a stop during a step.
+    private async Task<HostReply?> TopAsync(CancellationToken cancellationToken)
+    {
+        HostReply reply;
+        try
+        {
+            reply = await _host.TopAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return _stoppedTop;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return new HostReply("command failed: " + PlanContract.TopCommand, (int)ExitCode.Unavailable);
+        }
+
+        return reply.Code is (int)ExitCode.Ok ? null : reply;
+    }
+
+    // The record of a main step the run left out: the steps the run time left out weigh as a
+    // timeout of the run.
+    private static StepRecord Skipped(PlanStep step, string why)
+    {
+        return new StepRecord
+        {
+            Step = step,
+            Status = StepStatus.Skipped,
+            Why = why,
+            Severity = why is "run-time" ? (int)ExitCode.Timeout : 0,
+        };
+    }
+
+    // The record of the first step of a run whose host did not set it at the top: the step was not
+    // sent, and the reply of the host is its answer, an error named as an exit the step did not
+    // expect is named (whatever the step expects: nothing was read).
+    private StepRecord NotTop(PlanStep step, HostReply reply)
+    {
+        StepVerdict verdict = StepVerdict.Error(Reason.Of(reply.Code, reply.Line, _plan.InCheck) ?? Reason.Site);
+        return Record(step, verdict, reply, reply.Line, _time.GetTimestamp(), polls: 0, ranOut: false);
+    }
+
     // The screen of a step: the address of the plan's last open before it, in the order of pre
     // and steps, up to its '?'; empty when there is none. Plan text, never page text.
     private string Screen(PlanStep step) => ScreenOf(_plan, step);
@@ -291,6 +415,24 @@ public sealed class PlanRunner
     private async Task SideAsync(
         IReadOnlyList<PlanStep> steps, long start, TimeSpan limit, CancellationToken cancellationToken)
     {
+        // The phase starts at the main frame of the current tab; a host that did not set it there
+        // runs no step of the phase: each is stopped, a warning (the first is interrupted when the
+        // run was stopped from outside meanwhile).
+        if (steps.Count > 0 && !_siteGone && _time.GetElapsedTime(start) < limit
+            && await TopAsync(cancellationToken).ConfigureAwait(false) is { } notTop)
+        {
+            IReadOnlyList<StepRecord> unsent = ReferenceEquals(notTop, _stoppedTop)
+                ? StoppedAt(steps)
+                : [.. steps.Select(step => StepRecord.Skipped(step, Reason.Stopped))];
+            foreach (StepRecord record in unsent)
+            {
+                _records.Add(record);
+                _warnings.Add(PhaseName(record.Step.Phase) + " " + record.Step.Id + " " + Status(record.Status) + " " + record.Why);
+            }
+
+            return;
+        }
+
         foreach (PlanStep step in steps)
         {
             if (_siteGone || _time.GetElapsedTime(start) >= limit)
@@ -365,7 +507,8 @@ public sealed class PlanRunner
     }
 
     // The record of a step the run was stopped in from outside: nothing more runs, the result is
-    // still written. The step was sent: a write may have landed (the write guard counts it).
+    // still written. A step that was sent may have landed as a write (the write guard counts it);
+    // one stopped before it was sent (polls 0) did not.
     private StepRecord Interrupted(PlanStep step, long start, int polls)
     {
         _siteGone = true;

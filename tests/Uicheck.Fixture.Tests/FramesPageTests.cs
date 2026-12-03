@@ -51,6 +51,17 @@ public sealed class FramesPageTests : IAsyncLifetime
         Assert.Equal("/__frames/remount", FixtureServer.FramesRemountPath);
         Assert.Equal("/__frames/holders", FixtureServer.FramesHoldersPath);
         Assert.Equal("/__frames/holder", FixtureServer.FramesHolderPath);
+        Assert.Equal("/__frames/scope", FixtureServer.FramesScopePath);
+        Assert.Equal("/__frames/walled", FixtureServer.FramesWalledPath);
+        Assert.Equal("/__frames/inherit", FixtureServer.FramesInheritPath);
+        Assert.Equal("/__frames/hashed", FixtureServer.FramesHashedPath);
+        Assert.Equal("/__frames/move", FixtureServer.FramesMovePath);
+        Assert.Equal("/__frames/mover", FixtureServer.FramesMoverPath);
+        Assert.Equal("/__frames/elsewhere", FixtureServer.FramesElsewherePath);
+        Assert.Equal("/__frames/named", FixtureServer.FramesNamedPath);
+        Assert.Equal("/__frames/rename", FixtureServer.FramesRenamePath);
+        Assert.Equal("/__frames/busy", FixtureServer.FramesBusyPath);
+        Assert.Equal("/__frames/busy-doc", FixtureServer.FramesBusyDocPath);
     }
 
     [Theory]
@@ -67,6 +78,17 @@ public sealed class FramesPageTests : IAsyncLifetime
     [InlineData(FixtureServer.FramesRemountPath)]
     [InlineData(FixtureServer.FramesHoldersPath)]
     [InlineData(FixtureServer.FramesHolderPath)]
+    [InlineData(FixtureServer.FramesScopePath)]
+    [InlineData(FixtureServer.FramesWalledPath)]
+    [InlineData(FixtureServer.FramesInheritPath)]
+    [InlineData(FixtureServer.FramesHashedPath)]
+    [InlineData(FixtureServer.FramesMovePath)]
+    [InlineData(FixtureServer.FramesMoverPath)]
+    [InlineData(FixtureServer.FramesElsewherePath)]
+    [InlineData(FixtureServer.FramesNamedPath)]
+    [InlineData(FixtureServer.FramesRenamePath)]
+    [InlineData(FixtureServer.FramesBusyPath)]
+    [InlineData(FixtureServer.FramesBusyDocPath)]
     public async Task Pages_AreServedUncachedAsHtmlAsync(string path)
     {
         using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);
@@ -102,11 +124,40 @@ public sealed class FramesPageTests : IAsyncLifetime
     [InlineData(FixtureServer.FramesHolderPath, "<object id=\"obj\" type=\"text/html\" tabindex=\"0\" data=\"/__frames/doc/object\"></object><embed id=\"emb\" type=\"text/html\" tabindex=\"0\" src=\"/__frames/doc/embed\">")]
     [InlineData(FixtureServer.FramesHolderPath, "on('focus-object',function(){document.getElementById('obj').focus();});on('focus-embed',function(){document.getElementById('emb').focus();});")]
     [InlineData(FixtureServer.FramesHolderPath, "<p id=\"last\">none</p>")]
+    [InlineData(FixtureServer.FramesScopePath, "<p id=\"who\">scope</p><iframe id=\"dup\" src=\"/__frames/doc/mine\"></iframe><iframe id=\"walled\"></iframe>")]
+    [InlineData(FixtureServer.FramesScopePath, "document.getElementById('walled').src='http://localhost:'+location.port+'/__frames/walled';")]
+    [InlineData(FixtureServer.FramesWalledPath, "<iframe id=\"dup\" src=\"/__frames/doc/theirs\"></iframe><iframe id=\"only\" name=\"hidden\" src=\"/__frames/doc/only\"></iframe>")]
+    [InlineData(FixtureServer.FramesWalledPath, "<iframe id=\"inblank\" srcdoc=\"<p id='who'>srcdoc</p>\"></iframe><iframe id=\"inempty\"></iframe>")]
+    [InlineData(FixtureServer.FramesInheritPath, "<p id=\"who\">inherit</p><iframe id=\"blob\"></iframe>")]
+    [InlineData(FixtureServer.FramesInheritPath, "var b=new Blob(['<p id=\"who\">blob</p>'],{type:'text/html'});document.getElementById('blob').src=URL.createObjectURL(b);")]
+    [InlineData(FixtureServer.FramesHashedPath, "<p id=\"who\">hashed</p><iframe id=\"plain\" src=\"/__frames/doc/plain\"></iframe>")]
+    [InlineData(FixtureServer.FramesHashedPath, "d.body.innerHTML='<p id=\"who\">blank</p>';")]
+    [InlineData(FixtureServer.FramesHashedPath, "h.src='about:blank#x';document.body.appendChild(h);")]
+    [InlineData(FixtureServer.FramesMovePath, "<p id=\"who\">move</p><iframe id=\"m\" name=\"mn\" src=\"/__frames/mover\"></iframe>")]
+    [InlineData(FixtureServer.FramesMoverPath, "<p id=\"who\">mover</p><button id=\"later\" type=\"button\">Later</button>")]
+    [InlineData(FixtureServer.FramesMoverPath, "setTimeout(function(){location.href='http://localhost:'+location.port+'/__frames/elsewhere';},1000);")]
+    [InlineData(FixtureServer.FramesElsewherePath, "<p id=\"who\">elsewhere</p><p id=\"there\">there</p>")]
+    [InlineData(FixtureServer.FramesNamedPath, "<iframe id=\"r\" name=\"rn\" src=\"/__frames/rename\"></iframe><iframe id=\"r2\" src=\"/__frames/rename\"></iframe>")]
+    [InlineData(FixtureServer.FramesBusyPath, "<p id=\"who\">busy</p><iframe id=\"b\" src=\"/__frames/busy-doc\"></iframe>")]
+    [InlineData(FixtureServer.FramesBusyDocPath, "<button id=\"block\" type=\"button\">Block</button><button id=\"freeze\" type=\"button\">Freeze</button><iframe id=\"inb\" src=\"/__frames/doc/inb\"></iframe>")]
+    [InlineData(FixtureServer.FramesBusyDocPath, "function busy(ms){setTimeout(function(){var t=Date.now();while(Date.now()-t<ms){}},300);}")]
+    [InlineData(FixtureServer.FramesBusyDocPath, "document.getElementById('block').addEventListener('click',function(){busy(3000);});")]
+    [InlineData(FixtureServer.FramesBusyDocPath, "document.getElementById('freeze').addEventListener('click',function(){busy(8000);});")]
+    [InlineData(FixtureServer.FramesRenamePath, "<script>window.name='self';location.replace('/__frames/doc/renamed');</script>")]
     public async Task Page_HoldsWhatTheTestsUseAsync(string path, string part)
     {
         string html = await _http.GetStringAsync(Rel(path), Ct);
 
         Assert.Contains(part, html, StringComparison.Ordinal);
+    }
+
+    // The document a frame moves away from has no #there: an address of it is found only once the frame moved.
+    [Fact]
+    public async Task Mover_HasNoThereAsync()
+    {
+        string html = await _http.GetStringAsync(Rel(FixtureServer.FramesMoverPath), Ct);
+
+        Assert.DoesNotContain("id=\"there\"", html, StringComparison.Ordinal);
     }
 
     // The document of a frame shows its name: letters and digits, at most 16, in lower case; anything else is "x".

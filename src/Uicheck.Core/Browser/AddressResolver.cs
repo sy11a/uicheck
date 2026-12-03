@@ -79,7 +79,12 @@ public static class AddressResolver
 
         try
         {
-            return await SelectorAsync(frame, text, session, scoped, command, cancellationToken).ConfigureAwait(false);
+            AddressResolution resolution = await SelectorAsync(frame, text, session, scoped, command, cancellationToken)
+                .ConfigureAwait(false);
+
+            // The frame may have gone, or moved to another origin, while the address was read:
+            // what was read there is not given.
+            return FrameScope.Refusal(frame, text) is { } moved ? Failure(moved.Line, moved.Code) : resolution;
         }
         catch (PlaywrightException exception) when (SelectorError.IsInvalidSelector(exception) && !page.IsClosed)
         {
@@ -239,6 +244,14 @@ public static class AddressResolver
     {
         IPage page = frame.Page;
         IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch.FindAsync(frame, text).ConfigureAwait(false);
+
+        // The matches of a frame that went, or moved to another origin, while it was read give
+        // no references.
+        if (FrameScope.Refusal(frame, text) is { } moved)
+        {
+            return Failure(moved.Line, moved.Code);
+        }
+
         if (session is not null)
         {
             SnapshotSearch.Publish(session, matches);

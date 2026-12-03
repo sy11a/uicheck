@@ -28,6 +28,12 @@ public static class PlanContract
     public const int MaxResultBytes = 64 * 1024;
 
     /// <summary>
+    /// The command of the host that sets the current tab of the session at the main frame of its
+    /// page before a run or a second route of a check takes its first step; never a step.
+    /// </summary>
+    public const string TopCommand = "top";
+
+    /// <summary>
     /// The prefix of the session of a plan: the session is <c>plan-&lt;id&gt;</c>.
     /// </summary>
     public const string SessionPrefix = "plan-";

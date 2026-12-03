@@ -65,8 +65,10 @@ public abstract class ElementCommand : BrowserCommand
         }
 
         return await RunResolvedAsync(
+            frame,
             resolution,
             args[0],
+            ReadsTab,
             async address => await RunElementAsync(address, args, session, cancellationToken).ConfigureAwait(false))
             .ConfigureAwait(false);
     }
@@ -82,6 +84,8 @@ public abstract class ElementCommand : BrowserCommand
     /// <param name="layer">The layer of the site; null when the site has none.</param>
     /// <param name="command">The name of the command.</param>
     /// <param name="args">The arguments of the command: the address first.</param>
+    /// <param name="reads">True when the work reads the element (its answer is data of the
+    /// frame); false when it acts on it.</param>
     /// <param name="work">The work of the command on the element.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the command.</returns>
@@ -91,6 +95,7 @@ public abstract class ElementCommand : BrowserCommand
         ISiteLayer? layer,
         string command,
         IReadOnlyList<string> args,
+        bool reads,
         Func<Address, Task<Answer>> work,
         CancellationToken cancellationToken)
     {
@@ -113,7 +118,7 @@ public abstract class ElementCommand : BrowserCommand
             return OneArgument(command);
         }
 
-        return await RunResolvedAsync(resolution, args[0], work).ConfigureAwait(false);
+        return await RunResolvedAsync(frame, resolution, args[0], reads, work).ConfigureAwait(false);
     }
 
     // The usage failure of a command with more arguments than the direct answer of the
@@ -122,10 +127,15 @@ public abstract class ElementCommand : BrowserCommand
         new(command + " takes one argument for this address", ExitCode.Usage);
 
     // The work on a resolved address: the direct answer of the layer, the failure of the
-    // address, or the work on the first element once it is there.
+    // address, or the work on the first element once it is there. The frame may go, or move to
+    // another origin, while the element is waited for and while it is read: the work runs only
+    // in a frame that may still be read, and what a read took from a frame that may no longer be
+    // read is not given. A work that acts keeps its own answer: it says what it did.
     private static async Task<Answer> RunResolvedAsync(
+        IFrame frame,
         AddressResolution resolution,
         string text,
+        bool reads,
         Func<Address, Task<Answer>> work)
     {
         if (resolution.Direct is { } direct)
@@ -141,12 +151,22 @@ public abstract class ElementCommand : BrowserCommand
         Answer? missing = await AddressResolver
             .WaitAsync(address.Locator, address.Logical)
             .ConfigureAwait(false);
+        if (FrameScope.Refusal(frame, text) is { } before)
+        {
+            return before;
+        }
+
         if (missing is not null)
         {
             return missing;
         }
 
         Answer answer = await work(address).ConfigureAwait(false);
+        if (reads && FrameScope.Refusal(frame, text) is { } after)
+        {
+            return after;
+        }
+
         if (address.Count > 1)
         {
             // The address named more than one element: the first one is used, and the

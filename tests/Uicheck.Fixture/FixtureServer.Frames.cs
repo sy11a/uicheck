@@ -1,8 +1,10 @@
 namespace Uicheck.Fixture;
 
 // The frames lab: pages that hold frames of every kind the frame command meets (a plain one, nested ones, one id twice,
-// one of another origin, one that comes late, one whose document never loads, one removed and put back, an object and
-// an embed that hold documents) and buttons that remove, navigate and replace them. Its pages are served by FramesLab.
+// one of another origin, frames inside a frame of another origin, a blob, an empty document with a fragment, one that
+// moves to another origin a while after a click, one whose document names itself, one that comes late, one whose
+// document never loads, one removed and put back, an object and an embed that hold documents) and buttons that remove,
+// navigate and replace them. Its pages are served by FramesLab.
 public sealed partial class FixtureServer
 {
     /// <summary>
@@ -109,4 +111,69 @@ public sealed partial class FixtureServer
     /// #focus-object and #focus-embed put the focus on them.
     /// </summary>
     public const string FramesHolderPath = FramesPath + "/holder";
+
+    /// <summary>
+    /// Frames inside a frame of another origin: #who shows "scope"; iframe#dup of the document "mine" (this origin), then
+    /// iframe#walled of FramesWalledPath on http://localhost:&lt;the same port&gt;, whose frames are attached after #dup.
+    /// </summary>
+    public const string FramesScopePath = FramesPath + "/scope";
+
+    /// <summary>
+    /// The page inside iframe#walled of FramesScopePath: #who shows "walled"; iframe#dup of the document "theirs",
+    /// iframe#only (name "hidden") of the document "only", iframe#inblank whose document is its own text (srcdoc, #who
+    /// shows "srcdoc") and iframe#inempty without a document of its own (about:blank).
+    /// </summary>
+    public const string FramesWalledPath = FramesPath + "/walled";
+
+    /// <summary>
+    /// A frame of a blob, whose document takes the origin of the page: #who shows "inherit"; iframe#blob of a blob the
+    /// page made (#who shows "blob").
+    /// </summary>
+    public const string FramesInheritPath = FramesPath + "/inherit";
+
+    /// <summary>
+    /// A frame of an empty document with a fragment next to a plain one: #who shows "hashed"; iframe#plain of the
+    /// document "plain", then the page puts in iframe#hashed of about:blank#x and writes #who "blank" into it once it
+    /// loaded. The driver gets no script context for the document of iframe#hashed: a read in it never ends.
+    /// </summary>
+    public const string FramesHashedPath = FramesPath + "/hashed";
+
+    /// <summary>
+    /// A frame that moves to another origin: #who shows "move"; iframe#m (name "mn") of FramesMoverPath.
+    /// </summary>
+    public const string FramesMovePath = FramesPath + "/move";
+
+    /// <summary>
+    /// The document of iframe#m of FramesMovePath: #who shows "mover"; 1 s after a click on #later it navigates to
+    /// FramesElsewherePath on http://localhost:&lt;the same port&gt;. It has no #there.
+    /// </summary>
+    public const string FramesMoverPath = FramesPath + "/mover";
+
+    /// <summary>
+    /// The document FramesMoverPath moves to: #who shows "elsewhere"; #there shows "there".
+    /// </summary>
+    public const string FramesElsewherePath = FramesPath + "/elsewhere";
+
+    /// <summary>
+    /// Frames whose documents name themselves: #who shows "named"; iframe#r (name "rn") and iframe#r2 (no name), each of
+    /// FramesRenamePath.
+    /// </summary>
+    public const string FramesNamedPath = FramesPath + "/named";
+
+    /// <summary>
+    /// A document that sets window.name to "self", then replaces itself with the document "renamed".
+    /// </summary>
+    public const string FramesRenamePath = FramesPath + "/rename";
+
+    /// <summary>
+    /// A frame whose document keeps the main thread busy: #who shows "busy"; iframe#b of FramesBusyDocPath.
+    /// </summary>
+    public const string FramesBusyPath = FramesPath + "/busy";
+
+    /// <summary>
+    /// The document of iframe#b of FramesBusyPath: #who shows "busy doc"; iframe#inb of the document "inb". 300 ms after
+    /// a click on #block a script runs for 3 s without a pause; after a click on #freeze, for 8 s. Meanwhile no script of
+    /// the page, nor of any frame on its origin, runs.
+    /// </summary>
+    public const string FramesBusyDocPath = FramesPath + "/busy-doc";
 }

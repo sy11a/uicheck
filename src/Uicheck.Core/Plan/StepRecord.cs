@@ -37,8 +37,9 @@ internal sealed class StepRecord
     internal bool Interrupted { get; init; }
 
     // Tells whether the step ran as a write: a write
-    // step that was sent, whatever it answered; an interrupted one counts.
-    internal bool WriteRan => Step.IsWrite && Status is not StepStatus.Skipped;
+    // step that was sent, whatever it answered; an interrupted one counts. A record of a step that
+    // was never sent (polls 0) is none.
+    internal bool WriteRan => Step.IsWrite && Status is not StepStatus.Skipped && Polls > 0;
 
     // The ask of a step whose address missed, q<n>; null when none is named.
     internal string? Ask { get; set; }

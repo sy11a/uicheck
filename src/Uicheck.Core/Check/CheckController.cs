@@ -371,7 +371,7 @@ public static class CheckController
 
                 runs.Add(route.Kind is CheckContract.RouteReopen
                     ? await ReopenAsync(number, route, plan, cancellationToken).ConfigureAwait(false)
-                    : new CheckRouteRun(route, await runner.RouteAsync(route.Steps, cancellationToken).ConfigureAwait(false), plan.Session));
+                    : new CheckRouteRun(route, await runner.SecondRouteAsync(route.Steps, cancellationToken).ConfigureAwait(false), plan.Session));
             }
 
             return runs;
@@ -400,7 +400,7 @@ public static class CheckController
             bool ended;
             try
             {
-                records = await PlanRunner.For(plan, host, time).RouteAsync([open, .. route.Steps], cancellationToken).ConfigureAwait(false);
+                records = await PlanRunner.For(plan, host, time).SecondRouteAsync([open, .. route.Steps], cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -655,14 +655,16 @@ public static class CheckController
         }
 
         // The evidence shots that follow a record of the main phases (or, with none, the end of
-        // them), in the order of the check. A step that did not run leaves its shots
-        // not-run: the page is not the one after it.
+        // them), in the order of the check. A step that was never sent (skipped, or not sent
+        // because the host did not set the session at the top) leaves its shots not-run: the page
+        // is not the one after it; so does the end of main phases that sent no step.
         private async Task ShootAsync(int number, PlanRunner runner, StepRecord? record, List<CheckShot> shots, CancellationToken cancellationToken)
         {
             string after = record?.Step.Id ?? CheckContract.EvidenceEnd;
+            bool notRun = record is null ? !runner.MainStarted : record.Polls is 0;
             foreach (CheckEvidence evidence in check.Evidence.Where(shot => string.Equals(shot.After, after, StringComparison.Ordinal)))
             {
-                shots.Add(record is { Status: StepStatus.Skipped }
+                shots.Add(notRun
                     ? new CheckShot(evidence, number) { Failed = CheckContract.EvidenceNotRun }
                     : await ShotAsync(number, runner, evidence, cancellationToken).ConfigureAwait(false));
             }

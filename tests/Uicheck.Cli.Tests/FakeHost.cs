@@ -10,7 +10,8 @@ namespace Uicheck.Cli.Tests;
 // "cache" are scripted (no browser). The stale check of `uicheck run` talks to it exactly as to a warm host. Every
 // request is recorded as "<session> <command> <args...>". "cache clear [blank]" answers Clear; "cache expect <target>" answers
 // the line scripted for that target ("page left the target" for a target in Left); an "open" answers
-// "<target> loaded" unless its target has a scripted answer.
+// "<target> loaded" unless its target has a scripted answer. The top a plan run sends before a phase answers "top", exit 0;
+// it is no request of the list, and is counted apart.
 internal sealed class FakeHost : IAsyncDisposable
 {
     private readonly CancellationTokenSource _cancel = new();
@@ -30,7 +31,7 @@ internal sealed class FakeHost : IAsyncDisposable
                 BaseUrl = new Uri("http://127.0.0.1:5000/"),
                 LoginProbe = new SiteLoginProbe { Url = new Uri("http://127.0.0.1:5000/p"), Selector = "#x" },
             },
-            BrowserFactory = _ => (new NoBrowser(), [new Scripted("open", this), new Scripted("cache", this)]),
+            BrowserFactory = _ => (new NoBrowser(), [new Scripted("open", this), new Scripted("cache", this), new Top(this)]),
         };
         _server = new HostServer(paths, options, Environment.ProcessId);
         _outcome = Task.Run(async () => await _server.RunAsync(_cancel.Token), CancellationToken.None);
@@ -51,6 +52,28 @@ internal sealed class FakeHost : IAsyncDisposable
             {
                 return [.. _requests];
             }
+        }
+    }
+
+    // The number of top requests so far.
+    public int Tops
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return field;
+            }
+        }
+
+        private set;
+    }
+
+    private void CountTop()
+    {
+        lock (_gate)
+        {
+            Tops++;
         }
     }
 
@@ -157,6 +180,18 @@ internal sealed class FakeHost : IAsyncDisposable
 
         public void Dispose()
         {
+        }
+    }
+
+    // The top command: the session is at its top; it answers top, exit 0, and is counted.
+    private sealed class Top(FakeHost host) : IHostCommand
+    {
+        public string Name => "top";
+
+        public Task<Answer> RunAsync(HostSession session, string[] args, CancellationToken cancellationToken)
+        {
+            host.CountTop();
+            return Task.FromResult(new Answer("top", ExitCode.Ok));
         }
     }
 

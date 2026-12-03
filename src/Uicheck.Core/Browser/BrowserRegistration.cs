@@ -35,6 +35,7 @@ public static class BrowserRegistration
             new ErrorsCommand(browser),
             new CacheCommand(browser),
             new ShotCommand(browser),
+            new TopCommand(),
         ];
     }
 }

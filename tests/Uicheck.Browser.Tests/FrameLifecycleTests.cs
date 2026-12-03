@@ -105,7 +105,43 @@ public sealed class FrameLifecycleTests
         Assert.Equal(("p\"doc x\"", 0), Reply(inMain));
     }
 
+    // The selector of a name of the layer matches a frame element only a frame of another origin holds: that frame is
+    // never looked in, and the name answers no frame once the wait is over; the tab stays at its top.
+    [Fact]
+    public async Task LayerName_OfAFrameInsideAFrameOfAnotherOrigin_IsNoFrameAsync()
+    {
+        await using LabHost lab = await LabHost.StartAsync(login: true, acuui: false, new LabSite(Layer: new FrameNameLayer()));
+        const string s = "frames-layer-walled";
+        Assert.Equal(0, (await AskAsync(lab, s, "open", FixtureServer.FramesScopePath)).Code);
+        string only = "depth=2 id=- name=- p\"http://localhost:" + lab.Fixture.BaseAddress.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + "\"" + FixtureServer.FramesDocPath + "only";
+        _ = await FramesHoldingAsync(lab, s, only);
+
+        HostReply hidden = await AskAsync(lab, s, "frame", "hidden");
+        HostReply who = await AskAsync(lab, s, "get", "css:#who");
+
+        Assert.Equal(("no frame hidden", 1), Reply(hidden));
+        Assert.Equal(("p\"scope\"", 0), Reply(who));
+    }
+
     private static (string Line, int Code) Reply(HostReply reply) => (reply.Line, reply.Code);
+
+    // Asks for the list of the frames until it holds the text given, or the settle time is over.
+    private static async Task<HostReply> FramesHoldingAsync(LabHost lab, string session, string text)
+    {
+        long began = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            HostReply frames = await AskAsync(lab, session, "frames");
+            if (frames.Line.Contains(text, StringComparison.Ordinal) || TimeProvider.System.GetElapsedTime(began) > SettleBound)
+            {
+                Assert.Contains(text, frames.Line, StringComparison.Ordinal);
+                return frames;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, TestContext.Current.CancellationToken);
+        }
+    }
 
     // Asks for the list of the frames until it is the line given, or the settle time is over.
     private static async Task<HostReply> FramesUntilAsync(LabHost lab, string session, string line)

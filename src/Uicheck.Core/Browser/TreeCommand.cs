@@ -63,6 +63,7 @@ public sealed class TreeCommand : BrowserCommand
             .ResolveAsync(frame, region, session, session.Context.Options.SiteLayer, Name, cancellationToken)
             .ConfigureAwait(false);
         return await RunResolvedAsync(
+            frame,
             resolution,
             region,
             address =>
@@ -73,7 +74,10 @@ public sealed class TreeCommand : BrowserCommand
             async address =>
             {
                 string snapshot = await address.Locator.AriaSnapshotAsync().ConfigureAwait(false);
-                return Show(session, snapshot, address.Concrete, depth);
+
+                // A snapshot taken while the frame went, or moved to another origin, gives no
+                // references and no spill.
+                return FrameScope.Refusal(frame, region) ?? Show(session, snapshot, address.Concrete, depth);
             })
             .ConfigureAwait(false);
     }
@@ -105,12 +109,32 @@ public sealed class TreeCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(frame, region, session: null, layer, "tree", cancellationToken)
             .ConfigureAwait(false);
-        return await RunResolvedAsync(resolution, region, resolved: null, work).ConfigureAwait(false);
+        return await RunResolvedAsync(frame, resolution, region, resolved: null, work).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The answer of a region in a frame that may no longer be read, as the tree command gives
+    /// it: a frame that went (exit 1), or one whose document moved to another origin than the
+    /// page (exit 3). Null for the main frame and for a frame that may be read. A parked test asks
+    /// it after it took the snapshots of a region.
+    /// </summary>
+    /// <param name="frame">The frame of the region.</param>
+    /// <param name="region">The address of the region.</param>
+    /// <returns>The answer of the caller; null when the frame may be read.</returns>
+    [CLSCompliant(false)]
+    public static Answer? FrameRefusal(IFrame frame, string region)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        ArgumentNullException.ThrowIfNull(region);
+        return FrameScope.Refusal(frame, region);
     }
 
     // The work on a resolved region: the failure of the address, or the work once the
-    // region is there. The journal hears of the address before the wait.
+    // region is there. The journal hears of the address before the wait. The frame may go, or
+    // move to another origin, while the region is waited for and while it is read: the work runs
+    // only in a frame that may still be read, and its answer is given only from one.
     private static async Task<Answer> RunResolvedAsync(
+        IFrame frame,
         AddressResolution resolution,
         string region,
         Action<Address>? resolved,
@@ -126,7 +150,18 @@ public sealed class TreeCommand : BrowserCommand
         Answer? missing = await AddressResolver
             .WaitAsync(address.Locator, address.Logical)
             .ConfigureAwait(false);
-        return missing ?? await work(address).ConfigureAwait(false);
+        if (FrameScope.Refusal(frame, region) is { } before)
+        {
+            return before;
+        }
+
+        if (missing is not null)
+        {
+            return missing;
+        }
+
+        Answer answer = await work(address).ConfigureAwait(false);
+        return FrameScope.Refusal(frame, region) ?? answer;
     }
 
     // The arguments of the tree: the region and the depth of it.

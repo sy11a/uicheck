@@ -5,8 +5,9 @@ using Uicheck.Core.Sites;
 
 namespace Uicheck.Browser.Tests;
 
-// A layer with two frame names of the frames lab: "main" (the frame element named xn) and "deep" (the frame element named
-// deep, inside another frame). Any other name is not one of the layer. It owns no address and no open.
+// A layer with three frame names of the frames lab: "main" (the frame element named xn), "deep" (the frame element named
+// deep, inside another frame) and "hidden" (the frame element named hidden, inside a frame of another origin). Any other
+// name is not one of the layer. It owns no address and no open.
 internal sealed class FrameNameLayer : ISiteLayer
 {
     private readonly Lock _gate = new();
@@ -48,6 +49,7 @@ internal sealed class FrameNameLayer : ISiteLayer
         {
             "main" => "iframe[name=\"xn\"]",
             "deep" => "iframe[name=\"deep\"]",
+            "hidden" => "iframe[name=\"hidden\"]",
             _ => null,
         };
     }

@@ -40,10 +40,23 @@ public sealed class ShotCommand : ElementCommand
         HostSession session,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(args);
+
         // The PNG picture of the element.
         byte[] picture = await address.Locator
             .ScreenshotAsync(new LocatorScreenshotOptions { Type = ScreenshotType.Png })
             .ConfigureAwait(false);
+
+        // A picture taken while the frame went, or moved to another origin, is never written.
+        if (session.Frame is not { } frame)
+        {
+            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        if (FrameScope.Refusal(frame, args[0]) is { } refused)
+        {
+            return refused;
+        }
 
         // The picture goes to the out directory of the session, with the next number of
         // the spills: the number of it is the number of the answer.

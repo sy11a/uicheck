@@ -239,5 +239,15 @@ internal static class CheckCommand
             return await Program.SendCapturedAsync(client, command, args, start, cancellationToken)
                 .ConfigureAwait(false);
         }
+
+        // The top of the session before a run, a route or a phase: no host is started for it, and
+        // no host answers "no host", exit 0. Any other reply is the runner's to judge.
+        public async Task<HostReply> TopAsync(CancellationToken cancellationToken)
+        {
+            HostReply reply = await Program
+                .SendCapturedAsync(client, PlanContract.TopCommand, [], startIfMissing: false, cancellationToken)
+                .ConfigureAwait(false);
+            return reply;
+        }
     }
 }
