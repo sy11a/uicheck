@@ -291,17 +291,24 @@ public static class PlanResultFile
 
     // The spill of an answer: "<path>; uicheck more <seq>"; null when the answer did not spill.
     // Only the tail AnswerWriter appends counts: " … (spilled <path>; uicheck more <seq>[ --session <s>])",
-    // outside every quote of page or brief text, at the very end of the answer. A "(spilled " inside
-    // p"..." is page text and never names a spill.
+    // outside every quote of page or brief text, at the end of the answer: only the notes of the
+    // tabs follow it (TabNoteReader). A "(spilled " inside p"..." is page text and never names a
+    // spill.
     private static string? Spill(string? answer)
     {
-        int at = answer is null ? -1 : UnquotedTail(answer);
-        if (at < 0 || !answer!.EndsWith(')'))
+        if (answer is null)
         {
             return null;
         }
 
-        string rest = answer[(at + SpillTail.Length)..^1];
+        string own = TabNoteReader.Without(answer);
+        int at = UnquotedTail(own);
+        if (at < 0 || !own.EndsWith(')'))
+        {
+            return null;
+        }
+
+        string rest = own[(at + SpillTail.Length)..^1];
         int more = rest.LastIndexOf(MoreHint, StringComparison.Ordinal);
         if (more <= 0 || rest[..more].Contains('"', StringComparison.Ordinal) || !IsMoreHint(rest[(more + MoreHint.Length)..]))
         {

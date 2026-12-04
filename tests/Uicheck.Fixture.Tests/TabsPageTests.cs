@@ -207,4 +207,103 @@ public sealed class TabsPageTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public void Paths_TheProbeAndTheFloodPages()
+    {
+        Assert.Equal("/__tabs/probe", FixtureServer.TabsProbePath);
+        Assert.Equal("/__tabs/probepopup", FixtureServer.TabsProbePopupPath);
+        Assert.Equal("/__tabs/probeseen", FixtureServer.TabsProbeSeenPath);
+        Assert.Equal("/__tabs/probeloaded", FixtureServer.TabsProbeLoadedPath);
+        Assert.Equal("/__tabs/flood", FixtureServer.TabsFloodPath);
+        Assert.Equal((5010, 1003, 2), (FixtureServer.TabsFloodRequests, FixtureServer.TabsFloodConsoleErrors, FixtureServer.TabsFloodPageErrors));
+    }
+
+    [Theory]
+    [InlineData(FixtureServer.TabsProbePath)]
+    [InlineData(FixtureServer.TabsProbePopupPath + "?n=plain&r=1")]
+    [InlineData(FixtureServer.TabsFloodPath)]
+    public async Task ProbeAndFlood_AreServedUncachedAsHtmlAsync(string path)
+    {
+        using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+    }
+
+    // The probe page opens its three popups at once with its run, the noopener one with the feature, asks which of its
+    // run said their document loaded until all four did, and shows #signed-in only then; it has no #signed-in of its own.
+    [Theory]
+    [InlineData("var run=String(Date.now())+String(Math.floor(Math.random()*1000000));")]
+    [InlineData("window.open('/__tabs/probepopup?n=plain&r='+run);")]
+    [InlineData("window.open('/__tabs/probepopup?n=noopener&r='+run,'_blank','noopener');")]
+    [InlineData("window.open('/__tabs/probepopup?n=parent&r='+run);")]
+    [InlineData("fetch('/__tabs/probeseen?r='+run)")]
+    [InlineData("if(t==='grand noopener parent plain'){show();}else{setTimeout(poll,50);}")]
+    [InlineData("d.id='signed-in';")]
+    [InlineData("<p id=\"seen\"></p>")]
+    public async Task Probe_OpensItsPopupsAndSignsInOnceAllWereServedAsync(string script)
+    {
+        string html = await _http.GetStringAsync(Rel(FixtureServer.TabsProbePath), Ct);
+
+        Assert.Contains(script, html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<div id=\"signed-in\">", html, StringComparison.Ordinal);
+    }
+
+    // A popup of the probe shows its name and tells the fixture its document loaded; the parent opens the grand popup of
+    // its own run first.
+    [Theory]
+    [InlineData("?n=plain&r=12", "<p id=\"who\">probe plain</p><script>window.addEventListener('load',function(){fetch('/__tabs/probeloaded?n=plain&r=12');});</script></body>")]
+    [InlineData("?n=noopener&r=12", "<p id=\"who\">probe noopener</p><script>window.addEventListener('load',function(){fetch('/__tabs/probeloaded?n=noopener&r=12');});</script></body>")]
+    [InlineData("?n=parent&r=12", "<p id=\"who\">probe parent</p><script>window.open('/__tabs/probepopup?n=grand&r=12');window.addEventListener('load',function(){fetch('/__tabs/probeloaded?n=parent&r=12');});</script></body>")]
+    [InlineData("?n=parent&r=1x", "<script>window.open('/__tabs/probepopup?n=grand&r=0');")]
+    [InlineData("?n=%3Cb%3E", "<p id=\"who\">probe x</p><script>window.addEventListener('load',function(){fetch('/__tabs/probeloaded?n=x&r=0');});</script></body>")]
+    public async Task ProbePopup_ShowsItsNameAsync(string query, string html)
+    {
+        string page = await _http.GetStringAsync(Rel(FixtureServer.TabsProbePopupPath + query), Ct);
+
+        Assert.Contains(html, page, StringComparison.Ordinal);
+    }
+
+    // The fixture says which popups of a run told it their document loaded: sorted, each once, the popups of other runs
+    // left out; a popup that was only served is not among them.
+    [Fact]
+    public async Task ProbeSeen_NamesThePopupsOfTheRunThatLoadedAsync()
+    {
+        string run = "9" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "07";
+        string before = await _http.GetStringAsync(Rel(FixtureServer.TabsProbeSeenPath + "?r=" + run), Ct);
+        _ = await _http.GetStringAsync(Rel(FixtureServer.TabsProbePopupPath + "?n=noopener&r=" + run), Ct);
+        List<string> said = [];
+        foreach (string query in new[] { "?n=plain&r=" + run, "?n=parent&r=" + run, "?n=plain&r=" + run, "?n=grand&r=" + run + "1" })
+        {
+            using HttpResponseMessage loaded = await _http.GetAsync(Rel(FixtureServer.TabsProbeLoadedPath + query), Ct);
+            said.Add(loaded.Content.Headers.ContentType!.MediaType + " " + await loaded.Content.ReadAsStringAsync(Ct));
+        }
+
+        using HttpResponseMessage seen = await _http.GetAsync(Rel(FixtureServer.TabsProbeSeenPath + "?r=" + run), Ct);
+
+        Assert.Equal(string.Empty, before);
+        Assert.All(said, answer => Assert.Equal("text/plain ok", answer));
+        Assert.Equal("text/plain", seen.Content.Headers.ContentType!.MediaType);
+        Assert.True(seen.Headers.CacheControl!.NoStore);
+        Assert.Equal("parent plain", await seen.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("<p id=\"flooded\">no</p><p id=\"errored\">no</p>")]
+    [InlineData("<button id=\"requests\" type=\"button\">Requests</button><button id=\"errors\" type=\"button\">Errors</button>")]
+    [InlineData("on('requests',function(){var total=5010,started=0,done=0;")]
+    [InlineData("fetch('/__tabs/ping?from=flood')")]
+    [InlineData("if(done===total){document.getElementById('flooded').textContent='done';}else{next();}")]
+    [InlineData("for(var i=0;i<16;i++){next();}")]
+    [InlineData("on('errors',function(){for(var i=0;i<1003;i++){console.error('flood error '+i);}")]
+    [InlineData("for(var j=1;j<=2;j++){(function(k){setTimeout(function(){throw new Error('flood page error '+k);},0);})(j);}")]
+    [InlineData("setTimeout(function(){document.getElementById('errored').textContent='done';},0);")]
+    public async Task Flood_HoldsItsElementsAndScriptsAsync(string script)
+    {
+        string html = await _http.GetStringAsync(Rel(FixtureServer.TabsFloodPath), Ct);
+
+        Assert.Contains(script, html, StringComparison.Ordinal);
+    }
 }

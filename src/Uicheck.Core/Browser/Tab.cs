@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Playwright;
-using Uicheck.Core.Host;
 
 namespace Uicheck.Core.Browser;
 
@@ -50,8 +49,8 @@ public sealed class Tab
     public NetRecorder Net { get; }
 
     // The errors of the console and of the page since the tab came or since the last mark that
-    // reset it. Guarded by the gate of the list.
-    internal List<ErrorEntry> Errors { get; } = [];
+    // reset it, the newest texts kept (TabTables.MaxErrors). Guarded by the gate of the list.
+    internal TabErrors Errors { get; } = new(TabTables.MaxErrors, newest: true);
 
     // The number of the mark of the session when the tables of the tab started. Guarded by the
     // gate of the list.

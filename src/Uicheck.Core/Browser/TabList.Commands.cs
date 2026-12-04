@@ -249,6 +249,7 @@ public sealed partial class TabList
             LoseDocument(page);
             _claimed.AddOrUpdate(page, _claim);
             _ = _held.Remove(page);
+            _ = _orphans.Remove(page);
             _ = _heldErrors.Remove(page);
             tab = Array.Find(_open, open => ReferenceEquals(open.Page, page));
             if (tab is not null)
@@ -310,6 +311,20 @@ public sealed partial class TabList
             return (tab.Errors.ToArray(), tab.Mark);
         }
     }
+
+    // The errors of a tab, read in one hold of the gate: the texts kept, the mark they start at,
+    // the counts of each kind (the errors whose texts went too) and the errors whose texts went.
+    internal ErrorsRead ReadErrors(Tab tab)
+    {
+        lock (_gate)
+        {
+            TabErrors errors = tab.Errors;
+            return new ErrorsRead(errors.ToArray(), tab.Mark, errors.Console, errors.Page, errors.Dropped);
+        }
+    }
+
+    // The errors of a tab as one read gives them (see ReadErrors).
+    internal sealed record ErrorsRead(IReadOnlyList<ErrorEntry> Errors, int Mark, int Console, int Page, int Dropped);
 
     // The tabs a note says came, in the order of the notes, without taking the notes.
     internal IReadOnlyList<Tab> Opening()
@@ -386,6 +401,7 @@ public sealed partial class TabList
             _open = [];
             _current = null;
             _held.Clear();
+            _orphans.Clear();
             _heldErrors.Clear();
             _early.Clear();
             _earlyOrder.Clear();

@@ -27,6 +27,11 @@ public sealed class AnswerWriter
     private readonly Lock _gate = new();
     private int _nextSequence;
 
+    // The tail of the spill that ends the last answer the writer wrote: the hint of a spilled
+    // line or of a spilled list; null when that answer ended with none. An answer that ends with
+    // it already spilled, and is never spilled again. Under the gate.
+    private string? _lastTail;
+
     /// <summary>
     /// Starts a writer for the answers of one session.
     /// </summary>
@@ -56,22 +61,56 @@ public sealed class AnswerWriter
     /// <param name="code">The exit code of the command.</param>
     /// <param name="command">The name of the command: it names the spill file.</param>
     /// <returns>The answer, never longer than the cap.</returns>
-    public Answer Line(string text, ExitCode code = ExitCode.Ok, string command = "")
+    public Answer Line(string text, ExitCode code = ExitCode.Ok, string command = "") =>
+        LineKeepingEnd(text, string.Empty, code, command);
+
+    /// <summary>
+    /// Writes one line as <see cref="Line"/> does, with an end that stays visible: the end takes
+    /// its room in the cap before the text is cut, and follows the tail of the spill when the
+    /// line spills. The spill holds the text and the end. An end longer than the room it has is
+    /// cut after the tail of the spill, so the line never passes the cap. A text that ends with
+    /// the tail of the spill of the last answer the writer wrote (a list or a line it spilled
+    /// already, maybe with words in front of it) is not spilled again: the text before that tail
+    /// is cut to the room left (with a mark of the cut), and the tail and the end follow it.
+    /// </summary>
+    /// <param name="text">The text of the answer.</param>
+    /// <param name="end">The end of the line; empty for none.</param>
+    /// <param name="code">The exit code of the command.</param>
+    /// <param name="command">The name of the command: it names the spill file.</param>
+    /// <returns>The answer, never longer than the cap.</returns>
+    public Answer LineKeepingEnd(string text, string end, ExitCode code, string command)
     {
+        ArgumentNullException.ThrowIfNull(end);
+
         lock (_gate)
         {
             string content = text ?? string.Empty;
             string line = SingleLine(content);
-            if (line.Length <= _cap)
+            string kept = SingleLine(end);
+            string? spilled = _lastTail;
+            _lastTail = null;
+            if (line.Length + kept.Length <= _cap)
             {
-                return new Answer(line, code);
+                return new Answer(line + kept, code);
             }
 
-            (int sequence, string path) = Spill(content, command);
+            if (spilled is not null && spilled.Length + kept.Length < _cap && line.EndsWith(spilled, StringComparison.Ordinal))
+            {
+                string before = line[..^spilled.Length];
+                return new Answer(CutMarked(before, _cap - spilled.Length - kept.Length) + spilled + kept, code);
+            }
+
+            (int sequence, string path) = Spill(content + end, command);
             string tail = string.Create(
                 CultureInfo.InvariantCulture,
                 $" … (spilled {path}; uicheck more {sequence}{_sessionHint})");
-            return new Answer(Fit(Cut(line, _cap - SpillReserve), tail), code);
+            string written = Fit(Cut(line, _cap - SpillReserve - kept.Length), tail + kept);
+            if (kept.Length is 0 && written.EndsWith(tail, StringComparison.Ordinal))
+            {
+                _lastTail = tail;
+            }
+
+            return new Answer(written, code);
         }
     }
 
@@ -109,6 +148,7 @@ public sealed class AnswerWriter
 
         lock (_gate)
         {
+            _lastTail = null;
             int count = items.Count;
             string prefix = CutHead(head, _cap);
             if (count is 0)
@@ -138,6 +178,11 @@ public sealed class AnswerWriter
 
             string body = FitItems(items, shown, budget);
             string line = body.Length > 0 ? prefix + ": " + body + more : prefix + more;
+            if (more.Length > 0)
+            {
+                _lastTail = more;
+            }
+
             return new Answer(line, code);
         }
     }
@@ -180,6 +225,18 @@ public sealed class AnswerWriter
         }
 
         return string.Concat(head.AsSpan(0, _cap - tail.Length), tail);
+    }
+
+    // Cuts a text to the given number of characters between two code points, with the mark that
+    // says it was cut; a text within them stays as it is.
+    private static string CutMarked(string text, int limit)
+    {
+        if (text.Length <= limit)
+        {
+            return text;
+        }
+
+        return limit <= 0 ? string.Empty : PageText.CutBetweenCodePoints(text, limit - 1) + "…";
     }
 
     // Cuts the text to the given number of characters.

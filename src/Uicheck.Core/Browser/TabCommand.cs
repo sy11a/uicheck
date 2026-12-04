@@ -8,8 +8,9 @@ namespace Uicheck.Core.Browser;
 /// <summary>
 /// The tab command: <c>tab t&lt;n&gt;</c> makes an open tab the current one,
 /// <c>tab new &lt;target&gt;</c> opens a target of the site in a new tab and makes it current,
-/// and <c>tab close t&lt;n&gt;</c> closes a tab. A tab that is not open is a usage failure (exit 2):
-/// the words name no tab the agent may work on.
+/// and <c>tab close t&lt;n&gt;</c> closes a tab. A tab that never came is a usage failure (exit 2):
+/// the words name no tab the agent may work on. A tab that came and went answers that it closed
+/// (exit 3), as a closed browser does: the site, or the agent, closed it.
 /// </summary>
 public sealed class TabCommand : BrowserCommand
 {
@@ -242,26 +243,74 @@ public sealed class TabCommand : BrowserCommand
     // any more (the time is up, or the token stopped the wait) is let go when it comes.
     private static async Task<Tab> MakeAsync(TabList tabs, IBrowserContext context, CancellationToken cancellationToken)
     {
-        using TabMaking window = tabs.BeginMaking();
-        Task<IPage> made = context.NewPageAsync();
-        IPage page;
+        TabMaking? window = tabs.BeginMaking();
         try
         {
-            page = await made.WaitAsync(ReopenTimeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            Task<IPage> made = context.NewPageAsync();
+            IPage page;
+            try
+            {
+                page = await made.WaitAsync(ReopenTimeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
+            {
+                HandOver.Observe(LetGoAsync(tabs, window, made));
+                window = null;
+                throw;
+            }
+
+            window.Claim(page);
+            return tabs.Adopt(page, current: false);
         }
-        catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
+        finally
         {
-            _ = made.ContinueWith(
-                done => tabs.Discard(done.Result),
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-            HandOver.Observe(made);
-            throw;
+            window?.Dispose();
+        }
+    }
+
+    // Lets go of a page whose making nobody waits for any more, and owns the window of its making.
+    // The context may have reported the page already, so it is held in the window: the window
+    // stays open until the making ends and the page is let go (claimed and closed), so it never
+    // becomes a tab. The window stays open the close timeout at most; the pages of the site held
+    // in it become tabs when it ends. From then on the making is abandoned: a page that comes
+    // without an opener may be its page and is held, never a tab, until the making ends or the
+    // time of a reopen is up; a page that comes later still is let go when it comes.
+    private static async Task LetGoAsync(TabList tabs, TabMaking window, Task<IPage> made)
+    {
+        using (window)
+        {
+            try
+            {
+                tabs.Discard(await made.WaitAsync(CloseTimeout, TimeProvider.System, CancellationToken.None).ConfigureAwait(false));
+                return;
+            }
+            catch (TimeoutException)
+            {
+                // The making goes on alone: it is abandoned before the window ends.
+                tabs.Abandon();
+            }
         }
 
-        window.Claim(page);
-        return tabs.Adopt(page, current: false);
+        IPage? late = null;
+        try
+        {
+            late = await made.WaitAsync(ReopenTimeout, TimeProvider.System, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The making goes on past the time of a reopen: its page is let go when it comes.
+        }
+        finally
+        {
+            tabs.Abandoned(late);
+        }
+
+        if (late is not null)
+        {
+            return;
+        }
+
+        tabs.Discard(await made.WaitAsync(CancellationToken.None).ConfigureAwait(false));
     }
 
     // Closes a page and waits for it the close timeout of the commands at most, or until the

@@ -4,13 +4,16 @@ using Microsoft.Playwright;
 namespace Uicheck.Core.Tests.Browser;
 
 // A context of a browser without a browser: its page, console and web error events, which a test raises when the site
-// opens a page or a page logs an error.
+// opens a page or a page logs an error, and the page it makes when the core asks for one, as the test gives it.
 internal class FakeContext : DispatchProxy
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, List<Delegate>> _handlers = [with(StringComparer.Ordinal)];
 
     public IBrowserContext Context { get; private set; } = null!;
+
+    // The making of the page the context makes when the core asks for one (NewPageAsync); null: the context makes none.
+    public FakeMaking? NewPage { get; set; }
 
     public static FakeContext Make()
     {
@@ -58,6 +61,11 @@ internal class FakeContext : DispatchProxy
         }
 
         string name = targetMethod.Name;
+        if (name is "NewPageAsync" && NewPage is { } making)
+        {
+            return making.Task;
+        }
+
         if (!name.StartsWith("add_", StringComparison.Ordinal))
         {
             throw new NotSupportedException("the fake context has no " + name);

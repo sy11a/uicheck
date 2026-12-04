@@ -82,4 +82,55 @@ public sealed partial class FixtureServer
     /// The script of the worker of TabsWorkerPath.
     /// </summary>
     public const string TabsWorkerScriptPath = TabsPath + "/worker.js";
+
+    /// <summary>
+    /// A page for the probe of the login that opens popups: as soon as its script runs it opens TabsProbePopupPath?n=plain,
+    /// ?n=noopener (with the feature noopener) and ?n=parent, which opens ?n=grand itself, each with the run of the page
+    /// (r, a number it draws). It asks TabsProbeSeenPath until all four of its run said their document loaded (#seen
+    /// shows what the fixture said), and only then shows #signed-in: every popup ran in its page while the probe page was
+    /// still open and not signed in.
+    /// </summary>
+    public const string TabsProbePath = TabsPath + "/probe";
+
+    /// <summary>
+    /// A popup of the probe page: #who shows "probe " and its name (letters and digits, at most 16, else "x"); once its
+    /// document loaded it tells TabsProbeLoadedPath its name and run. The one named parent opens
+    /// TabsProbePopupPath?n=grand with its own run.
+    /// </summary>
+    public const string TabsProbePopupPath = TabsPath + "/probepopup";
+
+    /// <summary>
+    /// The names of the popups of a run of the probe page (?r=) that told a fixture their document loaded, sorted, each
+    /// once, joined by spaces, as plain text. The runs are drawn at random, so the fixtures of one process never share one.
+    /// </summary>
+    public const string TabsProbeSeenPath = TabsPath + "/probeseen";
+
+    /// <summary>
+    /// A popup of the probe page tells the fixture here that its document loaded (?n= its name, ?r= its run); the answer
+    /// is "ok" as plain text.
+    /// </summary>
+    public const string TabsProbeLoadedPath = TabsPath + "/probeloaded";
+
+    /// <summary>
+    /// A page that floods its own tables: #requests asks TabsPingPath?from=flood TabsFloodRequests times, 16 at a time,
+    /// and #flooded shows "done" once every answer is read; #errors logs TabsFloodConsoleErrors console errors ("flood
+    /// error 0" and up) at once, then throws TabsFloodPageErrors page errors ("flood page error 1" and up) from timers,
+    /// and #errored shows "done" after them.
+    /// </summary>
+    public const string TabsFloodPath = TabsPath + "/flood";
+
+    /// <summary>
+    /// The number of requests the flood page asks.
+    /// </summary>
+    public const int TabsFloodRequests = 5010;
+
+    /// <summary>
+    /// The number of console errors the flood page logs.
+    /// </summary>
+    public const int TabsFloodConsoleErrors = 1003;
+
+    /// <summary>
+    /// The number of page errors the flood page throws.
+    /// </summary>
+    public const int TabsFloodPageErrors = 2;
 }

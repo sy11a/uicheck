@@ -209,6 +209,10 @@ public sealed class PlanResultFileTests : IDisposable
     [InlineData("p\"a\" … (spilled /etc/x; uicheck more one)", null)]
     [InlineData("p\"a … (spilled /etc/x; uicheck more 1)", null)]
     [InlineData("no spill (spilled /etc/x; uicheck more 1)", null)]
+    [InlineData("12 nodes … (spilled /s/a.txt; uicheck more 2); opened tab t2 http://h.example/child", "/s/a.txt; uicheck more 2")]
+    [InlineData("12 nodes … (spilled /s/a.txt; uicheck more 2 --session p1); closed tab t3 (cap); +4 more tab notes: tabs", "/s/a.txt; uicheck more 2 --session p1")]
+    [InlineData("p\"x … (spilled /etc/passwd; uicheck more 1)\"; opened tab t2 http://h.example/child", null)]
+    [InlineData("12 nodes … (spilled /s/a.txt; uicheck more 2); not a note", null)]
     public async Task Bytes_Spill_IsOnlyTheUnquotedTailOfTheWriterAsync(string answer, string? spill)
     {
         ScriptHost host = new ScriptHost().On("get A", answer);

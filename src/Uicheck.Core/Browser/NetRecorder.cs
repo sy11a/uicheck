@@ -36,6 +36,10 @@ public sealed class NetRecorder
     // gate.
     private long _generation;
 
+    // The rows the table let go past its most rows since it started or since the last reset.
+    // Under the gate.
+    private int _dropped;
+
     /// <summary>
     /// Starts an empty table.
     /// </summary>
@@ -58,6 +62,33 @@ public sealed class NetRecorder
             {
                 return _net.ToArray();
             }
+        }
+    }
+
+    /// <summary>
+    /// The rows the table let go since the start or the last reset: past the most rows it keeps
+    /// (<see cref="TabTables.MaxNetRows"/>) the oldest row goes, and a request of that row, on its
+    /// way or done, stays out of the table from then on. A count of the matches of a table that
+    /// let rows go is not the count of every request.
+    /// </summary>
+    public int Dropped
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _dropped;
+            }
+        }
+    }
+
+    // The rows of the table and the rows it let go, read in one hold of the gate: a reset between
+    // two reads can never give the rows of one table with the count of another.
+    internal (IReadOnlyList<NetEntry> Entries, int Dropped) Read()
+    {
+        lock (_gate)
+        {
+            return (_net.ToArray(), _dropped);
         }
     }
 
@@ -94,6 +125,7 @@ public sealed class NetRecorder
             }
 
             _net.Clear();
+            _dropped = 0;
             flights = [.. _flights.Values];
             foreach (IRequest request in _flights.Keys)
             {
@@ -131,6 +163,7 @@ public sealed class NetRecorder
 
         TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         NetEntry entry = new(request.Method, url, 0, request.ResourceType, Response: null, done.Task);
+        Flight? dropped;
         lock (_gate)
         {
             if (generation < _generation)
@@ -141,7 +174,10 @@ public sealed class NetRecorder
 
             _net.Add(entry);
             _flights[request] = new Flight(entry, done);
+            dropped = Trim();
         }
+
+        _ = dropped?.Done.TrySetResult();
     }
 
     // Notes a request and its response in the table: the request that is on its way gets
@@ -187,6 +223,7 @@ public sealed class NetRecorder
     private void Settle(IRequest request, NetEntry entry, long generation)
     {
         Flight? flight;
+        Flight? dropped = null;
         lock (_gate)
         {
             if (generation < _generation)
@@ -213,10 +250,49 @@ public sealed class NetRecorder
             {
                 _net.Add(entry);
                 _settled[request] = entry;
+                dropped = Trim();
             }
         }
 
         _ = flight?.Done.TrySetResult();
+        _ = dropped?.Done.TrySetResult();
+    }
+
+    // Lets the oldest row go when the table holds more than its most rows, and counts it: its
+    // request is one of an earlier table from now on, so its end stays out. Gives the flight of a
+    // row that was on its way, for the caller to wake its waiters outside the gate; null for none.
+    // Under the gate.
+    private Flight? Trim()
+    {
+        if (_net.Count <= TabTables.MaxNetRows)
+        {
+            return null;
+        }
+
+        NetEntry oldest = _net[0];
+        _net.RemoveAt(0);
+        _dropped++;
+        foreach ((IRequest request, Flight flight) in _flights)
+        {
+            if (ReferenceEquals(flight.Entry, oldest))
+            {
+                _ = _flights.Remove(request);
+                _before.AddOrUpdate(request, _earlier);
+                return flight;
+            }
+        }
+
+        foreach ((IRequest request, NetEntry settled) in _settled)
+        {
+            if (ReferenceEquals(settled, oldest))
+            {
+                _ = _settled.Remove(request);
+                _before.AddOrUpdate(request, _earlier);
+                return null;
+            }
+        }
+
+        return null;
     }
 
     // Puts another entry in the place of an entry of the table.

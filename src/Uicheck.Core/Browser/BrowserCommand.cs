@@ -184,7 +184,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
 
         // The tabs that came and went since the last answer close the answer, once.
         return await TabAnswers
-            .WithNotesAsync(session, Finish(session, args, what, reopened, answer), OpensPages, cancellationToken)
+            .WithNotesAsync(session, Finish(session, args, what, reopened, answer), OpensPages, Name, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -467,10 +467,10 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         }
 
         // The page of the probe is the core's own: it is claimed in the window of its making,
-        // and never becomes a tab.
+        // and never becomes a tab; nor does a page it opens, which is closed as it comes.
         using TabMaking? window = (browser as SessionBrowser)?.Tabs.BeginMaking();
         Answer? expired = await LoginProbe
-            .CheckAsync(browser.Context!, profile, _probeTimeout, cancellationToken, page => window?.Claim(page))
+            .CheckAsync(browser.Context!, profile, _probeTimeout, cancellationToken, page => window?.ClaimWithPopups(page))
             .ConfigureAwait(false);
         if (expired is not null)
         {

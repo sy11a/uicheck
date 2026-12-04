@@ -31,7 +31,7 @@ public sealed partial class TabList
     // The most notes kept between two answers; the rest are counted.
     private const int MaxNotes = 16;
 
-    // The most errors kept for a held page before it becomes a tab.
+    // The most error texts kept for a held page before it becomes a tab.
     private const int MaxHeldErrors = 64;
 
     // The value of a claimed page in the table of the claims.
@@ -43,10 +43,19 @@ public sealed partial class TabList
     private readonly List<IPage> _held = [];
 
     // The errors of the held pages, until they become tabs. Under the gate.
-    private readonly Dictionary<IPage, List<ErrorEntry>> _heldErrors = [with(ReferenceEqualityComparer.Instance)];
+    private readonly Dictionary<IPage, TabErrors> _heldErrors = [with(ReferenceEqualityComparer.Instance)];
 
     // The pages the core made: weakly, so a page that is gone takes its claim with it.
     private readonly ConditionalWeakTable<IPage, object> _claimed = [];
+
+    // The pages of the core's own whose popups are the core's too (the page of the probe of the
+    // login, and every page it and they opened): a page one of them opened is never a tab.
+    // Weakly, so a page that is gone takes its note with it.
+    private readonly ConditionalWeakTable<IPage, object> _followed = [];
+
+    // The held pages that came without an opener that is open: while a making of the core's own
+    // is abandoned (see Abandon), one of them may be its page, so they stay held. Under the gate.
+    private readonly HashSet<IPage> _orphans = [with(ReferenceEqualityComparer.Instance)];
 
     // The open tabs in the order they came: an array that is replaced, never changed in place.
     private Tab[] _open = [];
@@ -59,6 +68,9 @@ public sealed partial class TabList
 
     private int _next = 1;
     private int _making;
+
+    // The makings of a page nobody waits for any more whose page has not come yet. Under the gate.
+    private int _abandoned;
     private int _dropped;
     private int _refused;
 
@@ -202,8 +214,41 @@ public sealed partial class TabList
             LoseDocument(page);
             _claimed.AddOrUpdate(page, _claim);
             _ = _held.Remove(page);
+            _ = _orphans.Remove(page);
             _ = _heldErrors.Remove(page);
         }
+    }
+
+    // Notes a page of the core's own whose popups are the core's too: a page it opens is never
+    // added as a tab (see Appeared).
+    internal void Follow(IPage page) => _followed.AddOrUpdate(page, _claim);
+
+    // A making of a page of the core's own that nobody waits for any more, and whose page has not
+    // come, goes on alone: until it ends (Abandoned), a page that comes without an opener may be
+    // its page, so it is held, never added as a tab (and never takes a place of the cap).
+    internal void Abandon()
+    {
+        lock (_gate)
+        {
+            _abandoned++;
+        }
+    }
+
+    // An abandoned making ended: its page, when it came, is let go; then, once no making is left,
+    // the pages held are released as at the end of a window.
+    internal void Abandoned(IPage? page)
+    {
+        if (page is not null)
+        {
+            Discard(page);
+        }
+
+        lock (_gate)
+        {
+            _abandoned--;
+        }
+
+        Release();
     }
 
     // Ends a window of making: once no making is left, the pages held and not claimed that are
@@ -211,17 +256,28 @@ public sealed partial class TabList
     // thread of the caller. A held page that closed meanwhile is dropped unsaid.
     internal void EndMaking()
     {
-        IPage[] held;
         lock (_gate)
         {
             _making--;
+        }
+
+        Release();
+    }
+
+    // Releases the held pages once no making is left: each becomes a tab of the site or goes (see
+    // EndMaking). While a making is abandoned, a page that came without an opener stays held.
+    private void Release()
+    {
+        IPage[] held;
+        lock (_gate)
+        {
             if (_making > 0)
             {
                 return;
             }
 
             // The held pages stay held (their errors still come to them) until each is decided.
-            held = [.. _held];
+            held = [.. _held.Where(page => _abandoned is 0 || !_orphans.Contains(page))];
         }
 
         int mark = Mark();
@@ -233,6 +289,7 @@ public sealed partial class TabList
             for (int index = 0; index < held.Length; index++)
             {
                 IPage page = held[index];
+                _ = _orphans.Remove(page);
                 bool stays = _held.Remove(page) && !_detached && Array.IndexOf(open, page) >= 0
                     && !IsKnown(page) && !_claimed.TryGetValue(page, out _);
                 if (stays)
@@ -262,12 +319,15 @@ public sealed partial class TabList
     }
 
     // A page came in the context: the handler of the page event, on the thread of the events.
-    // A page the core claimed, or one known already, is left alone; while the core makes a page
-    // it is held (closed at once past the cap of the held); otherwise it is a tab of the site.
+    // A page the core claimed, or one known already, is left alone, and so is a page a page of the
+    // core's own opened (its opener's event decides it, see TabMaking); while the core makes a
+    // page, or a page without an opener comes while a making is abandoned, it is held (closed at
+    // once past the cap of the held); otherwise it is a tab of the site.
     private void Appeared(IPage page)
     {
         int mark = Mark();
         (IFrame? main, string? url) = OriginOf(page);
+        Opener opener = OpenerOf(page);
         (Tab Tab, Tab? Victim)? added = null;
         bool refuse = false;
         lock (_gate)
@@ -279,28 +339,18 @@ public sealed partial class TabList
 
             // The page takes its frameless hold now, at the URL it was reported at.
             EarlyNet? document = TakeDocument(url);
-            if (_making > 0)
+            if (opener is Opener.Followed)
             {
-                refuse = _held.Count >= Cap;
-                if (refuse)
-                {
-                    _refused++;
-                    _gonePages.AddOrUpdate(page, _claim);
-                    Forget(main);
-                    if (document is not null)
-                    {
-                        Lose(document);
-                    }
-                }
-                else
-                {
-                    // A held page keeps its frameless hold until it becomes a tab or not.
-                    _held.Add(page);
-                    if (document is not null)
-                    {
-                        _heldDocuments[page] = document;
-                    }
-                }
+                // It never is a tab: its opener reports it right after this.
+                _claimed.AddOrUpdate(page, _claim);
+                _followed.AddOrUpdate(page, _claim);
+                LetGo(main, document);
+                return;
+            }
+
+            if (_making > 0 || (opener is Opener.None && _abandoned > 0))
+            {
+                refuse = !HoldPage(page, main, document, orphan: opener is Opener.None);
             }
             else
             {
@@ -319,6 +369,47 @@ public sealed partial class TabList
         }
 
         Signal();
+    }
+
+    // Holds a page that came while it may not be a tab yet, under the gate: false when the cap of
+    // the held is reached, and the page is counted, forgotten and to be closed. A held page keeps
+    // its frameless hold until it becomes a tab or not; one without an opener is noted as such.
+    private bool HoldPage(IPage page, IFrame? main, EarlyNet? document, bool orphan)
+    {
+        if (_held.Count >= Cap)
+        {
+            _refused++;
+            _gonePages.AddOrUpdate(page, _claim);
+            LetGo(main, document);
+            return false;
+        }
+
+        _held.Add(page);
+        if (orphan)
+        {
+            _ = _orphans.Add(page);
+        }
+
+        if (document is null)
+        {
+            return true;
+        }
+
+        _heldDocuments[page] = document;
+        return true;
+    }
+
+    // Lets go of the network events held for a page that is no tab and never will be. Under the
+    // gate.
+    private void LetGo(IFrame? main, EarlyNet? document)
+    {
+        Forget(main);
+        if (document is null)
+        {
+            return;
+        }
+
+        Lose(document);
     }
 
     // Adds a tab of the page under the gate, with the frameless hold it took and the events held
@@ -341,9 +432,9 @@ public sealed partial class TabList
         }
 
         _open = [.. _open, tab];
-        if (_heldErrors.Remove(page, out List<ErrorEntry>? errors))
+        if (_heldErrors.Remove(page, out TabErrors? errors))
         {
-            tab.Errors.AddRange(errors);
+            tab.Errors.Take(errors);
         }
 
         if (note)
@@ -420,6 +511,57 @@ public sealed partial class TabList
 
     // The main frame of a page, read outside the gate; null when the page cannot tell it.
     private static IFrame? MainOf(IPage page) => OriginOf(page).Main;
+
+    // What the opener of a page is, read outside the gate: Playwright knows the opener of a page
+    // already and answers at once, with no opener for a page whose opener closed. Only a page that
+    // answers so has none: a page that cannot tell (it fails, or does not answer at once) is taken
+    // as one with an opener of the site, and a handler of an event never throws.
+    private Opener OpenerOf(IPage page)
+    {
+        IPage? found = null;
+        bool told = false;
+        try
+        {
+            _ = page.OpenerAsync().ContinueWith(
+                done =>
+                {
+                    found = done.Result;
+                    told = true;
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return Opener.Other;
+        }
+
+        if (!told)
+        {
+            return Opener.Other;
+        }
+
+        if (found is null)
+        {
+            return Opener.None;
+        }
+
+        return _followed.TryGetValue(found, out _) ? Opener.Followed : Opener.Other;
+    }
+
+    // What the opener of a page is when the context reports it.
+    private enum Opener
+    {
+        // No opener that is open: a page the core made, or one whose opener closed.
+        None,
+
+        // A page of the core's own whose popups are the core's too.
+        Followed,
+
+        // Any other page, or an opener the page could not tell.
+        Other,
+    }
 
     // The page of a tab is gone: closed (by the site, by the core, with its context) or crashed.
     // The tab leaves the list and its net table goes; a current tab that went leaves no current
@@ -531,8 +673,9 @@ public sealed partial class TabList
     }
 
     // Notes an error of a page of the context in the list of its tab. A page held while the core
-    // makes one keeps its errors until it becomes a tab (at most MaxHeldErrors each); the errors
-    // of any other page (no page, a page the core claimed, a page gone) are dropped.
+    // makes one keeps its errors until it becomes a tab (the texts of the first MaxHeldErrors
+    // each, every one counted); the errors of any other page (no page, a page the core claimed, a
+    // page gone) are dropped.
     private void AddError(IPage? page, ErrorEntry entry)
     {
         if (page is null)
@@ -558,16 +701,13 @@ public sealed partial class TabList
                 return;
             }
 
-            if (!_heldErrors.TryGetValue(page, out List<ErrorEntry>? errors))
+            if (!_heldErrors.TryGetValue(page, out TabErrors? errors))
             {
-                errors = [];
+                errors = new TabErrors(MaxHeldErrors, newest: false);
                 _heldErrors[page] = errors;
             }
 
-            if (errors.Count < MaxHeldErrors)
-            {
-                errors.Add(entry);
-            }
+            errors.Add(entry);
         }
     }
 

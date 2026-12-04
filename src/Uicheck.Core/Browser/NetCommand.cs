@@ -86,9 +86,12 @@ public sealed class NetCommand : BrowserCommand
         string glob = words[0];
         string? path = words.Length > 1 ? words[1] : null;
 
-        IReadOnlyList<(string? Tab, NetEntry Entry)> matches = allTabs && session.Browser is SessionBrowser { Tabs: { } tabs }
-            ? await AcrossAsync(tabs, glob, session.Context.Time, cancellationToken).ConfigureAwait(false)
-            : await CurrentAsync(session.Browser, glob, session.Context.Time, cancellationToken).ConfigureAwait(false);
+        // The tabs whose tables are read are taken once, before the wait. The rows of each table
+        // and the rows it let go are read together, and the last read gives both.
+        IReadOnlyList<Tab> read = Read(session.Browser, allTabs);
+        (IReadOnlyList<(string? Tab, NetEntry Entry)> matches, int dropped) = allTabs && session.Browser is SessionBrowser
+            ? await AcrossAsync(read, glob, session.Context.Time, cancellationToken).ConfigureAwait(false)
+            : await CurrentAsync(session.Browser, read, glob, session.Context.Time, cancellationToken).ConfigureAwait(false);
 
         IReadOnlyList<string> lines = await ItemsAsync([.. matches.Select(match => match.Entry)], path, cancellationToken)
             .ConfigureAwait(false);
@@ -99,9 +102,30 @@ public sealed class NetCommand : BrowserCommand
         }
 
         // The count comes first, and the rest of the matches go to a spill when there are
-        // more of them than the writer shows.
+        // more of them than the writer shows. A table that let older rows go says so right after
+        // the count: the count is of the rows kept, and no reader takes it for the count of every
+        // request.
         string noun = matches.Count is 1 ? "match" : "matches";
+        if (dropped > 0)
+        {
+            string head = matches.Count.ToString(CultureInfo.InvariantCulture) + " " + noun + TabTables.NetDropped(dropped);
+            return session.Writer.Items("net", head, items, ExitCode.Ok);
+        }
+
         return session.Writer.List("net", noun, items, ExitCode.Ok);
+    }
+
+    // The tabs a net reads: every open tab with the option, else the current tab; none for a
+    // browser without tabs. No current tab is no table: the failure is answered as a page that
+    // closed.
+    private static IReadOnlyList<Tab> Read(ISessionBrowser? browser, bool allTabs)
+    {
+        if (browser is not SessionBrowser { Tabs: { } tabs })
+        {
+            return [];
+        }
+
+        return allTabs ? tabs.Open : [tabs.Current ?? throw new PlaywrightException("no current tab")];
     }
 
     /// <summary>
@@ -118,51 +142,63 @@ public sealed class NetCommand : BrowserCommand
     // The matches of the net table of the current tab, untagged. The tab is taken once: every
     // read of the wait reads its table, never the table of a tab made current since (a tab that
     // went meanwhile has no result: the command answers that it closed).
-    private static async Task<IReadOnlyList<(string? Tab, NetEntry Entry)>> CurrentAsync(
+    private static async Task<(IReadOnlyList<(string? Tab, NetEntry Entry)> Matches, int Dropped)> CurrentAsync(
         ISessionBrowser? browser,
+        IReadOnlyList<Tab> read,
         string glob,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
         if (browser is null)
         {
-            return [];
+            return ([], 0);
         }
 
-        // No current tab is no table: the failure is answered as a page that closed.
-        Func<IReadOnlyList<NetEntry>> table = browser is SessionBrowser session
-            ? Table(session.Tabs.Current ?? throw new PlaywrightException("no current tab"))
-            : () => browser.Net;
-        IReadOnlyList<NetEntry> matches = await CollectAsync(table, glob, 0, time, cancellationToken)
+        int dropped = 0;
+        IReadOnlyList<NetEntry> matches = await CollectAsync(() => Table(), glob, 0, time, cancellationToken)
             .ConfigureAwait(false);
-        return [.. matches.Select(match => ((string?)null, match))];
-    }
+        return ([.. matches.Select(match => ((string?)null, match))], dropped);
 
-    // The table of a tab, read again at every call.
-    private static Func<IReadOnlyList<NetEntry>> Table(Tab tab) => () => tab.Net.Entries;
+        // The table of the tab, read again at every call with the rows it let go.
+        IReadOnlyList<NetEntry> Table()
+        {
+            if (read.Count is 0)
+            {
+                return browser.Net;
+            }
+
+            (IReadOnlyList<NetEntry> entries, int lost) = read[0].Net.Read();
+            dropped = lost;
+            return entries;
+        }
+    }
 
     // The matches of the net tables of the open tabs, in the order of the tabs, then of each
     // table, each named by its tab. The tables are read together with one wait, and each read
     // notes the tab of every entry it gives: the last read gives the matches.
-    private static async Task<IReadOnlyList<(string? Tab, NetEntry Entry)>> AcrossAsync(
-        TabList tabs,
+    private static async Task<(IReadOnlyList<(string? Tab, NetEntry Entry)> Matches, int Dropped)> AcrossAsync(
+        IReadOnlyList<Tab> open,
         string glob,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<Tab> open = tabs.Open;
         Dictionary<NetEntry, string> owners = [with(ReferenceEqualityComparer.Instance)];
+        int dropped = 0;
         IReadOnlyList<NetEntry> matches = await CollectAsync(() => Table(), glob, 0, time, cancellationToken)
             .ConfigureAwait(false);
-        return [.. matches.Select(match => (owners.TryGetValue(match, out string? id) ? id : "t?", match))];
+        return ([.. matches.Select(match => (owners.TryGetValue(match, out string? id) ? id : "t?", match))], dropped);
 
+        // The tables of the tabs, read again at every call, each with the rows it let go.
         IReadOnlyList<NetEntry> Table()
         {
             owners.Clear();
+            dropped = 0;
             List<NetEntry> entries = [];
             foreach (Tab tab in open)
             {
-                foreach (NetEntry entry in tab.Net.Entries)
+                (IReadOnlyList<NetEntry> rows, int lost) = tab.Net.Read();
+                dropped += lost;
+                foreach (NetEntry entry in rows)
                 {
                     owners[entry] = tab.Id;
                     entries.Add(entry);

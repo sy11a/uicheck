@@ -3,14 +3,18 @@ using Microsoft.Playwright;
 
 namespace Uicheck.Core.Tests.Browser;
 
-// A page of a browser without a browser: the members the tabs read (its URL, whether it is closed, its close and the
-// wait for its document) and its events, which a test raises. Its close raises its Close event, as the browser does.
+// A page of a browser without a browser: the members the tabs read (its URL, whether it is closed, its close, the
+// wait for its document and, once a test gives it, its opener) and its events, which a test raises. Its close raises its Close event, as the browser does.
 // Any other member fails the test. A proxy made at run time derives from this class, so it is not sealed.
 internal class FakePage : DispatchProxy
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, List<Delegate>> _handlers = [with(StringComparer.Ordinal)];
+    private readonly List<Action> _onClose = [];
     private int _closes;
+
+    // The answer of OpenerAsync once a test gave one (Opener, OpenerUntold); until then the page has no such member.
+    private object? _opener;
 
     // The URL of the main frame.
     public string Url { get; set; } = "about:blank";
@@ -62,7 +66,33 @@ internal class FakePage : DispatchProxy
         }
 
         Raise("Close", Page);
+        Action[] closed;
+        lock (_gate)
+        {
+            closed = [.. _onClose];
+        }
+
+        foreach (Action action in closed)
+        {
+            action();
+        }
     }
+
+    // Runs the action once the page closes, after its Close event.
+    public void OnClose(Action action)
+    {
+        lock (_gate)
+        {
+            _onClose.Add(action);
+        }
+    }
+
+    // The page tells its opener at once: the page given, or none (null), as the browser tells a page whose opener closed
+    // or a page the core made.
+    public void Opener(FakePage? opener) => _opener = FakeMaking.Done(opener);
+
+    // The page is asked for its opener and never answers.
+    public void OpenerUntold() => _opener = new FakeMaking().Task;
 
     // The page crashed: its Crash event comes; it is not closed by itself.
     public void Crash() => Raise("Crash", Page);
@@ -118,6 +148,7 @@ internal class FakePage : DispatchProxy
             "get_IsClosed" => IsClosed,
             "get_MainFrame" => Frame.Self,
             "WaitForLoadStateAsync" => Load(),
+            "OpenerAsync" when _opener is not null => _opener,
             _ => throw new NotSupportedException("the fake page has no " + name),
         };
     }

@@ -452,6 +452,9 @@ public abstract class ParkedTest : PageTest
         // A tab that went while its requests were read has no result: the step fails as the host
         // answers it.
         ParkedTabs.StillThere(tabs, tab);
+
+        // A table that let its oldest rows go may have lost the very rows the count is of.
+        Assert.That(recorder.Dropped, Is.Zero, "net: older rows dropped");
         Assert.That(matches.Count, Is.EqualTo(count), "net: the number of the matches");
         int listed = Math.Min(expected.Length, matches.Count);
         for (int index = 0; index < listed; index++)

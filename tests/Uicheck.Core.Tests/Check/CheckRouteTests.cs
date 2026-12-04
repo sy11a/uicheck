@@ -168,6 +168,26 @@ public sealed class CheckRouteTests : IDisposable
         AssertRouteMiss(ran);
     }
 
+    // A net route whose table let older rows go reads nothing, though its listed match shows the value the check wants
+    // (or no match at all): route-miss, never an agreeing route; on a missed main step, never routes-differ.
+    [Theory]
+    [InlineData(false, "1 match, 1 older row dropped: GET /api/screen/SO301000/load 200 40 B Document.Status.value=p\"Open\"")]
+    [InlineData(false, "0 matches, 120 older rows dropped")]
+    [InlineData(true, "1 match, 120 older rows dropped: GET /api/screen/SO301000/load 200 40 B Document.Status.value=p\"Open\"")]
+    public async Task Miss_ANetRouteWhoseTableLetRowsGo_IsRouteMissAsync(bool mainMissed, string reply)
+    {
+        CheckHosts hosts = Green().On(NetAsk, reply + "; opened tab t2 http://h/x");
+        if (mainMissed)
+        {
+            _ = hosts.On(Status, Other);
+        }
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf("net")) + "," + Limits()), hosts);
+
+        AssertRouteMiss(ran);
+        Assert.DoesNotContain("agree", ran.Routes.Select(route => route.GetProperty("note").GetString()), StringComparer.Ordinal);
+    }
+
     // A field route whose address the page does not have.
     [Fact]
     public async Task Miss_AFieldRouteWhoseAddressMisses_IsRouteMissAsync()

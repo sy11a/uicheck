@@ -37,10 +37,9 @@ internal static class TabAnswers
     internal static TimeSpan Wait { get; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// The answer with the notes of the tabs since the last answer at its end. A gesture that
-    /// answered 0 first waits a moment for a page it may open. A new tab is named once its
-    /// document has loaded, waited for <see cref="Wait"/> at most for all of them together; a
-    /// document that did not load in time says <c>loading</c>.
+    /// The answer with the notes of the tabs since the last answer at its end, as
+    /// <see cref="WithNotesAsync(HostSession, Answer, bool, string, CancellationToken)"/> gives it
+    /// for a command without a name (a spill is named <c>out</c>).
     /// </summary>
     /// <param name="session">The session of the command.</param>
     /// <param name="answer">The answer of the command.</param>
@@ -53,9 +52,45 @@ internal static class TabAnswers
         bool gesture,
         CancellationToken cancellationToken)
     {
+        string? notes = await NotesAsync(session, answer, gesture, cancellationToken).ConfigureAwait(false);
+        return Ended(session, answer, notes, string.Empty);
+    }
+
+    /// <summary>
+    /// The answer with the notes of the tabs since the last answer at its end. A gesture that
+    /// answered 0 first waits a moment for a page it may open. A new tab is named once its
+    /// document has loaded, waited for <see cref="Wait"/> at most for all of them together; a
+    /// document that did not load in time says <c>loading</c>. The notes stay in the visible part
+    /// of an answer that spills: they take their room in the cap before the answer is cut.
+    /// </summary>
+    /// <param name="session">The session of the command.</param>
+    /// <param name="answer">The answer of the command.</param>
+    /// <param name="gesture">True when the command is a gesture that may open a page.</param>
+    /// <param name="command">The name of the command: it names the spill file.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer with its notes.</returns>
+    internal static async Task<Answer> WithNotesAsync(
+        HostSession session,
+        Answer answer,
+        bool gesture,
+        string command,
+        CancellationToken cancellationToken)
+    {
+        string? notes = await NotesAsync(session, answer, gesture, cancellationToken).ConfigureAwait(false);
+        return Ended(session, answer, notes, command);
+    }
+
+    // The notes of the tabs since the last answer, each after "; ", taken once; null when there
+    // are none (see WithNotesAsync).
+    private static async Task<string?> NotesAsync(
+        HostSession session,
+        Answer answer,
+        bool gesture,
+        CancellationToken cancellationToken)
+    {
         if (session.Browser is not SessionBrowser { Tabs: { } tabs })
         {
-            return answer;
+            return null;
         }
 
         TimeProvider time = session.Context.Time;
@@ -70,11 +105,16 @@ internal static class TabAnswers
         (IReadOnlyList<TabNote> notes, int dropped, int refused) = tabs.TakeNotes();
         if (notes.Count is 0 && dropped is 0 && refused is 0)
         {
-            return answer;
+            return null;
         }
 
-        return new Answer(answer.Line + Text(notes, dropped, refused, loaded, session.Context.Options.Profile), answer.Code);
+        return Text(notes, dropped, refused, loaded, session.Context.Options.Profile);
     }
+
+    // The answer with the notes at its end, written by the writer of the session so the notes
+    // keep their room in the cap; the answer as it is without notes.
+    private static Answer Ended(HostSession session, Answer answer, string? notes, string command) =>
+        notes is null ? answer : session.Writer.LineKeepingEnd(answer.Line, notes, answer.Code, command);
 
     /// <summary>
     /// The tab a command that needs the current tab starts on, from one read of the tabs: null
