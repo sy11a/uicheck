@@ -12,9 +12,10 @@ namespace Uicheck.Host.Tests;
 // on the RunScene (the shipped template, the packed Uicheck.Testing, one restore), the parked tests against the lab
 // fixture. Each run builds its copy once, so the runs are few: first the SDK search of this machine against a {}
 // global.json, then one run of three categories (a pass, a fail with the NUnit message, one with no parked test),
-// one that waits for ever under a 30 s budget while a second run of the same state asks for the lock and the lock
-// names the child, and one of a category whose second parked test the adapter does not find (incomplete). The
-// children run inside the slot of the outer `dotnet test`. It starts processes, so it is large (R-025).
+// one that waits for ever under a small budget while a second run of the same state asks for the lock and the lock
+// names the child, one ended by the hang limit of the test platform, and one of a category whose second parked test
+// the adapter does not find (incomplete). The budgets of the waiting runs follow the pace the first child measured
+// (RunScene). The children run inside the slot of the outer `dotnet test`. It starts processes, so it is large (R-025).
 [Collection(ParkedPackage.Collection)]
 public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper output) : IClassFixture<LoggedInAcuuiLab>
 {
@@ -35,9 +36,10 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
             RunScene scene = await RunScene.PrepareAsync(
                 scratch, ParkedTemplate.FindRepositoryRoot(), _lab.StatePath, _lab.Fixture.BaseAddress, output);
             await GlobalJsonAsync(scene);
-            await ThreeCategoriesAsync(scene);
-            await TimeoutAndBusyAsync(scene);
-            await HangEndedByThePlatformAsync(scene);
+            TimeSpan pace = await ThreeCategoriesAsync(scene);
+            output.WriteLine(RunScene.PaceLine(pace));
+            await TimeoutAndBusyAsync(scene, pace);
+            await HangEndedByThePlatformAsync(scene, pace);
             await UndiscoveredAsync(scene);
         }
         finally
@@ -49,9 +51,11 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     // A run of three categories: the pass, the fail, and NONE for the category no parked test carries. dotnet is
     // found on the PATH. The TRX of each category lands in the run directory; the failed test kept its trace in
     // traces/, the passed one none; the copy, tmp, the live trace and the home are gone, the log and the traces stay;
-    // nothing of the run is left running and nothing under the parkDir changed.
+    // nothing of the run is left running and nothing under the parkDir changed. The pace of this machine now is the
+    // time of the first child: the build of the copy, the start of its test host and browser, and one test that opens a
+    // page, the work a run of the waiting test does before it waits.
     [SupportedOSPlatform("linux")]
-    private async Task ThreeCategoriesAsync(RunScene scene)
+    private async Task<TimeSpan> ThreeCategoriesAsync(RunScene scene)
     {
         string parkBefore = RunTraceChecks.Snapshot(scene.ParkDir);
         RecordingRunner runner = RecordingRunner.Real();
@@ -91,6 +95,7 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
 
         await AssertNothingLeftAsync(run, "a normal end");
         Assert.Equal(parkBefore, RunTraceChecks.Snapshot(scene.ParkDir));
+        return runner.Calls[0].Elapsed;
     }
 
     // Each child had the private home of the run and the root of the dotnet the run located.
@@ -269,15 +274,17 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
         Assert.Equal(trace, answer.Line.LastIndexOf("trace=", StringComparison.Ordinal));
     }
 
-    // A test that waits for ever under the smallest budget: the timeout line, exit 4, and no process of the run
-    // directory left afterwards. While it runs, a second run of the same state answers busy at once. dotnet is the
-    // one DOTNET_HOST_PATH names when the outer run sets it.
+    // A test that waits for ever under a small budget: the timeout line, exit 4, and no process of the run directory
+    // left afterwards. While it runs, a second run of the same state answers busy at once. dotnet is the one
+    // DOTNET_HOST_PATH names when the outer run sets it. The budget follows the pace of the machine (RunScene): the
+    // waiting test is reached inside it on a loaded machine too.
     [SupportedOSPlatform("linux")]
-    private async Task TimeoutAndBusyAsync(RunScene scene)
+    private async Task TimeoutAndBusyAsync(RunScene scene, TimeSpan pace)
     {
+        int budget = RunScene.TimeoutBudget(pace);
         HashSet<string> before = [with(StringComparer.Ordinal), .. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
         RecordingRunner runner = RecordingRunner.Real();
-        RunRequest request = Request(scene, [RunScene.Waiting], RunExecution.MinTimeoutSeconds);
+        RunRequest request = Request(scene, [RunScene.Waiting], budget);
         Stopwatch watch = Stopwatch.StartNew();
         Task<RunOutcome> running = new RunExecution(runner, scene.Environment(hostPath: true), TimeProvider.System, owner: null)
             .RunAsync(request, TestContext.Current.CancellationToken);
@@ -289,7 +296,7 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
         RunOutcome outcome = await running;
         watch.Stop();
         Report(runner, "timeout", outcome);
-        AssertTimedOut(scene, run, runner, outcome, whileWaiting, watch.Elapsed);
+        AssertTimedOut(scene, run, runner, outcome, whileWaiting, watch.Elapsed, budget);
         Assert.Equal("ok", named);
 
         // The lock of the ended run holds its time alone.
@@ -301,31 +308,36 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     }
 
     // The hang limit of the child itself (--blame-hang-timeout, no dump): the test that waits for ever, under a hang
-    // limit of 10 s and a budget of 300 s, is ended by the test platform, not by uicheck. The child exits on its own
-    // (not killed, a non-zero exit) well before the budget, and the run is a failure of the run, never a pass and
-    // never the timeout line. Only the value of the switch differs from what the run gives (RecordingRunner).
+    // limit far below the budget, is ended by the test platform, not by uicheck. The child exits on its own (not
+    // killed, a non-zero exit) well before the budget, and the run is a failure of the run, never a pass and never the
+    // timeout line. Only the value of the switch differs from what the run gives (RecordingRunner). The limit counts
+    // the inactivity of the test host from its start, so it must outlast the start of the host and browser and the open
+    // of the waiting test; it and the budget follow the pace of the machine (RunScene). A hang the platform does not
+    // end is killed by uicheck at the budget, and fails.
     [SupportedOSPlatform("linux")]
-    private async Task HangEndedByThePlatformAsync(RunScene scene)
+    private async Task HangEndedByThePlatformAsync(RunScene scene, TimeSpan pace)
     {
-        const int Budget = 300;
+        int budget = RunScene.HangBudget(pace);
+        string limit = RunScene.HangLimit(pace).ToString(CultureInfo.InvariantCulture) + "s";
         File.Delete(scene.Marker);
         HashSet<string> before = [with(StringComparer.Ordinal), .. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
-        RecordingRunner runner = RecordingRunner.RealWithHangLimit("10s");
+        RecordingRunner runner = RecordingRunner.RealWithHangLimit(limit);
         Stopwatch watch = Stopwatch.StartNew();
 
         RunOutcome outcome = await new RunExecution(runner, scene.Environment(hostPath: true), TimeProvider.System, owner: null)
-            .RunAsync(Request(scene, [RunScene.Waiting], Budget), TestContext.Current.CancellationToken);
+            .RunAsync(Request(scene, [RunScene.Waiting], budget), TestContext.Current.CancellationToken);
 
         watch.Stop();
         string run = Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath)).Single(entry => !before.Contains(entry));
         Report(runner, "hang limit of the platform", outcome);
-        AssertEndedByThePlatform(scene, run, runner, outcome, watch.Elapsed, TimeSpan.FromSeconds(Budget));
+        AssertEndedByThePlatform(scene, run, runner, outcome, watch.Elapsed, limit, TimeSpan.FromSeconds(budget));
         await AssertNothingLeftAsync(run, "the end by the hang limit");
     }
 
     // The child ended on its own (no kill of uicheck, a non-zero exit) within half the budget, after the waiting test
     // was reached; the run is a failure of the run (exit 3). The lines of the log about the hang go to the output.
-    private void AssertEndedByThePlatform(RunScene scene, string run, RecordingRunner runner, RunOutcome outcome, TimeSpan elapsed, TimeSpan budget)
+    private void AssertEndedByThePlatform(
+        RunScene scene, string run, RecordingRunner runner, RunOutcome outcome, TimeSpan elapsed, string limit, TimeSpan budget)
     {
         string log = ReadLog(run);
         output.WriteLine("log lines of the hang:");
@@ -335,8 +347,8 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
         }
 
         RecordingRunner.Call call = Assert.Single(runner.Calls);
-        Assert.Equal("10s", call.Request.Arguments[call.Request.Arguments.ToList().IndexOf("--blame-hang-timeout") + 1]);
-        Assert.True(File.Exists(scene.Marker), "the waiting test was never reached:\n" + log);
+        Assert.Equal(limit, call.Request.Arguments[call.Request.Arguments.ToList().IndexOf("--blame-hang-timeout") + 1]);
+        Assert.True(File.Exists(scene.Marker), "the waiting test was never reached under a hang limit of " + limit + ":\n" + log);
         Assert.False(call.Outcome.Killed, "uicheck killed the child before the platform ended it:\n" + log);
         Assert.True(call.Outcome.ExitCode is not null and not 0, string.Create(CultureInfo.InvariantCulture, $"the exit of the child: {call.Outcome.ExitCode}"));
         Assert.True(
@@ -350,18 +362,18 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
 
     // The timeout line, the waiting test reached and its processes seen before the kill, the kill reported.
     [SupportedOSPlatform("linux")]
-    private void AssertTimedOut(RunScene scene, string run, RecordingRunner runner, RunOutcome outcome, int whileWaiting, TimeSpan elapsed)
+    private void AssertTimedOut(RunScene scene, string run, RecordingRunner runner, RunOutcome outcome, int whileWaiting, TimeSpan elapsed, int budget)
     {
         List<string> immediately = RunProcessScan.Of(run);
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"processes of the run right after the answer: {immediately.Count}"));
         immediately.ForEach(survivor => output.WriteLine("  " + survivor));
 
-        Assert.Equal("timeout: run after 30s, 0 of 1 tests done; killed", outcome.Refusal?.Line);
+        Assert.Equal(string.Create(CultureInfo.InvariantCulture, $"timeout: run after {budget}s, 0 of 1 tests done; killed"), outcome.Refusal?.Line);
         Assert.Equal(ExitCode.Timeout, outcome.Refusal!.Code);
         Assert.True(File.Exists(scene.Marker), "the budget ran out before the waiting test was reached:\n" + ReadLog(run));
         Assert.True(whileWaiting > 0, "the scan saw no process of the run while the test waited");
         Assert.True(
-            elapsed < TimeSpan.FromSeconds(60),
+            elapsed < TimeSpan.FromSeconds(2 * budget),
             "the timeout took " + elapsed.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s");
         TestRunOutcome killed = Assert.Single(runner.Calls).Outcome;
         Assert.True(killed.Killed);

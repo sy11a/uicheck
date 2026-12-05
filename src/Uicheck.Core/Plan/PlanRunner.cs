@@ -299,8 +299,10 @@ public sealed class PlanRunner
     // A second route of a check: the steps of the route (RouteAsync) from the main frame of the
     // current tab of the session. An evidence shot of a check is no route: it runs through
     // RouteAsync alone, in the frame the plan is in, and never moves it.
-    // A route whose session the host did not set at the top runs no step: every step is stopped;
-    // when the run was stopped from outside meanwhile, its first step is interrupted.
+    // A route whose session the host did not set at the top runs no step: its first step is
+    // recorded with that reply as the error of a host that could not take it (a busy host is
+    // busy, as for the first main step), the others are stopped; when the run was stopped from
+    // outside meanwhile, its first step is interrupted.
     internal async Task<IReadOnlyList<StepRecord>> SecondRouteAsync(IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(steps);
@@ -312,7 +314,7 @@ public sealed class PlanRunner
 
         if (notTop is not null)
         {
-            return [.. steps.Select(step => StepRecord.Skipped(step, Reason.Stopped))];
+            return [.. steps.Select((step, index) => index is 0 ? NotTop(step, notTop) : StepRecord.Skipped(step, Reason.Stopped))];
         }
 
         return await RouteAsync(steps, cancellationToken).ConfigureAwait(false);

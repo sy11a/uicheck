@@ -252,25 +252,29 @@ public sealed partial class CheckRouteFlowTests : IAsyncLifetime
     // ---- concurrency ----
 
     // Eight check runs at once on one site with different ids: eight open lines, and for each id its closing verdict
-    // lines; every line valid JSON, none lost or torn.
+    // lines; every line valid JSON, none lost or torn. Each run writes its whole line 1 and a verdict file that reads,
+    // with the exit of the run. The eight share one host, whose queue runs one command at a time and answers busy to
+    // a command that waited 5 s: on a loaded machine a run may honestly end with its attempts used up on a busy or
+    // slow site (unverified next=wait, exit 4). Every other end is verified-pass, exit 0.
     [Fact]
     public async Task Index_EightRunsAtOnce_LoseNoLineAsync()
     {
         const int N = 8;
         string plan = Plan("many-plan", "\"SO301000\"", OpenSo + "," + ReadOpen);
+        string[] ids = [.. Enumerable.Range(0, N).Select(i => "so-many-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))];
         List<string[]> runs = [];
-        for (int i = 0; i < N; i++)
+        foreach (string id in ids)
         {
-            string file = Path.Combine(_sandbox.Root, "check-many-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".json");
-            await File.WriteAllTextAsync(file, Check("so-many-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture), plan, Verify(FieldRoute)), TestContext.Current.CancellationToken);
+            string file = Path.Combine(_sandbox.Root, "check-" + id + ".json");
+            await File.WriteAllTextAsync(file, Check(id, plan, Verify(FieldRoute)), TestContext.Current.CancellationToken);
             runs.Add(["check", "run", file]);
         }
 
         (int[] codes, string[] lines, string error) = await _sandbox.RunAllAsync(runs);
+        string shown = await RunsAsync(ids, codes, lines, error);
 
-        Assert.Equal(string.Empty, error);
+        Assert.True(error.Length is 0, shown);
         Assert.Equal(N, lines.Count(line => line.StartsWith("check so-many-", StringComparison.Ordinal)));
-        Assert.All(codes, code => Assert.Equal(0, code));
         string[] index = await File.ReadAllLinesAsync(IndexPath, TestContext.Current.CancellationToken);
         List<(string Kind, string Check)> parsed = [];
         foreach (string text in index)
@@ -279,9 +283,22 @@ public sealed partial class CheckRouteFlowTests : IAsyncLifetime
             parsed.Add((line.RootElement.GetProperty("t").GetString()!, line.RootElement.GetProperty("check").GetString()!));
         }
 
-        string[] ids = [.. Enumerable.Range(0, N).Select(i => "so-many-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))];
         Assert.Equal(ids, parsed.Where(line => line.Kind is "open").Select(line => line.Check).Order(StringComparer.Ordinal), StringComparer.Ordinal);
         Assert.Equal(ids, parsed.Where(line => line.Kind is "verdict").Select(line => line.Check).Order(StringComparer.Ordinal), StringComparer.Ordinal);
+
+        for (int i = 0; i < N; i++)
+        {
+            string first = Assert.Single(lines, line => line.StartsWith("check " + ids[i] + ": ", StringComparison.Ordinal));
+            using JsonDocument verdict = await VerdictAsync(first);
+            Assert.Equal(codes[i], verdict.RootElement.GetProperty("exit").GetInt32());
+            bool honest = codes[i] switch
+            {
+                0 => Regex.IsMatch(first, "^check " + ids[i] + @": verified-pass attempts=[1-3] next=done verdict \S+$", RegexOptions.None, TimeSpan.FromSeconds(1)),
+                4 => Regex.IsMatch(first, "^check " + ids[i] + @": unverified (\S+ \S+ )?reason=\S+ attempts=[1-3] next=wait verdict \S+$", RegexOptions.None, TimeSpan.FromSeconds(1)),
+                _ => false,
+            };
+            Assert.True(honest, shown);
+        }
     }
 
     [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
@@ -310,6 +327,46 @@ public sealed partial class CheckRouteFlowTests : IAsyncLifetime
         }
 
         return JsonDocument.Parse(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    // The runs at once as a failure shows them: the exit code of each, every line they wrote, their stderr, and for
+    // each run that did not end exit 0 its verdict, its reason, its next word, its second routes (whether they ran,
+    // their note and the status of each read) and its whole verdict file.
+    private async Task<string> RunsAsync(string[] ids, int[] codes, string[] lines, string error)
+    {
+        System.Text.StringBuilder text = new();
+        text.Append("exit codes: ").AppendJoin(' ', codes).Append('\n');
+        text.Append("lines:\n").AppendJoin('\n', lines).Append('\n');
+        text.Append("stderr:\n").Append(error).Append('\n');
+        for (int i = 0; i < codes.Length; i++)
+        {
+            string? first = lines.FirstOrDefault(line => line.StartsWith("check " + ids[i] + ": ", StringComparison.Ordinal));
+            if (codes[i] is 0 || first is null || !VerdictTail.IsMatch(first))
+            {
+                continue;
+            }
+
+            using JsonDocument verdict = await VerdictAsync(first);
+            JsonElement root = verdict.RootElement;
+            text.Append(ids[i]).Append(": ").Append(root.GetProperty("verdict").GetString())
+                .Append(" reason=").Append(root.GetProperty("reason").GetString())
+                .Append(" next=").Append(root.GetProperty("next").GetString());
+            foreach (JsonElement route in root.GetProperty("routes").EnumerateArray())
+            {
+                text.Append("; route ").Append(route.GetProperty("kind").GetString())
+                    .Append(" ran=").Append(route.GetProperty("ran").GetBoolean() ? "true" : "false")
+                    .Append(" note=").Append(route.GetProperty("note").GetString());
+                foreach (JsonElement read in route.GetProperty("reads").EnumerateArray())
+                {
+                    text.Append(' ').Append(read.GetProperty("id").GetString()).Append('=')
+                        .Append(read.GetProperty("status").GetString()).Append('/').Append(read.GetProperty("why").GetString());
+                }
+            }
+
+            text.Append("\nverdict file of ").Append(ids[i]).Append(":\n").Append(root.GetRawText()).Append('\n');
+        }
+
+        return text.ToString();
     }
 
     // One check run of the site lab; nothing goes to stderr.

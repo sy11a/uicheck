@@ -129,6 +129,32 @@ internal sealed record RunScene(string Scratch, string ParkDir, string Config, s
         return new MapEnvironment(variables);
     }
 
+    // The budgets of the runs of the waiting test follow the pace of this machine: the time one real child of a run
+    // took to build the copy, start its test host and browser and run one test that opens a page, the work a run of
+    // the waiting test does before it waits. Each stays in a fixed range, so a loaded machine still reaches the
+    // waiting test inside it while a hang that nothing ends still fails within a bounded time.
+
+    // The budget of a run killed at its timeout: twice the pace, at least the smallest budget of a run, at most 300 s.
+    public static int TimeoutBudget(TimeSpan pace) => Math.Clamp(Seconds(2 * pace.TotalSeconds), RunExecution.MinTimeoutSeconds, 300);
+
+    // The hang limit of the test platform (it counts the inactivity of the test host from its start, which the pace
+    // already holds with the build before it): twice the pace, 10 s to 120 s.
+    public static int HangLimit(TimeSpan pace) => Math.Clamp(Seconds(2 * pace.TotalSeconds), 10, 120);
+
+    // The budget of a run the test platform ends at its hang limit: three times the pace and the limit together,
+    // 300 s to 600 s.
+    public static int HangBudget(TimeSpan pace) => Math.Clamp(Seconds(3 * (pace.TotalSeconds + HangLimit(pace))), 300, 600);
+
+    // The pace and what follows from it, for the output of the test.
+    public static string PaceLine(TimeSpan pace)
+    {
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"pace {pace.TotalSeconds:F1} s: timeout budget {TimeoutBudget(pace)} s, hang limit {HangLimit(pace)} s, hang budget {HangBudget(pace)} s");
+    }
+
+    private static int Seconds(double value) => (int)Math.Ceiling(value);
+
     // One restore with the offline config of the test (no network here) into the package folder the run uses, then
     // the shipped nuget.config again, which the guard of the run checks.
     private static async Task RestoreAsync(string parkDir, string packages, string stateDirectory, ITestOutputHelper output)

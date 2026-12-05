@@ -251,6 +251,72 @@ public sealed class PlanTopTests
         Assert.True(records[0].Interrupted);
     }
 
+    // A second route whose top answers another exit sends none of its steps: its first step is an error with that reply as
+    // its answer and the reason a step answered so would get, the others are stopped.
+    [Theory]
+    [InlineData(Busy, 4)]
+    [InlineData("browser closed: run the command again", 3)]
+    [InlineData("top takes no arguments", 2)]
+    public async Task SecondRoute_ATopThatAnswersAnotherExit_TheFirstStepIsAnErrorWithThatReplyAsync(string line, int code)
+    {
+        CompiledPlan plan = Compiled(Json(Steps));
+        ScriptHost sent = new ScriptHost().On("open SO301000", line, code);
+        StepRecord answered = (await PlanRunner.RunAsync(plan, sent, sent.Clock, asks: null, Ct)).Records[0];
+        ScriptHost host = new() { TopReply = new HostReply(line, code) };
+
+        IReadOnlyList<StepRecord> records = await PlanRunner.For(plan, host, host.Clock).SecondRouteAsync(plan.Steps, Ct);
+
+        Assert.Equal([0], host.Tops);
+        Assert.Empty(host.Calls);
+        StepRecord first = records[0];
+        Assert.Equal(("s1", StepStatus.Error, line), (first.Step.Id, first.Status, first.Answer));
+        Assert.Equal(answered.Why, first.Why);
+        Assert.False(first.Interrupted);
+        Assert.Equal(["s2 skipped stopped", "s3 skipped stopped"], Lines(records)[1..]);
+    }
+
+    // In a check, a second route whose top is busy names its first step busy, as a step that answered busy.
+    [Fact]
+    public async Task SecondRoute_InACheck_ABusyTop_IsTheErrorBusyAsync()
+    {
+        CompiledPlan plan = CheckKit.Compiled(CheckKit.Doc(plan: CheckKit.PlanOf(Steps))).Plan;
+        ScriptHost host = new() { TopReply = new HostReply(Busy, 4) };
+
+        IReadOnlyList<StepRecord> records = await PlanRunner.For(plan, host, host.Clock).SecondRouteAsync(plan.Steps, Ct);
+
+        Assert.Equal(["s1 error busy", "s2 skipped stopped", "s3 skipped stopped"], Lines(records));
+        Assert.Equal(Busy, records[0].Answer);
+        Assert.Empty(host.Calls);
+    }
+
+    // A route of one step whose top is busy: that step is the error, nothing is stopped.
+    [Fact]
+    public async Task SecondRoute_OneStep_ABusyTop_IsThatStepsErrorAsync()
+    {
+        CompiledPlan plan = CheckKit.Compiled(CheckKit.Doc(plan: CheckKit.PlanOf(Steps))).Plan;
+        ScriptHost host = new() { TopReply = new HostReply(Busy, 4) };
+
+        IReadOnlyList<StepRecord> records = await PlanRunner.For(plan, host, host.Clock).SecondRouteAsync([plan.Steps[2]], Ct);
+
+        Assert.Equal(["s3 error busy"], Lines(records));
+        Assert.Empty(host.Calls);
+    }
+
+    // A route with no step has no record, whatever the top answers.
+    [Theory]
+    [InlineData("top", 0)]
+    [InlineData(Busy, 4)]
+    public async Task SecondRoute_NoStep_HasNoRecordAsync(string line, int code)
+    {
+        CompiledPlan plan = Compiled(Json(Steps));
+        ScriptHost host = new() { TopReply = new HostReply(line, code) };
+
+        IReadOnlyList<StepRecord> records = await PlanRunner.For(plan, host, host.Clock).SecondRouteAsync([], Ct);
+
+        Assert.Empty(records);
+        Assert.Empty(host.Calls);
+    }
+
     // A write as the first step after a failed top was never sent: it is no write that ran, so the cleanup is not run for
     // it.
     [Fact]
@@ -316,6 +382,10 @@ public sealed class PlanTopTests
         Assert.Equal(["s1 pass", "s2 pass", "s3 pass", "e1 pass", "c1 pass"], Records(result));
         Assert.Equal(5, host.Requests);
     }
+
+    // The records of a route as "id status why", in order.
+    private static string[] Lines(IReadOnlyList<StepRecord> records) =>
+        [.. records.Select(record => record.Step.Id + " " + PlanRunner.Status(record.Status) + (record.Why is null ? string.Empty : " " + record.Why))];
 
     // A host of the interface alone: every request answers ok, exit 0.
     private sealed class PlainHost : IPlanHost

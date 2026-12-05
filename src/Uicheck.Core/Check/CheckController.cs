@@ -210,7 +210,7 @@ public static class CheckController
 
             if (first is null)
             {
-                return new Turn(AllPass(attempt));
+                return AllPass(attempt);
             }
 
             string word = first.Why ?? CheckContract.Untriaged;
@@ -220,7 +220,7 @@ public static class CheckController
                 ReasonClass.EnvTerminal => new Turn(Verdict(CheckContract.Blocked, word, CheckContract.NextHuman, ExitCode.Unavailable, first)),
                 ReasonClass.Grounding => new Turn(Verdict(CheckContract.Blocked, word, NextOfAsk(first), ExitCode.CheckFalse, first)),
                 ReasonClass.Caller => new Turn(Verdict(CheckContract.Unverified, word, CheckContract.NextRevise, ExitCode.CheckFalse, first)),
-                ReasonClass.Prediction => new Turn(TriageToRerun(attempt, first), Missed: first),
+                ReasonClass.Prediction => TriageToRerun(attempt, first),
                 _ => new Turn(Verdict(CheckContract.Unverified, word, CheckContract.NextHuman, ExitCode.CheckFalse, first)),
             };
         }
@@ -237,14 +237,14 @@ public static class CheckController
         }
 
         // Triage of a prediction miss up to its rerun: the environment, the second
-        // route, then the rerun once when the write guard allows it and an attempt is left. Null
-        // when the rerun is to run.
-        private CheckVerdict? TriageToRerun(CheckAttempt attempt, StepRecord missed)
+        // route, then the rerun once when the write guard allows it and an attempt is left. A
+        // turn with no verdict and the missed step when the rerun is to run.
+        private Turn TriageToRerun(CheckAttempt attempt, StepRecord missed)
         {
             _triage.Add(CheckContract.TriageEnvironment);
             if (Environment(attempt) is { } environment)
             {
-                return Verdict(CheckContract.Unverified, environment, CheckContract.NextHuman, ExitCode.CheckFalse, missed);
+                return new Turn(Verdict(CheckContract.Unverified, environment, CheckContract.NextHuman, ExitCode.CheckFalse, missed));
             }
 
             if (SecondRoute(attempt, missed) is { } routed)
@@ -254,16 +254,16 @@ public static class CheckController
 
             if (Guard() is { } refused)
             {
-                return refused;
+                return new Turn(refused);
             }
 
             if (attempt.Number >= check.Attempts)
             {
-                return Verdict(CheckContract.Unverified, CheckContract.NoRerun, CheckContract.NextHuman, ExitCode.CheckFalse, missed);
+                return new Turn(Verdict(CheckContract.Unverified, CheckContract.NoRerun, CheckContract.NextHuman, ExitCode.CheckFalse, missed));
             }
 
             _triage.Add(CheckContract.TriageRerun);
-            return null;
+            return new Turn(Verdict: null, Missed: missed);
         }
 
         // Triage step 1: the plan's cache said stale; its errors were over 0 with no step that
@@ -295,9 +295,10 @@ public static class CheckController
         // Triage step 2: the second routes of the missed step, when it has any (they ran in the
         // attempt). A route that agrees with the expectation while the main read does not is a
         // reading problem: routes-differ. A route that could not be read (or did not run) leaves
-        // the miss unverified: route-miss, never a mismatch. Routes that missed as the main read
-        // did let the triage go on.
-        private CheckVerdict? SecondRoute(CheckAttempt attempt, StepRecord missed)
+        // the miss unverified: route-miss, never a mismatch, unless a host that was busy kept it
+        // from being read: then the attempt is busy, as for a main step that met it. Routes that
+        // missed as the main read did let the triage go on.
+        private Turn? SecondRoute(CheckAttempt attempt, StepRecord missed)
         {
             int defined = check.Routes.Count(route => string.Equals(route.For, missed.Step.Id, StringComparison.Ordinal));
             if (defined is 0)
@@ -309,40 +310,56 @@ public static class CheckController
             List<CheckRouteRun> runs = [.. attempt.Routes.Where(run => string.Equals(run.Route.For, missed.Step.Id, StringComparison.Ordinal))];
             if (runs.Exists(run => run.Outcome is CheckContract.RouteAgree))
             {
-                return Verdict(CheckContract.Unverified, CheckContract.RoutesDiffer, CheckContract.NextHuman, ExitCode.CheckFalse, missed);
+                return new Turn(Verdict(CheckContract.Unverified, CheckContract.RoutesDiffer, CheckContract.NextHuman, ExitCode.CheckFalse, missed));
+            }
+
+            if (BusyRoute(runs) is { } busy)
+            {
+                return Transient(attempt, Reason.Busy, busy);
             }
 
             CheckRouteRun? unread = runs.Find(run => run.Outcome is CheckContract.RouteMissed);
             return unread is not null || runs.Count < defined
-                ? Verdict(CheckContract.Unverified, CheckContract.RouteMiss, CheckContract.NextRevise, ExitCode.CheckFalse, unread?.Deciding ?? missed)
+                ? new Turn(Verdict(CheckContract.Unverified, CheckContract.RouteMiss, CheckContract.NextRevise, ExitCode.CheckFalse, unread?.Deciding ?? missed))
                 : null;
         }
 
+        // The record of a host that was busy and kept a route from being read: the deciding
+        // record of the first route that met it; null when none did.
+        private static StepRecord? BusyRoute(IEnumerable<CheckRouteRun> runs) =>
+            runs.Select(run => run.Deciding).FirstOrDefault(record => record is { Status: StepStatus.Error, Why: Reason.Busy });
+
         // An attempt whose main steps all passed: with no second route the best is
         // single-route; a route that answered other than its expectation is routes-differ; a
-        // route that could not be read (or did not run) is route-miss; every route agreeing is
-        // verified-pass, unless the no-before cap holds the check below it.
-        private CheckVerdict AllPass(CheckAttempt attempt)
+        // route that a busy host kept from being read makes the attempt busy, as for a main step
+        // that met it; a route that could not be read otherwise (or did not run) is route-miss;
+        // every route agreeing is verified-pass, unless the no-before cap holds the check below it.
+        private Turn AllPass(CheckAttempt attempt)
         {
             if (check.Routes.Count is 0)
             {
-                return Verdict(CheckContract.Unverified, check.Cap ?? CheckContract.SingleRoute, CheckContract.NextHuman, ExitCode.CheckFalse, record: null);
+                return new Turn(Verdict(CheckContract.Unverified, check.Cap ?? CheckContract.SingleRoute, CheckContract.NextHuman, ExitCode.CheckFalse, record: null));
             }
 
             if (attempt.Routes.FirstOrDefault(run => run.Outcome is CheckContract.RouteDiffer) is { } differs)
             {
-                return Verdict(CheckContract.Unverified, CheckContract.RoutesDiffer, CheckContract.NextHuman, ExitCode.CheckFalse, differs.Deciding);
+                return new Turn(Verdict(CheckContract.Unverified, CheckContract.RoutesDiffer, CheckContract.NextHuman, ExitCode.CheckFalse, differs.Deciding));
+            }
+
+            if (BusyRoute(attempt.Routes) is { } busy)
+            {
+                return Transient(attempt, Reason.Busy, busy);
             }
 
             CheckRouteRun? unread = attempt.Routes.FirstOrDefault(run => run.Outcome is CheckContract.RouteMissed);
             if (unread is not null || attempt.Routes.Count < check.Routes.Count)
             {
-                return Verdict(CheckContract.Unverified, CheckContract.RouteMiss, CheckContract.NextRevise, ExitCode.CheckFalse, unread?.Deciding);
+                return new Turn(Verdict(CheckContract.Unverified, CheckContract.RouteMiss, CheckContract.NextRevise, ExitCode.CheckFalse, unread?.Deciding));
             }
 
             return check.Cap is { } cap
-                ? Verdict(CheckContract.Unverified, cap, CheckContract.NextHuman, ExitCode.CheckFalse, record: null)
-                : new CheckVerdict(CheckContract.VerifiedPass, Reason: null, CheckContract.NextDone, (int)ExitCode.Ok, Step: null, Kind: null);
+                ? new Turn(Verdict(CheckContract.Unverified, cap, CheckContract.NextHuman, ExitCode.CheckFalse, record: null))
+                : new Turn(new CheckVerdict(CheckContract.VerifiedPass, Reason: null, CheckContract.NextDone, (int)ExitCode.Ok, Step: null, Kind: null));
         }
 
         // The second routes an attempt runs right after its main phases: every route when every
