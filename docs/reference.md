@@ -734,6 +734,15 @@ At most 8 tabs are open. A page past the cap closes the oldest tab that is not c
 `closed tab t2 (cap)`. Pages that come while uicheck makes a page of its own (the login probe, `tab new`) are held
 until it is made; past 8 held pages the rest are closed at once and the next answer says `3 new tabs closed (cap)`.
 
+A page uicheck makes for itself is never a tab:
+
+- Pages the page of the login probe opens, and pages those open, are kept aside until the probe ends and then
+  closed; none becomes a tab or a note. One the browser reports only after its opener was closed can still come as
+  a tab.
+- A `tab new` whose page did not come in time, or that was stopped, lets its page go: the page is closed when it
+  comes and is never a tab. Pages of the site that come in the next 3 s are named one answer later, and until the late
+  page has come or 30 s more have passed, a page that tells no opener is held and comes as a tab after that.
+
 ### Answer notes
 
 Every answer of a browser command ends with what happened to the tabs since the last answer, once, each note after
@@ -760,6 +769,10 @@ A gesture (`act`, `press`) that answered 0 first waits up to 300 ms for a page i
 is named by its own answer: `clicked css:#open; opened tab t2 https://shop.example.test/orders/42/print`. Then every
 answer that names new tabs waits for their documents (DOMContentLoaded), at most 2 s for all of them together; a
 document that has not loaded by then is named ` loading`. A popup that comes later is named by the next answer.
+
+The notes stay in the visible part of an answer that spills or is cut: they follow the hint of the spill or of the
+list, `... … (spilled <path>; uicheck more 4); opened tab t2 <url>`, and the answer keeps its size limit. The
+`spill` field of a plan result names the spill without the notes.
 
 ### Commands
 
@@ -819,6 +832,12 @@ page that started it.
   first word after `net`; a plan refuses it, and a parked test does not replay such a step.
 - `mark` gives the next mark of the session and empties the tables of every open tab, not only the current one: a
   tab switched to after a mark shows nothing older.
+- A tab's net table keeps at most 5000 rows and its errors at most 1000 texts; past that the oldest go. `net` then
+  says so after the count, `12 matches, 340 older rows dropped: ...` (also `0 matches, 340 older rows dropped`):
+  a plan or check expectation on that answer does not pass (`net`), a second route does not count as read, and a
+  parked test fails its `net` step. `errors` still counts every error since the mark and says
+  `1200 console, 0 page errors since mark 3; 200 error texts not kept; ...`, with the newest texts. A `mark`
+  empties the tables and these counts.
 
 ### Restarts and cache clears
 
@@ -837,7 +856,9 @@ reopens: a restart never reopens the URL of another tab.
 
 `park` records `press` and `tab` steps, and the parked test replays them as the commands run: the tabs of the test
 are numbered in the order they came since its first open, and its steps work on its current tab. A `get` or `net` is
-asserted without the notes of the tabs. A `net --all-tabs` step and a `tabs` step are not replayed.
+asserted without the notes of the tabs. A `net --all-tabs` step and a `tabs` step are not replayed. A parked test
+replays its tabs without the site layer: a layer that follows the pages of a site in the host does not see the
+popups of a parked test.
 
 ### Known limits
 
