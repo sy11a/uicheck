@@ -256,7 +256,7 @@ reason word (`why`); see [Reason words](#4-reason-words-and-exit-codes).
    after an exit 3 or an interrupt. Cleanup is also skipped (why `no-pass`) when no step of `pre`/`steps` passed and
    no write step (`set`, `act`, `press`, `tab new`, `tab close`) was sent.
 5. A browser that restarted before any `mark` of the run is only a warning (`restarted at <step>`).
-6. **The frame**: a run from its first step, and its evidence and its cleanup phase, each start with the current
+6. **The frame**: a run from its first step, and its evidence and its cleanup phase, each start with every open
    tab at its top frame (see [Frames](#7-frames)); a run resumed with `--from` keeps the frame for its `steps`.
    When the host cannot do that (it is busy, for example), nothing of the phase is sent: its first step is an
    `error` with the host's answer and the rest are `skipped` with why `stopped`. A step that was never sent is no
@@ -582,7 +582,7 @@ bad id).
 | 0 | OK. |
 | 1 | Check false: a value differs, nothing found, a stale page, a failed plan step or check verdict. |
 | 2 | Usage: a bad command line, a refused plan or check file, a bad `sites.json`, a state directory inside a git work tree, a bad key, a tab that never came, a frame name the command does not take. |
-| 3 | Site or host unavailable: login expired, site unreachable, browser missing, no profile, the current tab or the tab named closed, a frame on another origin. |
+| 3 | Site or host unavailable: login expired, site unreachable, browser missing, no profile, the current tab or the tab named closed, a frame on another origin, a frame the browser gives no access to. |
 | 4 | Timeout or busy: a command timed out, the host queue was busy for more than 5 s, the site did not answer in time. |
 
 ### Step reason words (`why`)
@@ -625,9 +625,9 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 
 `press` and `tab` add no word of their own; `frame` adds `frame-gone`. `no focus: <addr>` of a `press` with an
 address (exit 1) is `hidden`. `no frame <name>` and `no focus in frame:` (exit 1) are `miss`; a frame on another
-origin (exit 3) is `site`. A closed tab or browser (exit 3) is `site`, so it stops a plan and blocks a check; a tab
-that never came and the last tab closed (exit 2) are `usage`. The lines are in [Keys](#5-keys-press),
-[Tabs](#6-tabs) and [Frames](#7-frames).
+origin and an unreadable frame (exit 3) are `site`. A closed tab or browser (exit 3) is `site`, so it stops a plan
+and blocks a check; a tab that never came and the last tab closed (exit 2) are `usage`. The lines are in
+[Keys](#5-keys-press), [Tabs](#6-tabs) and [Frames](#7-frames).
 
 ### Verdict reason words (`reason=` of `check run`)
 
@@ -897,6 +897,8 @@ step.
   matched.
 - `no frame` and a match come only from a look in which every such frame answered. A frame that is busy, or whose
   document is being replaced, is looked at again; when the wait ends so, the answer is `timeout: frame` (exit 4).
+  A frame that comes or goes at the very end of the wait is answered `timeout: frame` too, never `no frame`: a step
+  that expects the miss does not pass by the timing.
 - A frame that has not come yet is waited for, and its document too, as long as the element of an address may take.
   A frame whose document is still loading then becomes current and the answer ends with ` loading`.
 - A switch clears the refs of `find` and `tree`: a ref names an element of the frame it was found in.
@@ -909,6 +911,7 @@ step.
 | `no frame <name>` | 1 | `miss` |
 | `frame takes top, #<id> or a frame name` | 2 | `usage` (a plan with such a step is refused) |
 | `frame <name> cross-origin` | 3 | `site` |
+| `frame <name> unreadable` | 3 | `site` |
 | `timeout: frame` | 4 | `timeout` |
 
 A frame whose document is on another origin than the page is never read: the switch is refused and the current
@@ -917,11 +920,13 @@ frame stays. The origin rule: a frame may be read only when it and every frame a
 
 - A frame with no URL yet, at exactly `about:blank` or at exactly `about:srcdoc` counts as the frame that holds it.
 - A `blob:` URL counts as its inner origin (`blob:https://site.example/...`).
-- `about:blank` or `about:srcdoc` followed by `#` or `?` is refused as another origin: the browser gives no access
-  to such a document.
+- `about:blank` or `about:srcdoc` followed by `#` or `?` is refused as unreadable, whatever its origin: the browser
+  gives no access to such a document. The switch answers `frame <name> unreadable` and an address
+  `frame unreadable: <addr>` (exit 3). Under a frame of another origin the answer is `cross-origin`.
 
 The origin is checked before a command and again after its wait and its read: a frame that moved to another origin
-meanwhile answers `frame cross-origin: <addr>` (exit 3) and no value.
+meanwhile answers `frame cross-origin: <addr>` (exit 3) and no value. A `shot` writes its picture only when its
+answer is exit 0: a shot refused there, or whose tab closed meanwhile, leaves no file.
 
 ### `frames`
 
@@ -958,7 +963,8 @@ A frame that navigates on the page's origin, and a page that changes its URL wit
   are cleared when the tab was in a frame. An `open` refused for its words (exit 2) changes nothing.
 - `tab new`, a page restart (`page restarted: ...`) and `cache clear`.
 - A plan run from its first step, every attempt and every second route of a check, and the evidence and the
-  cleanup phase of a plan: the current tab is put at `top` first, and the refs are cleared when it was in a frame.
+  cleanup phase of a plan: every open tab is put at `top` first, and the refs are cleared when the current tab was in
+  a frame; a step `tab <n>` then lands at the top of that tab.
   This is no step: nothing in the result, the journal or a parked test shows it. A run resumed with `--from` keeps
   the frame for its steps. The evidence shots of a check that follow a step stay in the frame of that step.
   A plan that needs a frame in its evidence or cleanup puts a `frame` step there.
@@ -979,8 +985,6 @@ current tab. A `frames` step is not replayed.
 
 - The site layer reads the main frame only: its screen, readiness and layer addresses do not follow the current
   frame.
-- The start at `top` of a run resets the current tab only: a later `tab <n>` step lands in the frame that tab was
-  left in.
 - A host started by an older build cannot start a run at `top`: plan and check runs against it fail before their
   first step until it is stopped (`uicheck stop`) and started anew.
 - The origin rule reads the URLs of the frames: a blank frame that a frame of another origin navigated is taken for
