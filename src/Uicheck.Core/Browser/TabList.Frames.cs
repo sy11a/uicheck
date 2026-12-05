@@ -69,4 +69,23 @@ public sealed partial class TabList
             return true;
         }
     }
+
+    /// <summary>
+    /// Sets every open tab at the main frame of its page: no command reads in a frame an earlier
+    /// command left current, whatever tab it goes to. A tab that went is left as it is.
+    /// </summary>
+    /// <returns>True when the current tab had a frame.</returns>
+    public bool TopAll()
+    {
+        lock (_gate)
+        {
+            bool current = _current is { Frame: not null } && Array.IndexOf(_open, _current) >= 0;
+            foreach (Tab tab in _open)
+            {
+                tab.Frame = null;
+            }
+
+            return current;
+        }
+    }
 }

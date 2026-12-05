@@ -7,11 +7,11 @@ using static Uicheck.Browser.Tests.TabKit;
 
 namespace Uicheck.Browser.Tests;
 
-// The top command of the host against the frames lab, each test in a session of its own: the current tab goes to the
-// main frame of its page and answers "top", exit 0; the references of the last find go when the tab was in a frame and
-// stay when it was at its top; no other tab changes, the current tab stays current, and the journal never holds it. A
-// plan run whose sender asks for it before the first step reads the top of the page, never the frame an earlier command
-// left current; a resumed run does not ask and reads in that frame.
+// The top command of the host against the frames lab, each test in a session of its own: every tab goes to the main
+// frame of its page and answers "top", exit 0; the references of the last find go when the current tab was in a frame
+// and stay when it was at its top; the current tab stays current, and the journal never holds it. A plan run whose
+// sender asks for it before the first step reads the top of the page, in the current tab and in a tab a step goes to,
+// never the frame an earlier command left current; a resumed run does not ask and reads in that frame.
 public sealed class FrameTopTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>
 {
     private readonly LabHost _lab = fixture.Lab;
@@ -92,9 +92,10 @@ public sealed class FrameTopTests(LoggedInLab fixture) : IClassFixture<LoggedInL
         Assert.Equal(("p\"top\"", 0), (who.Line, who.Code));
     }
 
-    // Only the current tab goes to its top, and it stays current: another tab keeps its frame.
+    // Every tab goes to its top, and the current tab stays current: a switch to another tab reads its top, never the
+    // frame an earlier command left current there.
     [Fact]
-    public async Task Top_MovesTheCurrentTabOnly_AndKeepsItCurrentAsync()
+    public async Task Top_MovesEveryTabToItsTop_AndKeepsTheCurrentTabCurrentAsync()
     {
         const string s = "frames-top-tabs";
         await InFrameAsync(s);
@@ -111,7 +112,7 @@ public sealed class FrameTopTests(LoggedInLab fixture) : IClassFixture<LoggedInL
         Assert.Equal(("top", 0), (top.Line, top.Code));
         Assert.StartsWith("2 tabs, current t2: ", tabs.Line, StringComparison.Ordinal);
         Assert.Equal(("p\"nest\"", 0), (Own(two.Line), two.Code));
-        Assert.Equal(("p\"doc x\"", 0), (Own(one.Line), one.Code));
+        Assert.Equal(("p\"top\"", 0), (Own(one.Line), one.Code));
     }
 
     // A session that has no page yet: top answers top and opens nothing.
@@ -166,6 +167,30 @@ public sealed class FrameTopTests(LoggedInLab fixture) : IClassFixture<LoggedInL
             result.Records.Select(record => record.Step.Id + " " + PlanRunner.Status(record.Status)),
             StringComparer.Ordinal);
         Assert.Empty(await JournalAsync(_lab, s, "top"));
+    }
+
+    // A run whose first step goes to another tab: an earlier command left that tab in iframe#x and opened a second tab;
+    // the top before s1 took every tab to its top, so s2 reads the top page of t1.
+    [Fact]
+    public async Task Plan_ATabStepToATabLeftInAFrame_ReadsItsTopAsync()
+    {
+        const string s = "frames-top-plan-tab";
+        await InFrameAsync(s);
+        HostReply opened = await AskAsync(s, "tab", "new", FixtureServer.FramesNestPath);
+        Assert.True(opened.Code is 0, opened.Line);
+        TopSender sender = new(_lab, s);
+        const string toT1 =
+            "{\"id\":\"s1\",\"cmd\":\"tab\",\"value\":\"t1\"}," +
+            "{\"id\":\"s2\",\"cmd\":\"get\",\"addr\":\"css:#who\",\"expect\":{\"value\":\"top\"}}";
+
+        PlanRunResult result = await RunAsync(sender, from: null, steps: toT1);
+
+        Assert.Equal(1, sender.Tops);
+        Assert.Equal(
+            ["s1 pass", "s2 pass"],
+            result.Records.Select(record => record.Step.Id + " " + PlanRunner.Status(record.Status)),
+            StringComparer.Ordinal);
+        Assert.Equal("p\"top\"", result.Records[1].Answer);
     }
 
     // A resumed run goes on in the frame the session is in: no top, and s3 reads iframe#x.
@@ -227,9 +252,9 @@ public sealed class FrameTopTests(LoggedInLab fixture) : IClassFixture<LoggedInL
         Assert.Equal(2, sender.Tops);
     }
 
-    private static async Task<PlanRunResult> RunAsync(TopSender sender, string? from, string more = "")
+    private static async Task<PlanRunResult> RunAsync(TopSender sender, string? from, string more = "", string steps = Steps)
     {
-        string json = "{\"contract\":\"uicheck-plan/1\",\"id\":\"p1\",\"site\":\"lab\",\"targets\":[\"SO301000\"]" + more + ",\"steps\":[" + Steps + "]}";
+        string json = "{\"contract\":\"uicheck-plan/1\",\"id\":\"p1\",\"site\":\"lab\",\"targets\":[\"SO301000\"]" + more + ",\"steps\":[" + steps + "]}";
         PlanCompileResult compiled = PlanCompiler.Compile(
             Encoding.UTF8.GetBytes(json),
             new PlanCompileOptions { Now = TimeProvider.System.GetUtcNow(), From = from },

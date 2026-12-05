@@ -237,13 +237,14 @@ public sealed class CheckRouteTests : IDisposable
         AssertRouteMiss(ran);
     }
 
-    // A switch of the frame reads no fact either: a route whose switch fails (no frame, another origin, or an exit 1 the
-    // table names no miss for, which would be a prediction of a read) missed, never differs, and its read is never sent;
-    // a route whose switch passes reads on and agrees.
+    // A switch of the frame reads no fact either: a route whose switch fails (no frame, another origin, a frame the tool
+    // cannot read, or an exit 1 the table names no miss for, which would be a prediction of a read) missed, never
+    // differs, and its read is never sent; a route whose switch passes reads on and agrees.
     [Theory]
     [InlineData("no frame #x", 1, "miss")]
     [InlineData("frame #x odd", 1, "miss")]
     [InlineData("frame #x cross-origin", 3, "miss")]
+    [InlineData("frame #x unreadable", 3, "miss")]
     [InlineData("frame #x http://h/x", 0, "agree")]
     public async Task Frame_ARouteThatSwitchesTheFrame_MissesWhenTheSwitchFailsAsync(string reply, int code, string note)
     {

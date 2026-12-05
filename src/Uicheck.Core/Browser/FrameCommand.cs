@@ -15,10 +15,12 @@ namespace Uicheck.Core.Browser;
 /// document too, the time an element of an address may take. The answer is
 /// <c>frame &lt;name&gt; &lt;url&gt;</c>; <c>no frame &lt;name&gt;</c> (exit 1) when no frame
 /// matches in the documents the tool may read; <c>frame &lt;name&gt; cross-origin</c> (exit 3) for
-/// a frame whose document is on another origin than the page, and the current frame stays then;
-/// <c>timeout: frame</c> (exit 4) when a frame of the page did not answer the last look in time. A new document of the page
-/// leaves the current frame: a frame that went with the old document answers frame gone until a
-/// frame command makes another one current.
+/// a frame whose document is on another origin than the page, and
+/// <c>frame &lt;name&gt; unreadable</c> (exit 3) for one whose document the tool cannot read,
+/// and the current frame stays then; <c>timeout: frame</c> (exit 4) when a frame of the page did
+/// not answer the last look in time, or a matching frame came or went at the end of the wait. A
+/// new document of the page leaves the current frame: a frame that went with the old document
+/// answers frame gone until a frame command makes another one current.
 /// </summary>
 public sealed class FrameCommand : BrowserCommand
 {
@@ -142,8 +144,12 @@ public sealed class FrameCommand : BrowserCommand
                 return Missing(name);
             }
 
-            bool loaded = await LoadedAsync(found, start).ConfigureAwait(false);
-            if (Take(tabs, tab, name, found, loaded, profile, start) is { } answer)
+            // A frame that went before its load is waited for is looked for again at once: its
+            // load would never come.
+            Answer? answer = found.IsDetached
+                ? Again(start)
+                : Take(tabs, tab, name, found, await LoadedAsync(found, start).ConfigureAwait(false), profile, start);
+            if (answer is not null)
             {
                 return answer;
             }
@@ -154,17 +160,23 @@ public sealed class FrameCommand : BrowserCommand
 
     // Makes a frame found in the page the current frame of the tab; null when the frame went
     // meanwhile and time is left to look again. A frame that went while it was made current
-    // gives the tab its frame from before back: a frame that went is never made current.
+    // gives the tab its frame from before back: a frame that went is never made current. A frame
+    // the tool may not read is refused, and the current frame stays.
     private static Answer? Take(TabList tabs, Tab tab, string name, IFrame found, bool loaded, SiteProfile? profile, long start)
     {
         if (found.IsDetached)
         {
-            return Again(name, start);
+            return Again(start);
         }
 
-        if (!FrameScope.SameOrigin(found))
+        switch (FrameScope.Access(found))
         {
-            return new Answer("frame " + name + " cross-origin", ExitCode.Unavailable);
+            case FrameAccess.Readable:
+                break;
+            case FrameAccess.Unreadable:
+                return new Answer("frame " + name + " unreadable", ExitCode.Unavailable);
+            default:
+                return new Answer("frame " + name + " cross-origin", ExitCode.Unavailable);
         }
 
         IFrame? before = tabs.FrameOf(tab);
@@ -175,12 +187,14 @@ public sealed class FrameCommand : BrowserCommand
         }
 
         _ = tabs.SetFrame(tab, before);
-        return Again(name, start);
+        return Again(start);
     }
 
     // The answer of a frame that went before it was made current: null while time is left to
-    // look again, no frame otherwise.
-    private static Answer? Again(string name, long start) => Left(start) > TimeSpan.Zero ? null : Missing(name);
+    // look again. Once the wait is over the lookup decided nothing (a frame matched, and went):
+    // the command answers its timeout, never that no frame is there.
+    private static Answer? Again(long start) =>
+        Left(start) > TimeSpan.Zero ? null : throw new TimeoutException();
 
     // Lets go of a handle of an element: one whose page or frame went is gone already. A let-go
     // that does not end in the time left goes on alone.
@@ -208,9 +222,12 @@ public sealed class FrameCommand : BrowserCommand
     internal static TimeSpan Bound(long start) => Left(start) > _lastLook ? Left(start) : _lastLook;
 
     // The time left of the wait of an address since the start; never below zero.
-    internal static TimeSpan Left(long start)
+    internal static TimeSpan Left(long start) => Left(start, TimeProvider.System.GetTimestamp());
+
+    // The time left of the wait of an address since the start, at a moment; never below zero.
+    private static TimeSpan Left(long start, long now)
     {
-        TimeSpan left = AddressResolver.ElementWait - TimeProvider.System.GetElapsedTime(start);
+        TimeSpan left = AddressResolver.ElementWait - TimeProvider.System.GetElapsedTime(start, now);
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
@@ -238,7 +255,8 @@ public sealed class FrameCommand : BrowserCommand
     // address may take at most; null when none comes. Only a pass that looked in every frame it
     // may read decides: a match of a pass in which a frame did not answer in time is not taken,
     // and such a pass never says that none is there. When the wait is over and the last pass did
-    // not decide, the command answers its timeout.
+    // not decide, the command answers its timeout. A pass that ran out of its own time ends the
+    // wait so: the time of a pass ends no sooner than the wait, so no pass follows it.
     private static async Task<IFrame?> WaitForAsync(IPage page, string selector, long start, CancellationToken cancellationToken)
     {
         while (true)
@@ -247,6 +265,11 @@ public sealed class FrameCommand : BrowserCommand
             if (!pass.Inconclusive && pass.Found is { } frame)
             {
                 return frame;
+            }
+
+            if (pass.Spent)
+            {
+                throw new TimeoutException();
             }
 
             if (TimeProvider.System.GetElapsedTime(start) >= AddressResolver.ElementWait)
@@ -265,53 +288,70 @@ public sealed class FrameCommand : BrowserCommand
     // its time, or one the pass has no time left for, makes the pass undecided, and the pass
     // stops there. The pass has the time left of the wait, and never less than a moment (the
     // last look of a wait still gets its answer); each query the smaller of that and the time of
-    // one frame. A selector the browser refuses fails the command. The frames are a copy: the
-    // events of the browser change the list of the page meanwhile.
+    // one frame, and each look at the frame of a frame element the time left of the pass. The
+    // time of the pass and the time left of the wait are read at one moment, so the time of the
+    // pass ends no sooner than the wait; a pass that ran out of it says so. A selector the
+    // browser refuses fails the command. The frames are a copy: the events of the browser change
+    // the list of the page meanwhile.
     private static async Task<Pass> LastAsync(IPage page, string selector, long start, CancellationToken cancellationToken)
     {
         IFrame[] frames = FrameScope.Copy(() => page.Frames);
         long begun = TimeProvider.System.GetTimestamp();
-        TimeSpan budget = Left(start) > _lastLook ? Left(start) : _lastLook;
+        TimeSpan left = Left(start, begun);
+        PassClock clock = new(begun, left > _lastLook ? left : _lastLook);
         int last = -1;
         foreach (IFrame parent in frames)
         {
-            TimeSpan rest = budget - TimeProvider.System.GetElapsedTime(begun);
+            TimeSpan rest = clock.Rest;
             if (rest <= TimeSpan.Zero)
             {
-                return new Pass(Found: null, Inconclusive: true);
+                clock.Spend();
+                return Undecided(clock);
             }
 
-            (IReadOnlyList<IElementHandle>? elements, bool busy) = await MatchesAsync(
+            TimeSpan bound = rest < _frameLook ? rest : _frameLook;
+            (IReadOnlyList<IElementHandle>? elements, bool busy, bool late) = await MatchesAsync(
                 page,
                 parent,
                 selector,
-                rest < _frameLook ? rest : _frameLook,
+                bound,
                 start,
                 cancellationToken).ConfigureAwait(false);
             if (busy)
             {
-                return new Pass(Found: null, Inconclusive: true);
+                if (late && bound == rest)
+                {
+                    // The query had the rest of the pass, and did not end in it.
+                    clock.Spend();
+                }
+
+                return Undecided(clock);
             }
 
-            if (await LastOfAsync(parent, elements ?? [], frames, start, cancellationToken).ConfigureAwait(false) is not { } index)
+            if (await LastOfAsync(parent, elements ?? [], frames, clock, start, cancellationToken).ConfigureAwait(false) is not { } index)
             {
-                return new Pass(Found: null, Inconclusive: true);
+                return Undecided(clock);
             }
 
             last = Math.Max(last, index);
         }
 
-        return new Pass(last < 0 ? null : frames[last], Inconclusive: false);
+        return new Pass(last < 0 ? null : frames[last], Inconclusive: false, Spent: false);
     }
+
+    // A pass that decides nothing, and whether it ran out of its time.
+    private static Pass Undecided(PassClock clock) => new(Found: null, Inconclusive: true, clock.Spent);
 
     // The place of the frame attached last of the frame elements of one parent frame, in the
     // frames of the page; -1 when none of them has a frame there; null when the place of one could
-    // not be read while the parent is still there, so that the pass decides nothing. Every element
-    // is let go, also those not looked at when the look stops or fails.
+    // not be read while the parent is still there, or the pass has no time left for the next one,
+    // so that the pass decides nothing. Every element is let go, also those not looked at when the
+    // look stops or fails.
     private static async Task<int?> LastOfAsync(
         IFrame parent,
         IReadOnlyList<IElementHandle> elements,
         IFrame[] frames,
+        PassClock clock,
         long start,
         CancellationToken cancellationToken)
     {
@@ -321,8 +361,15 @@ public sealed class FrameCommand : BrowserCommand
         {
             while (next < elements.Count)
             {
+                TimeSpan rest = clock.Rest;
+                if (rest <= TimeSpan.Zero)
+                {
+                    clock.Spend();
+                    return null;
+                }
+
                 IElementHandle element = elements[next++];
-                if (await IndexAsync(element, parent, frames, start, cancellationToken).ConfigureAwait(false) is not { } index)
+                if (await IndexAsync(element, parent, frames, clock, rest, start, cancellationToken).ConfigureAwait(false) is not { } index)
                 {
                     return null;
                 }
@@ -344,9 +391,9 @@ public sealed class FrameCommand : BrowserCommand
     // The frame elements that match the selector in one frame of the page, in its bound. No
     // elements when the frame is not looked in: it went, or it is on another origin than the
     // page, before or after its query; their elements are let go. Busy when its query did not end
-    // in the bound, or when it failed while the frame is still there: a query left alone goes on,
-    // and the elements it still gives are let go when it ends.
-    private static async Task<(IReadOnlyList<IElementHandle>? Elements, bool Busy)> MatchesAsync(
+    // in the bound (late too), or when it failed while the frame is still there: a query left
+    // alone goes on, and the elements it still gives are let go when it ends.
+    private static async Task<(IReadOnlyList<IElementHandle>? Elements, bool Busy, bool Late)> MatchesAsync(
         IPage page,
         IFrame parent,
         string selector,
@@ -356,7 +403,7 @@ public sealed class FrameCommand : BrowserCommand
     {
         if (parent.IsDetached || !FrameScope.SameOrigin(parent))
         {
-            return (null, false);
+            return (null, false, false);
         }
 
         Task<IReadOnlyList<IElementHandle>> query = parent.Locator(selector).ElementHandlesAsync();
@@ -369,7 +416,7 @@ public sealed class FrameCommand : BrowserCommand
         {
             // The frame is busy: the pass does not decide.
             Abandon(query);
-            return (null, true);
+            return (null, true, true);
         }
         catch (OperationCanceledException)
         {
@@ -380,12 +427,12 @@ public sealed class FrameCommand : BrowserCommand
         {
             // A frame that went while it was looked at is not looked in; a failure of a frame that
             // is still there (its document is being replaced) leaves the pass undecided.
-            return (null, !parent.IsDetached);
+            return (null, !parent.IsDetached, false);
         }
 
         if (!parent.IsDetached && FrameScope.SameOrigin(parent))
         {
-            return (elements, false);
+            return (elements, false, false);
         }
 
         // The frame went, or moved to another origin, while it was looked at: no match of it counts.
@@ -394,7 +441,7 @@ public sealed class FrameCommand : BrowserCommand
             await LetGoAsync(element, start).ConfigureAwait(false);
         }
 
-        return (null, false);
+        return (null, false, false);
     }
 
     // A query left to go on alone: its failure is observed, and the elements it gives when it
@@ -417,20 +464,37 @@ public sealed class FrameCommand : BrowserCommand
     }
 
     // The place of the frame of a frame element in the frames of the page, in the order they were
-    // attached; -1 for an element that is no frame element, or whose frame came later, or whose
-    // parent frame went; null when the browser failed while the parent frame is still there (its
-    // document is being replaced): the place is not known. The element is let go.
+    // attached; -1 for an element that is no frame element, whose frame went, or whose parent
+    // frame went. Null when the place is not known: the frame is there but came after the copy of
+    // the frames of the pass, the browser did not answer in the time left of the pass, or it
+    // failed while the parent frame is still there (its document is being replaced). The look has
+    // the rest of the pass: one that does not end in it spends the pass. The element is let go.
     private static async Task<int?> IndexAsync(
         IElementHandle element,
         IFrame parent,
         IFrame[] frames,
+        PassClock clock,
+        TimeSpan bound,
         long start,
         CancellationToken cancellationToken)
     {
         try
         {
-            IFrame? content = await PageCall.BoundAsync(element.ContentFrameAsync(), Bound(start), cancellationToken).ConfigureAwait(false);
-            return content is null ? -1 : IndexOf(frames, content);
+            IFrame? content = await PageCall.BoundAsync(element.ContentFrameAsync(), bound, cancellationToken).ConfigureAwait(false);
+            if (content is null)
+            {
+                return -1;
+            }
+
+            int index = IndexOf(frames, content);
+            return index >= 0 || content.IsDetached ? index : null;
+        }
+        catch (TimeoutException)
+        {
+            // The frame is busy, and the pass has no time left: it does not decide. The call goes
+            // on alone, watched.
+            clock.Spend();
+            return null;
         }
         catch (PlaywrightException)
         {
@@ -477,7 +541,23 @@ public sealed class FrameCommand : BrowserCommand
         }
     }
 
-    // What one pass of a lookup found: the frame attached last of the matches, and whether a
-    // frame did not answer in time, so that the pass decides nothing.
-    private readonly record struct Pass(IFrame? Found, bool Inconclusive);
+    // What one pass of a lookup found: the frame attached last of the matches, whether a frame
+    // did not answer in time, so that the pass decides nothing, and whether the pass ran out of
+    // its own time (it ends no sooner than the wait, so the wait is over).
+    private readonly record struct Pass(IFrame? Found, bool Inconclusive, bool Spent);
+
+    // The clock of one pass of a lookup: when it began, the time it has, and whether the pass ran
+    // out of it. One pass runs at a time on it.
+    private sealed class PassClock(long begun, TimeSpan budget)
+    {
+        // The time left of the pass; zero or below when it has none.
+        public TimeSpan Rest => budget - TimeProvider.System.GetElapsedTime(begun);
+
+        // Whether the pass ran out of its time: a look that had the rest of it did not end in
+        // it, or no time was left for the next look.
+        public bool Spent { get; private set; }
+
+        // Notes that the pass ran out of its time.
+        public void Spend() => Spent = true;
+    }
 }

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
+using Uicheck.Core.Output;
 using Xunit;
 
 namespace Uicheck.Browser.Tests;
@@ -8,6 +10,10 @@ namespace Uicheck.Browser.Tests;
 // find, addressing, get, set, act, tree, net, errors and shot against the lab page.
 public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
 {
+    // The words of the commands the shot probe runs.
+    private static readonly string[] _header = ["css:#hdr"];
+    private static readonly string[] _closeT2 = ["close", "t2"];
+
     private readonly LabHost _lab;
 
     public ElementCommandTests(LoggedInLab fixture) => _lab = fixture.Lab;
@@ -427,5 +433,34 @@ public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
         Assert.True(
             OperatingSystem.IsWindows() || File.GetUnixFileMode(path) == (UnixFileMode.UserRead | UnixFileMode.UserWrite),
             "the picture is owner-only");
+    }
+
+    // The current tab closes after the shot took its picture, before the shot answers, while another tab stays open: the
+    // answer is that the tab closed, and the picture is never written to the out folder of the session.
+    [Fact]
+    public async Task Shot_TheTabClosesAfterThePicture_WritesNoPictureAsync()
+    {
+        string s = await OpenAsync("shot-tab-closes");
+        HostReply opened = await _lab.AskAsync(s, "tab", "new", "/");
+        Assert.True(opened.Code is 0, opened.Line);
+        string pictures = Path.Combine(_lab.StatePath, "out", s);
+        _lab.Probe = async (session, cancellationToken) =>
+        {
+            ShotCommand shot = new(_lab.Browser, async token => await CloseT2Async(session, token));
+            return await shot.RunAsync(session, _header, cancellationToken);
+        };
+
+        HostReply reply = await _lab.AskAsync(s, "__probe");
+
+        Assert.StartsWith("tab t2 closed: ", reply.Line, StringComparison.Ordinal);
+        Assert.Equal(3, reply.Code);
+        Assert.Equal(0, Directory.Exists(pictures) ? Directory.GetFiles(pictures, "*.png", SearchOption.AllDirectories).Length : 0);
+    }
+
+    // Closes tab t2, the current tab, with the tab command of the host run inside the shot.
+    private async Task CloseT2Async(HostSession session, CancellationToken cancellationToken)
+    {
+        Answer closed = await new TabCommand(_lab.Browser).RunAsync(session, _closeT2, cancellationToken);
+        Assert.True(closed.Code is ExitCode.Ok, closed.Line);
     }
 }

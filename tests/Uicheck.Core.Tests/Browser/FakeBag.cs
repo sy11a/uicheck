@@ -2,8 +2,8 @@ using System.Reflection;
 
 namespace Uicheck.Core.Tests.Browser;
 
-// An object of the browser (a frame, a request, a response) whose properties a test sets by name; any other member
-// fails the test. A proxy made at run time derives from this class, so it is not sealed.
+// An object of the browser (a frame, a request, a response, an element) whose properties and methods a test sets by
+// name; any other member fails the test. A proxy made at run time derives from this class, so it is not sealed.
 internal class FakeBag : DispatchProxy
 {
     private readonly Dictionary<string, Func<object?>> _members = [with(StringComparer.Ordinal)];
@@ -32,6 +32,14 @@ internal class FakeBag : DispatchProxy
     public FakeBag Get(string name, Func<object?> value)
     {
         _members["get_" + name] = value;
+        return this;
+    }
+
+    // Sets a method, every overload of its name, to what a function gives on each call (it may throw); the arguments
+    // are not read.
+    public FakeBag On(string method, Func<object?> answer)
+    {
+        _members[method] = answer;
         return this;
     }
 

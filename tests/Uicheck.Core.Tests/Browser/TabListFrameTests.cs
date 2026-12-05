@@ -7,7 +7,7 @@ namespace Uicheck.Core.Tests.Browser;
 // The current frame of each tab, without a browser: a tab addresses the main frame of its page until a frame is made
 // current; that frame stays current until another one is. No event of the page changes it: a new document of the main
 // frame, a navigation within the document and a navigation of a child frame all keep it. Each tab has its own, and a
-// tab that went takes none.
+// tab that went takes none. TopAll sets every open tab at its top at once, and leaves a tab that went as it is.
 public sealed class TabListFrameTests
 {
     private const string Base = "http://h.example/";
@@ -193,6 +193,85 @@ public sealed class TabListFrameTests
 
         Assert.Same(child, tabs.FrameOf(one));
         Assert.Same(other, tabs.FrameOf(two));
+    }
+
+    // TopAll sets every open tab at its top and says that the current tab had a frame; the current tab stays current.
+    [Fact]
+    public void TopAll_EveryOpenTab_GoesToItsTop_AndSaysTheCurrentTabHadAFrame()
+    {
+        (TabList tabs, FakeContext context, FakePage first) = Started();
+        FakePage second = context.Open(Base + "b");
+        Tab one = tabs.Current!;
+        Tab two = tabs.Open[1];
+        Assert.True(tabs.SetFrame(one, Child(first)));
+        Assert.True(tabs.SetFrame(two, Child(second)));
+
+        bool had = tabs.TopAll();
+
+        Assert.True(had);
+        Assert.Null(tabs.FrameOf(one));
+        Assert.Null(tabs.FrameOf(two));
+        Assert.Same(one, tabs.Current);
+        Assert.Same(first.Frame.Self, tabs.CurrentFrame);
+    }
+
+    // The current tab is at its top: TopAll says no frame, and another tab in a frame still goes to its top.
+    [Fact]
+    public void TopAll_TheCurrentTabAtItsTop_IsFalse_AndAnotherTabGoesToItsTop()
+    {
+        (TabList tabs, FakeContext context, _) = Started();
+        FakePage second = context.Open(Base + "b");
+        Tab two = tabs.Open[1];
+        Assert.True(tabs.SetFrame(two, Child(second)));
+
+        bool had = tabs.TopAll();
+
+        Assert.False(had);
+        Assert.Null(tabs.FrameOf(two));
+    }
+
+    // A tab that went is left as it is: it keeps the frame it had, and TopAll says nothing of it.
+    [Fact]
+    public void TopAll_ATabThatWent_IsLeftAsItIs()
+    {
+        (TabList tabs, FakeContext context, _) = Started();
+        FakePage second = context.Open(Base + "b");
+        Tab gone = tabs.Open[1];
+        IFrame other = Child(second);
+        Assert.True(tabs.SetFrame(gone, other));
+        second.Close();
+
+        bool had = tabs.TopAll();
+
+        Assert.False(had);
+        Assert.Same(other, tabs.FrameOf(gone));
+    }
+
+    // The current tab went while another is open: there is no current tab, so TopAll says no frame; the open tab goes
+    // to its top.
+    [Fact]
+    public void TopAll_TheCurrentTabWent_IsFalse_AndTheOpenTabGoesToItsTop()
+    {
+        (TabList tabs, FakeContext context, FakePage first) = Started();
+        Assert.True(tabs.SetFrame(tabs.Current!, Child(first)));
+        FakePage second = context.Open(Base + "b");
+        Tab two = tabs.Open[1];
+        Assert.True(tabs.SetFrame(two, Child(second)));
+        first.Close();
+
+        bool had = tabs.TopAll();
+
+        Assert.False(had);
+        Assert.Null(tabs.Current);
+        Assert.Null(tabs.FrameOf(two));
+    }
+
+    [Fact]
+    public void TopAll_NoTab_IsFalse()
+    {
+        TabList tabs = new(new TabHooks());
+
+        Assert.False(tabs.TopAll());
     }
 
     [Fact]

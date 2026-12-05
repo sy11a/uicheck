@@ -161,10 +161,11 @@ public sealed class PlanFrameTests
     }
 
     // The failures of a frame step and of a step in a frame that went, as the reason table classes them: no frame is a
-    // miss, a frame that went is frame-gone, another origin is the site's.
+    // miss, a frame that went is frame-gone, another origin and a frame the tool cannot read are the site's.
     [Theory]
     [InlineData("frame #x", "no frame #x", 1, "s1 fail miss")]
     [InlineData("frame #x", "frame #x cross-origin", 3, "s1 error site")]
+    [InlineData("frame #x", "frame #x unreadable", 3, "s1 error site")]
     [InlineData("get Order.Status", "frame gone: Order.Status", 1, "s2 fail frame-gone")]
     [InlineData("get Order.Status", "frame gone: get", 1, "s2 fail frame-gone")]
     public async Task Run_AFailureInAFrame_HasItsWordAsync(string request, string line, int code, string record)

@@ -22,6 +22,10 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     // commands of several sessions run at once. Null for a command that addressed none.
     private static readonly AsyncLocal<StrongBox<IFrame?>?> _addressed = new();
 
+    // The work the running command left for its settled answer, for the flow of that command
+    // alone. Null for a command that left none, and once the answer is settled.
+    private static readonly AsyncLocal<StrongBox<Action<Answer>?>?> _settled = new();
+
     private readonly IHostBrowser _host;
 
     /// <summary>
@@ -201,6 +205,8 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     {
         StrongBox<IFrame?> addressed = new();
         _addressed.Value = addressed;
+        StrongBox<Action<Answer>?> settled = new();
+        _settled.Value = settled;
         try
         {
             Answer? probe = await ProbeAsync(session, browser, profile, restarted, cancellationToken)
@@ -219,11 +225,18 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
             }
 
             Answer answer = await RunInPageAsync(session, args, cancellationToken).ConfigureAwait(false);
-            return TabAnswers.AfterRead(session, browser, ReadsTab ? start : null) ?? answer;
+            Answer final = TabAnswers.AfterRead(session, browser, ReadsTab ? start : null) ?? answer;
+            settled.Value?.Invoke(final);
+            return final;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return await InPageFailureAsync(exception, session, addressed.Value, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // What the work left goes with the answer: nothing keeps it after the command.
+            settled.Value = null;
         }
     }
 
@@ -597,6 +610,22 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         IFrame? frame = session.Frame;
         _addressed.Value?.Value = frame;
         return frame;
+    }
+
+    /// <summary>
+    /// Leaves work for the settled answer of the running command: it runs once, with the answer
+    /// the command gives after every check of the page and of its tab, and never when the
+    /// command fails. A failure of the work is the failure of the command. Work left later
+    /// replaces work left before.
+    /// </summary>
+    /// <param name="work">The work; it reads the answer.</param>
+    /// <exception cref="InvalidOperationException">No command of the browser is running.</exception>
+    protected static void WhenSettled(Action<Answer> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        StrongBox<Action<Answer>?> settled = _settled.Value
+            ?? throw new InvalidOperationException("Work for the answer is left only while a command runs.");
+        settled.Value = work;
     }
 
     // The answer of a failure of the browser under which the current tab went while other tabs

@@ -7,7 +7,9 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The shot command: it takes the picture of one element of the page and says what the
-/// picture costs.
+/// picture costs. The picture is written only once the answer of the command is settled: a
+/// shot refused after its picture was taken (its frame went, or moved to another origin, its tab
+/// closed, or the browser failed) leaves no file behind.
 /// </summary>
 public sealed class ShotCommand : ElementCommand
 {
@@ -17,15 +19,30 @@ public sealed class ShotCommand : ElementCommand
     // The mode of the picture on Unix: the user alone.
     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
+    // Null in production; see the constructor that takes it.
+    private readonly Func<CancellationToken, Task>? _workDone;
+
     /// <summary>
     /// Starts the shot command.
     /// </summary>
     /// <param name="host">The browser of the host.</param>
     [CLSCompliant(false)]
     public ShotCommand(IHostBrowser host)
-        : base(host)
+        : this(host, workDone: null)
     {
     }
+
+    /// <summary>
+    /// Starts the shot command with a step at the end of its work on the element.
+    /// </summary>
+    /// <param name="host">The browser of the host.</param>
+    /// <param name="workDone">
+    /// Null in production. A test hook awaited with the token of the command once the work on
+    /// the element is done and before the checks that follow it, so a test can change the page
+    /// between the work and the answer.
+    /// </param>
+    internal ShotCommand(IHostBrowser host, Func<CancellationToken, Task>? workDone)
+        : base(host) => _workDone = workDone;
 
     /// <inheritdoc/>
     public override string Name => "shot";
@@ -41,11 +58,17 @@ public sealed class ShotCommand : ElementCommand
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(session);
 
         // The PNG picture of the element.
-        byte[] picture = await address.Locator
+        byte[] png = await address.Locator
             .ScreenshotAsync(new LocatorScreenshotOptions { Type = ScreenshotType.Png })
             .ConfigureAwait(false);
+
+        LocatorBoundingBoxResult? box = await address.Locator.BoundingBoxAsync().ConfigureAwait(false);
+        int width = box is null ? 0 : (int)Math.Round(box.Width, MidpointRounding.AwayFromZero);
+        int height = box is null ? 0 : (int)Math.Round(box.Height, MidpointRounding.AwayFromZero);
+        long tokens = (long)Math.Ceiling(width * (double)height / PixelsPerToken);
 
         // A picture taken while the frame went, or moved to another origin, is never written.
         if (session.Frame is not { } frame)
@@ -59,34 +82,49 @@ public sealed class ShotCommand : ElementCommand
         }
 
         // The picture goes to the out directory of the session, with the next number of
-        // the spills: the number of it is the number of the answer.
+        // the spills: the number of it is the number of the answer. It is written once the
+        // answer of the command is settled, and only when that answer gives it: the checks of
+        // the frame and of the tab after the work may still refuse the shot.
         string path = session.Writer.ReserveFile(".png", Name);
-        Write(path, picture);
-
-        LocatorBoundingBoxResult? box = await address.Locator.BoundingBoxAsync().ConfigureAwait(false);
-        int width = box is null ? 0 : (int)Math.Round(box.Width, MidpointRounding.AwayFromZero);
-        int height = box is null ? 0 : (int)Math.Round(box.Height, MidpointRounding.AwayFromZero);
-        long tokens = (long)Math.Ceiling(width * (double)height / PixelsPerToken);
+        WhenSettled(answer => Settle(answer, path, png));
 
         string line = string.Create(
             CultureInfo.InvariantCulture,
             $"{path} {width}x{height} tokens={tokens}");
+        if (_workDone is not null)
+        {
+            await _workDone(cancellationToken).ConfigureAwait(false);
+        }
+
         return new Answer(line, ExitCode.Ok);
     }
 
-    // The picture of the element: it belongs to the user alone.
+    // Writes the picture once the answer of the command is settled, when that answer gives it.
+    private static void Settle(Answer answer, string path, byte[] picture)
+    {
+        if (answer.Code is not ExitCode.Ok)
+        {
+            return;
+        }
+
+        Write(path, picture);
+    }
+
+    // The picture of the element: it belongs to the user alone from the moment the file is
+    // made. The path is a new number of the out directory, so no file is there yet: one that is
+    // fails the write rather than being overwritten.
     private static void Write(string path, byte[] picture)
     {
         ArgumentNullException.ThrowIfNull(picture);
 
-        File.WriteAllBytes(path, picture);
-        if (OperatingSystem.IsWindows())
+        FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
         {
             // Windows keeps the mode of the file to its own security model.
-            return;
+            options.UnixCreateMode = OwnerOnlyFile;
         }
 
-        // The mode of the picture is the mode of the user alone.
-        File.SetUnixFileMode(path, OwnerOnlyFile);
+        using FileStream file = new(path, options);
+        file.Write(picture);
     }
 }

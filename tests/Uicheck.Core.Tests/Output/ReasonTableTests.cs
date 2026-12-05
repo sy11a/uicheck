@@ -126,6 +126,8 @@ public sealed class ReasonTableTests
     [InlineData("2 matches: Save (ambiguous)", 2, true, "ambiguous")]
     [InlineData("anything else", 4, true, "timeout")]
     [InlineData("anything else", 3, true, "site")]
+    [InlineData("frame unreadable: css:#who", 3, true, "site")]
+    [InlineData("frame #x unreadable", 3, false, "site")]
     [InlineData("anything else", 2, true, "usage")]
     public void Of_AnAnswer_GivesItsWord(string line, int code, bool inCheck, string word) =>
         Assert.Equal(word, Reason.Of(code, line, inCheck));
@@ -146,6 +148,8 @@ public sealed class ReasonTableTests
     [InlineData("no focus in frame: the focus is in a frame inside it, press with an address or switch to that frame", "miss")]
     [InlineData("frame #x http://h/x", null)]
     [InlineData("frame cross-origin: css:#who", null)]
+    [InlineData("frame unreadable: css:#who", null)]
+    [InlineData("frame #x unreadable", null)]
     [InlineData("p\"Open\"", null)]
     public void MissOf_AnAnswer_GivesMissOrHidden(string line, string? word) => Assert.Equal(word, Reason.MissOf(line));
 

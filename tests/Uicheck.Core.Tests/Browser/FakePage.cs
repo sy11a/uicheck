@@ -4,7 +4,7 @@ using Microsoft.Playwright;
 namespace Uicheck.Core.Tests.Browser;
 
 // A page of a browser without a browser: the members the tabs read (its URL, whether it is closed, its close, the
-// wait for its document and, once a test gives it, its opener) and its events, which a test raises. Its close raises its Close event, as the browser does.
+// wait for its document and, once a test gives them, its opener and its frames) and its events, which a test raises. Its close raises its Close event, as the browser does.
 // Any other member fails the test. A proxy made at run time derives from this class, so it is not sealed.
 internal class FakePage : DispatchProxy
 {
@@ -28,6 +28,9 @@ internal class FakePage : DispatchProxy
     public Func<Task> Load { get; set; } = () => Task.CompletedTask;
 
     public IPage Page { get; private set; } = null!;
+
+    // The frames of the page, as the frame command reads them; until a test gives them the page has no such member.
+    public IReadOnlyList<IFrame>? Frames { get; set; }
 
     // The main frame of the page: it knows its page, unless the page is made early (Early), until the context reports it
     // (FakeContext.Report).
@@ -149,6 +152,7 @@ internal class FakePage : DispatchProxy
             "get_MainFrame" => Frame.Self,
             "WaitForLoadStateAsync" => Load(),
             "OpenerAsync" when _opener is not null => _opener,
+            "get_Frames" when Frames is not null => Frames,
             _ => throw new NotSupportedException("the fake page has no " + name),
         };
     }
