@@ -924,6 +924,18 @@ frame stays. The origin rule: a frame may be read only when it and every frame a
   gives no access to such a document. The switch answers `frame <name> unreadable` and an address
   `frame unreadable: <addr>` (exit 3). Under a frame of another origin the answer is `cross-origin`.
 
+The URLs are not enough: on top of them the browser is asked, frame by frame from the page down, whether the frame
+that holds a frame can reach its document. A frame it cannot reach is refused as `cross-origin` (exit 3) whatever
+its URL says:
+
+- a sandboxed frame (the `sandbox` attribute without `allow-same-origin`, a frame inside such a frame, a document
+  sent with `Content-Security-Policy: sandbox`), also on a URL of the page's origin or with `srcdoc`;
+- a frame of another origin that went to `about:blank`: the URL is blank, the origin is still the other one.
+
+`frame #<id>` does not find a frame element inside such a frame (`no frame #<id>`), and `frames` shows no id and no
+name below it. A frame at the top of the page costs nothing: only a command in a frame asks, twice per level, and
+within the time a page call may take. A frame with `sandbox="allow-same-origin"` on the page's origin is read.
+
 The origin is checked before a command and again after its wait and its read: a frame that moved to another origin
 meanwhile answers `frame cross-origin: <addr>` (exit 3) and no value. A `shot` writes its picture only when its
 answer is exit 0: a shot refused there, or whose tab closed meanwhile, leaves no file.
@@ -987,8 +999,9 @@ current tab. A `frames` step is not replayed.
   frame.
 - A host started by an older build cannot start a run at `top`: plan and check runs against it fail before their
   first step until it is stopped (`uicheck stop`) and started anew.
-- The origin rule reads the URLs of the frames: a blank frame that a frame of another origin navigated is taken for
-  the page's own, and a sandboxed frame is read as its URL says.
+- The question whether a frame can be reached is answered in the page that holds the frame: script of that page
+  can make its own sandboxed frame readable. A frame on a URL of another origin stays refused whatever a page does.
+- On a main page that is itself sandboxed by a header no frame is read.
 
 ## 8. A page that does not answer
 
