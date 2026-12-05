@@ -27,7 +27,8 @@ public sealed class FrameCommand : BrowserCommand
     // The pause between two looks for a frame that has not come yet.
     private static readonly TimeSpan _poll = TimeSpan.FromMilliseconds(100);
 
-    // The least time a call of the browser in a lookup gets, past the wait of an address too.
+    // The least time a call of the browser in a lookup gets, past the wait of an address too,
+    // and the least time a pass over the frames of the page gets.
     private static readonly TimeSpan _lastLook = TimeSpan.FromSeconds(1);
 
     // The most time the query of one frame of the page in a lookup gets: a frame whose query
@@ -251,9 +252,10 @@ public sealed class FrameCommand : BrowserCommand
         }
     }
 
-    // The bound of a call of the browser in a lookup: the time left of the wait of an address
+    // The bound of one call of the browser in a lookup: the time left of the wait of an address
     // since the start, and never less than a moment (the last look of a wait still gets its
-    // answer). Past it the call goes on alone, and the command answers its timeout.
+    // answer). Past it the call goes on alone, and the command answers its timeout. A pass over
+    // the frames of the page has its own least time, by the number of its frames.
     internal static TimeSpan Bound(long start) => Left(start) > _lastLook ? Left(start) : _lastLook;
 
     // The time left of the wait of an address since the start; never below zero.
@@ -325,15 +327,19 @@ public sealed class FrameCommand : BrowserCommand
     // last look of a wait still gets its answer); each query the smaller of that and the time of
     // one frame, and each look at the frame of a frame element the time left of the pass. The
     // time of the pass and the time left of the wait are read at one moment, so the time of the
-    // pass ends no sooner than the wait; a pass that ran out of it says so. A selector the
-    // browser refuses fails the command. The frames are a copy: the events of the browser change
-    // the list of the page meanwhile.
+    // pass ends no sooner than the wait; a pass that ran out of it says so. The least time of a
+    // pass is the time of one frame for each frame of the pass, at least a moment and at most the
+    // bound of a call of the page: the last look of a wait reaches every frame that answers in
+    // the time of one frame, so only a frame that does not answer in it ends the wait in a
+    // timeout. A selector the browser refuses fails the command. The frames are a copy: the
+    // events of the browser change the list of the page meanwhile.
     private static async Task<Pass> LastAsync(IPage page, string selector, long start, CancellationToken cancellationToken)
     {
         IFrame[] frames = FrameScope.Copy(() => page.Frames);
         long begun = TimeProvider.System.GetTimestamp();
         TimeSpan left = Left(start, begun);
-        PassClock clock = new(begun, left > _lastLook ? left : _lastLook);
+        TimeSpan least = Least(frames.Length);
+        PassClock clock = new(begun, left > least ? left : least);
         int last = -1;
         foreach (IFrame parent in frames)
         {
@@ -372,6 +378,19 @@ public sealed class FrameCommand : BrowserCommand
         }
 
         return new Pass(last < 0 ? null : frames[last], Inconclusive: false, Spent: false);
+    }
+
+    // The least time of a pass over a number of frames: the time of one frame for each, never
+    // less than a moment and never more than the bound of a call of the page.
+    private static TimeSpan Least(int count)
+    {
+        TimeSpan all = _frameLook * count;
+        if (all < _lastLook)
+        {
+            return _lastLook;
+        }
+
+        return all < PageCall.Bound ? all : PageCall.Bound;
     }
 
     // A pass that decides nothing, and whether it ran out of its time.
