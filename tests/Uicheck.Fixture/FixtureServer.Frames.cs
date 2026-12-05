@@ -3,8 +3,9 @@ namespace Uicheck.Fixture;
 // The frames lab: pages that hold frames of every kind the frame command meets (a plain one, nested ones, one id twice,
 // one of another origin, frames inside a frame of another origin, a blob, an empty document with a fragment, one that
 // moves to another origin a while after a click, one whose document names itself, one that comes late, one whose
-// document never loads, one removed and put back, an object and an embed that hold documents) and buttons that remove,
-// navigate and replace them. Its pages are served by FramesLab.
+// document never loads, one removed and put back, an object and an embed that hold documents, sandboxed ones, one whose
+// document comes with a sandbox from the server, one of another origin that empties itself, one that seals itself)
+// and buttons that remove, navigate and replace them. Its pages are served by FramesLab.
 public sealed partial class FixtureServer
 {
     /// <summary>
@@ -187,4 +188,73 @@ public sealed partial class FixtureServer
     /// document, #name is a text field ("Odd name"); its document.hasFocus throws.
     /// </summary>
     public const string FramesOddDocPath = FramesPath + "/odd-doc";
+
+    /// <summary>
+    /// Sandboxed frames: #who shows "sandbox"; iframe#sbsrc (sandbox, no flags) whose document is its own text (srcdoc,
+    /// #who shows "sandboxed srcdoc"); iframe#sbsame (sandbox, no flags) of the document "sbsame"; iframe#sbscript
+    /// (sandbox="allow-scripts") of the document "sbscript"; iframe#sballow (sandbox="allow-same-origin") of the document
+    /// "sballow"; iframe#csp of FramesCspPath; iframe#sbnest (sandbox, no flags) of FramesOuterPath; iframe#holder of
+    /// FramesSandboxHolderPath. Every document is of this origin.
+    /// </summary>
+    public const string FramesSandboxPath = FramesPath + "/sandbox";
+
+    /// <summary>
+    /// The document "csp" (as FramesDocPath + "csp") served with the header Content-Security-Policy: sandbox
+    /// allow-scripts: the browser gives it an origin of its own.
+    /// </summary>
+    public const string FramesCspPath = FramesPath + "/csp";
+
+    /// <summary>
+    /// The page inside iframe#holder of FramesSandboxPath: #who shows "sandbox holder"; iframe#sbinner (sandbox, no
+    /// flags) whose document is its own text (srcdoc, #who shows "inner srcdoc"), then iframe#plaininner of the document
+    /// "plaininner".
+    /// </summary>
+    public const string FramesSandboxHolderPath = FramesPath + "/sandbox-holder";
+
+    /// <summary>
+    /// An object and an embed that hold frames: #who shows "embeds"; object#hobj and embed#hemb, each of FramesOuterPath
+    /// (iframe#inner, name "deep", of the document "deep").
+    /// </summary>
+    public const string FramesEmbedsPath = FramesPath + "/embeds";
+
+    /// <summary>
+    /// An object and an embed whose documents the page may not reach though their URLs read about:blank: #who shows
+    /// "blank holders"; the page puts in object#bobj of FramesBlankingPath + "?n=obj" and embed#bemb of
+    /// FramesBlankingPath + "?n=emb", both on http://localhost:&lt;the same port&gt; (each names its window, then empties
+    /// itself 500 ms after it loaded), then iframe#writer of FramesBlankWriterPath on that origin.
+    /// </summary>
+    public const string FramesBlankHoldersPath = FramesPath + "/blank-holders";
+
+    /// <summary>
+    /// A document that writes into every empty document of its origin among the frames of its parent: every 100 ms,
+    /// each such frame at about:blank without a #who gets #who "blank &lt;n&gt;" and iframe#in&lt;n&gt; (name
+    /// "inn&lt;n&gt;", no document of its own) whose #who shows "deep &lt;n&gt;"; &lt;n&gt; is the window name of the
+    /// frame, or its index in the frames of the parent when it has none. #who shows "writer".
+    /// </summary>
+    public const string FramesBlankWriterPath = FramesPath + "/blank-writer";
+
+    /// <summary>
+    /// A frame of another origin that empties itself: #who shows "blanked"; iframe#gone2blank of FramesBlankingPath on
+    /// http://localhost:&lt;the same port&gt;.
+    /// </summary>
+    public const string FramesBlankedPath = FramesPath + "/blanked";
+
+    /// <summary>
+    /// A document that navigates itself to about:blank 500 ms after it loaded: #who shows "blanking". The empty document
+    /// stays on the origin of this one. With the query n=&lt;letters&gt; it first sets window.name to those letters.
+    /// </summary>
+    public const string FramesBlankingPath = FramesPath + "/blanking";
+
+    /// <summary>
+    /// A frame that turns unreachable on a click: #who shows "turn"; iframe#t (name "tn") of FramesTurnerPath.
+    /// </summary>
+    public const string FramesTurnPath = FramesPath + "/turn";
+
+    /// <summary>
+    /// The document of iframe#t of FramesTurnPath: #who shows "turner". #seal sets the attribute sandbox (no flags) on
+    /// the frame element of the document and navigates the frame to the document "sealed": that document is of this
+    /// origin by its URL, sandboxed by the browser. #fade navigates the frame to FramesBlankingPath on
+    /// http://localhost:&lt;the same port&gt;, which empties itself 500 ms later.
+    /// </summary>
+    public const string FramesTurnerPath = FramesPath + "/turner";
 }

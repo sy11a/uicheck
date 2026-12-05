@@ -184,6 +184,73 @@ internal static class FramesLab
         "document.getElementById('freeze').addEventListener('click',function(){busy(8000);});" +
         "})();</script></body></html>";
 
+    private const string SandboxPage =
+        "<!doctype html><html><head><title>frames sandbox</title></head><body><p id=\"who\">sandbox</p>" +
+        "<iframe id=\"sbsrc\" sandbox srcdoc=\"<p id='who'>sandboxed srcdoc</p>\"></iframe>" +
+        "<iframe id=\"sbsame\" sandbox src=\"" + FixtureServer.FramesDocPath + "sbsame\"></iframe>" +
+        "<iframe id=\"sbscript\" sandbox=\"allow-scripts\" src=\"" + FixtureServer.FramesDocPath + "sbscript\"></iframe>" +
+        "<iframe id=\"sballow\" sandbox=\"allow-same-origin\" src=\"" + FixtureServer.FramesDocPath + "sballow\"></iframe>" +
+        "<iframe id=\"csp\" src=\"" + FixtureServer.FramesCspPath + "\"></iframe>" +
+        "<iframe id=\"sbnest\" sandbox src=\"" + FixtureServer.FramesOuterPath + "\"></iframe>" +
+        "<iframe id=\"holder\" src=\"" + FixtureServer.FramesSandboxHolderPath + "\"></iframe>" +
+        "</body></html>";
+
+    private const string SandboxHolderPage =
+        "<!doctype html><html><head><title>frames sandbox holder</title></head><body><p id=\"who\">sandbox holder</p>" +
+        "<iframe id=\"sbinner\" sandbox srcdoc=\"<p id='who'>inner srcdoc</p>\"></iframe>" +
+        "<iframe id=\"plaininner\" src=\"" + FixtureServer.FramesDocPath + "plaininner\"></iframe>" +
+        "</body></html>";
+
+    private const string EmbedsPage =
+        "<!doctype html><html><head><title>frames embeds</title></head><body><p id=\"who\">embeds</p>" +
+        "<object id=\"hobj\" type=\"text/html\" data=\"" + FixtureServer.FramesOuterPath + "\"></object>" +
+        "<embed id=\"hemb\" type=\"text/html\" src=\"" + FixtureServer.FramesOuterPath + "\">" +
+        "</body></html>";
+
+    private const string BlankHoldersPage =
+        "<!doctype html><html><head><title>frames blank holders</title></head><body><p id=\"who\">blank holders</p>" +
+        "<script>(function(){var far='http://localhost:'+location.port;" +
+        "var o=document.createElement('object');o.id='bobj';o.type='text/html';o.data=far+'" + FixtureServer.FramesBlankingPath + "?n=obj';document.body.appendChild(o);" +
+        "var e=document.createElement('embed');e.id='bemb';e.type='text/html';e.src=far+'" + FixtureServer.FramesBlankingPath + "?n=emb';document.body.appendChild(e);" +
+        "var w=document.createElement('iframe');w.id='writer';w.src=far+'" + FixtureServer.FramesBlankWriterPath + "';document.body.appendChild(w);" +
+        "})();</script></body></html>";
+
+    private const string BlankWriterPage =
+        "<!doctype html><html><head><title>frames blank writer</title></head><body><p id=\"who\">writer</p>" +
+        "<script>setInterval(function(){for(var k=0;k<parent.frames.length;k++){try{var f=parent.frames[k];" +
+        "if(f===window||f.location.href!=='about:blank'){continue;}var d=f.document;if(!d.body||d.getElementById('who')){continue;}" +
+        "var n=f.name||String(k);" +
+        "d.body.innerHTML='<p id=\"who\">blank '+n+'</p><iframe id=\"in'+n+'\" name=\"inn'+n+'\"></iframe>';" +
+        "d.getElementById('in'+n).contentDocument.body.innerHTML='<p id=\"who\">deep '+n+'</p>';" +
+        "}catch(x){}}},100);</script></body></html>";
+
+    private const string BlankedPage =
+        "<!doctype html><html><head><title>frames blanked</title></head><body><p id=\"who\">blanked</p>" +
+        "<iframe id=\"gone2blank\"></iframe>" +
+        "<script>document.getElementById('gone2blank').src='http://localhost:'+location.port+'" + FixtureServer.FramesBlankingPath + "';</script>" +
+        "</body></html>";
+
+    private const string BlankingPage =
+        "<!doctype html><html><head><title>frames blanking</title></head><body><p id=\"who\">blanking</p>" +
+        "<script>(function(){var n=/[?&]n=([a-z]+)/.exec(location.search);if(n){window.name=n[1];}" +
+        "window.addEventListener('load',function(){setTimeout(function(){location.href='about:blank';},500);});})();</script>" +
+        "</body></html>";
+
+    private const string TurnPage =
+        "<!doctype html><html><head><title>frames turn</title></head><body><p id=\"who\">turn</p>" +
+        "<iframe id=\"t\" name=\"tn\" src=\"" + FixtureServer.FramesTurnerPath + "\"></iframe></body></html>";
+
+    private const string TurnerPage =
+        "<!doctype html><html><head><title>frames turner</title></head><body><p id=\"who\">turner</p>" +
+        "<p id=\"last\">none</p><input id=\"name\" aria-label=\"Turner name\">" +
+        "<button id=\"seal\" type=\"button\">Seal</button>" +
+        "<button id=\"fade\" type=\"button\">Fade</button>" +
+        "<script>(function(){function on(id,f){document.getElementById(id).addEventListener('click',f);}" +
+        "document.addEventListener('keydown',function(e){document.getElementById('last').textContent=e.key;});" +
+        "on('seal',function(){window.frameElement.setAttribute('sandbox','');location.href='" + FixtureServer.FramesDocPath + "sealed';});" +
+        "on('fade',function(){location.href='http://localhost:'+location.port+'" + FixtureServer.FramesBlankingPath + "';});" +
+        "})();</script></body></html>";
+
     // The longest the server holds the new document of the race back.
     private const int MaxHold = 3000;
 
@@ -214,6 +281,14 @@ internal static class FramesLab
                     context.Response.StatusCode = 302;
                     context.Response.Headers.Location = FixtureServer.FramesPath;
                     context.Response.Headers.CacheControl = "no-store";
+                    return true;
+                }
+
+            case FixtureServer.FramesCspPath:
+                {
+                    HttpResponse response = Html(context);
+                    response.Headers.ContentSecurityPolicy = "sandbox allow-scripts";
+                    await response.WriteAsync(DocPage("csp"), Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                     return true;
                 }
 
@@ -265,6 +340,15 @@ internal static class FramesLab
             FixtureServer.FramesBusyDocPath => BusyDocPage,
             FixtureServer.FramesOddPath => OddPage,
             FixtureServer.FramesOddDocPath => OddDocPage,
+            FixtureServer.FramesSandboxPath => SandboxPage,
+            FixtureServer.FramesSandboxHolderPath => SandboxHolderPage,
+            FixtureServer.FramesEmbedsPath => EmbedsPage,
+            FixtureServer.FramesBlankHoldersPath => BlankHoldersPage,
+            FixtureServer.FramesBlankWriterPath => BlankWriterPage,
+            FixtureServer.FramesBlankedPath => BlankedPage,
+            FixtureServer.FramesBlankingPath => BlankingPage,
+            FixtureServer.FramesTurnPath => TurnPage,
+            FixtureServer.FramesTurnerPath => TurnerPage,
             _ when path.StartsWith(FixtureServer.FramesDocPath, StringComparison.Ordinal) => DocPage(Name(path[FixtureServer.FramesDocPath.Length..])),
             _ => null,
         };

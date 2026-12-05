@@ -77,7 +77,8 @@ public sealed class TreeCommand : BrowserCommand
 
                 // A snapshot taken while the frame went, or moved to another origin, gives no
                 // references and no spill.
-                return FrameScope.Refusal(frame, region) ?? Show(session, snapshot, address.Concrete, depth);
+                return await FrameScope.RefusalAsync(frame, region, cancellationToken).ConfigureAwait(false)
+                    ?? Show(session, snapshot, address.Concrete, depth);
             },
             cancellationToken)
             .ConfigureAwait(false);
@@ -116,18 +117,22 @@ public sealed class TreeCommand : BrowserCommand
     /// <summary>
     /// The answer of a region in a frame that may no longer be read, as the tree command gives
     /// it: a frame that went (exit 1), or one whose document moved to another origin than the
-    /// page (exit 3). Null for the main frame and for a frame that may be read. A parked test asks
-    /// it after it took the snapshots of a region.
+    /// page or that the page may no longer reach (exit 3). Null for the main frame and for a frame
+    /// that may be read. A parked test asks it after it took the snapshots of a region. The caller
+    /// owes the map of the exceptions, as for <see cref="RunOnPageAsync"/>.
     /// </summary>
     /// <param name="frame">The frame of the region.</param>
     /// <param name="region">The address of the region.</param>
+    /// <param name="cancellationToken">The token that stops the check.</param>
     /// <returns>The answer of the caller; null when the frame may be read.</returns>
+    /// <exception cref="TimeoutException">The page did not answer the check in time.</exception>
     [CLSCompliant(false)]
-    public static Answer? FrameRefusal(IFrame frame, string region)
+    public static async Task<Answer?> FrameRefusalAsync(IFrame frame, string region, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(region);
-        return FrameScope.Refusal(frame, region);
+        Answer? refused = await FrameScope.RefusalAsync(frame, region, cancellationToken).ConfigureAwait(false);
+        return refused;
     }
 
     // The work on a resolved region: the failure of the address, or the work once the
@@ -152,7 +157,7 @@ public sealed class TreeCommand : BrowserCommand
         Answer? missing = await AddressResolver
             .WaitAsync(address.Locator, address.Logical, cancellationToken)
             .ConfigureAwait(false);
-        if (FrameScope.Refusal(frame, region) is { } before)
+        if (await FrameScope.RefusalAsync(frame, region, cancellationToken).ConfigureAwait(false) is { } before)
         {
             return before;
         }
@@ -163,7 +168,7 @@ public sealed class TreeCommand : BrowserCommand
         }
 
         Answer answer = await work(address).ConfigureAwait(false);
-        return FrameScope.Refusal(frame, region) ?? answer;
+        return await FrameScope.RefusalAsync(frame, region, cancellationToken).ConfigureAwait(false) ?? answer;
     }
 
     // The arguments of the tree: the region and the depth of it.

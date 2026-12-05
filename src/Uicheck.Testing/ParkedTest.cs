@@ -580,7 +580,7 @@ public abstract class ParkedTest : PageTest
         if (!files.HasVerified())
         {
             string settled = await SettledAsync(region).ConfigureAwait(false);
-            Readable(frame, address);
+            await ReadableAsync(frame, address).ConfigureAwait(false);
             files.WriteReceived(settled);
             throw ParkedSite.Failed(files.NoBaseline);
         }
@@ -593,7 +593,7 @@ public abstract class ParkedTest : PageTest
         }
 
         string? difference = await DifferenceAsync(region, expected).ConfigureAwait(false);
-        Readable(frame, address);
+        await ReadableAsync(frame, address).ConfigureAwait(false);
         if (difference is { } received)
         {
             files.WriteReceived(received);
@@ -606,10 +606,16 @@ public abstract class ParkedTest : PageTest
     // The snapshots of a tree step are taken from a frame that may still be read, as the tree
     // command takes them: one that went, or moved to another origin, while they were taken fails
     // the step with the answer of the tree command: nothing of them is written, and their
-    // comparison decides nothing.
-    private static void Readable(IFrame frame, string address)
+    // comparison decides nothing. A check the page does not answer, or that the browser fails,
+    // fails the step as a step of the tree command does.
+    private static async Task ReadableAsync(IFrame frame, string address)
     {
-        if (TreeCommand.FrameRefusal(frame, address) is not { } refused)
+        CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
+        Answer? refusal = await StepAsync(
+                "tree",
+                async () => await TreeCommand.FrameRefusalAsync(frame, address, cancellationToken).ConfigureAwait(false))
+            .ConfigureAwait(false);
+        if (refusal is not { } refused)
         {
             return;
         }

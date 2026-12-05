@@ -148,7 +148,15 @@ public sealed class FrameCommand : BrowserCommand
             // load would never come.
             Answer? answer = found.IsDetached
                 ? Again(start)
-                : Take(tabs, tab, name, found, await LoadedAsync(found, start).ConfigureAwait(false), profile, start);
+                : await TakeAsync(
+                    tabs,
+                    tab,
+                    name,
+                    found,
+                    await LoadedAsync(found, start).ConfigureAwait(false),
+                    profile,
+                    start,
+                    cancellationToken).ConfigureAwait(false);
             if (answer is not null)
             {
                 return answer;
@@ -161,15 +169,42 @@ public sealed class FrameCommand : BrowserCommand
     // Makes a frame found in the page the current frame of the tab; null when the frame went
     // meanwhile and time is left to look again. A frame that went while it was made current
     // gives the tab its frame from before back: a frame that went is never made current. A frame
-    // the tool may not read is refused, and the current frame stays.
-    private static Answer? Take(TabList tabs, Tab tab, string name, IFrame found, bool loaded, SiteProfile? profile, long start)
+    // the tool may not read, by its URLs or by the check of the browser, is refused, and the
+    // current frame stays. The check has the time left of the wait, at least a moment: past it
+    // the command answers its timeout. A check the browser failed while the frame is still there
+    // (its document, or one that holds it, is being replaced) decided nothing: the frame is looked
+    // for again while time is left, as one that went.
+    private static async Task<Answer?> TakeAsync(
+        TabList tabs,
+        Tab tab,
+        string name,
+        IFrame found,
+        bool loaded,
+        SiteProfile? profile,
+        long start,
+        CancellationToken cancellationToken)
     {
         if (found.IsDetached)
         {
             return Again(start);
         }
 
-        switch (FrameScope.Access(found))
+        FrameAccess access;
+        try
+        {
+            access = await FrameScope.AccessAsync(found, Bound(start), cancellationToken).ConfigureAwait(false);
+        }
+        catch (PlaywrightException) when (!found.Page.IsClosed)
+        {
+            return Again(start);
+        }
+
+        if (found.IsDetached)
+        {
+            return Again(start);
+        }
+
+        switch (access)
         {
             case FrameAccess.Readable:
                 break;
@@ -389,10 +424,11 @@ public sealed class FrameCommand : BrowserCommand
     }
 
     // The frame elements that match the selector in one frame of the page, in its bound. No
-    // elements when the frame is not looked in: it went, or it is on another origin than the
-    // page, before or after its query; their elements are let go. Busy when its query did not end
-    // in the bound (late too), or when it failed while the frame is still there: a query left
-    // alone goes on, and the elements it still gives are let go when it ends.
+    // elements when the frame is not looked in: it went, or the tool may not read it (by its URLs
+    // or by the check of the browser), before or after its query; their elements are let go.
+    // Busy when its query or a check did not end in what was left of the bound (late too), or
+    // when one failed while the frame is still there: a query left alone goes on, and the
+    // elements it still gives are let go when it ends.
     private static async Task<(IReadOnlyList<IElementHandle>? Elements, bool Busy, bool Late)> MatchesAsync(
         IPage page,
         IFrame parent,
@@ -401,16 +437,18 @@ public sealed class FrameCommand : BrowserCommand
         long start,
         CancellationToken cancellationToken)
     {
-        if (parent.IsDetached || !FrameScope.SameOrigin(parent))
+        long begun = TimeProvider.System.GetTimestamp();
+        (bool readable, bool busy, bool late) = await LookableAsync(page, parent, bound, cancellationToken).ConfigureAwait(false);
+        if (!readable)
         {
-            return (null, false, false);
+            return (null, busy, late);
         }
 
         Task<IReadOnlyList<IElementHandle>> query = parent.Locator(selector).ElementHandlesAsync();
         IReadOnlyList<IElementHandle> elements;
         try
         {
-            elements = await query.WaitAsync(bound, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            elements = await query.WaitAsync(Rest(bound, begun), TimeProvider.System, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -430,18 +468,57 @@ public sealed class FrameCommand : BrowserCommand
             return (null, !parent.IsDetached, false);
         }
 
-        if (!parent.IsDetached && FrameScope.SameOrigin(parent))
+        (readable, busy, late) = await LookableAsync(page, parent, Rest(bound, begun), cancellationToken).ConfigureAwait(false);
+        if (readable)
         {
             return (elements, false, false);
         }
 
-        // The frame went, or moved to another origin, while it was looked at: no match of it counts.
+        // The frame went, or may no longer be read, while it was looked at, or the check after the
+        // look did not decide: no match of it counts.
         foreach (IElementHandle element in elements)
         {
             await LetGoAsync(element, start).ConfigureAwait(false);
         }
 
-        return (null, false, false);
+        return (null, busy, late);
+    }
+
+    // Tells whether a pass may look in a frame of the page, in the bound: not when the frame
+    // went, or when the tool may not read it. The main frame needs no call. Busy when the check
+    // did not end in the bound (late too), or failed while the frame is still there (its
+    // document, or one that holds it, is being replaced).
+    private static async Task<(bool Readable, bool Busy, bool Late)> LookableAsync(
+        IPage page,
+        IFrame parent,
+        TimeSpan bound,
+        CancellationToken cancellationToken)
+    {
+        if (parent.IsDetached)
+        {
+            return (false, false, false);
+        }
+
+        try
+        {
+            FrameAccess access = await FrameScope.AccessAsync(parent, bound, cancellationToken).ConfigureAwait(false);
+            return (access is FrameAccess.Readable && !parent.IsDetached, false, false);
+        }
+        catch (TimeoutException)
+        {
+            return (false, true, true);
+        }
+        catch (PlaywrightException) when (!page.IsClosed)
+        {
+            return (false, !parent.IsDetached, false);
+        }
+    }
+
+    // What is left of a bound since a moment; never below zero.
+    private static TimeSpan Rest(TimeSpan bound, long since)
+    {
+        TimeSpan left = bound - TimeProvider.System.GetElapsedTime(since);
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
     // A query left to go on alone: its failure is observed, and the elements it gives when it

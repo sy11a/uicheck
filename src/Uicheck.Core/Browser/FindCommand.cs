@@ -47,7 +47,7 @@ public sealed class FindCommand : BrowserCommand
         }
 
         string text = args[0];
-        if (FrameScope.Refusal(frame, text) is { } refused)
+        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
@@ -67,7 +67,7 @@ public sealed class FindCommand : BrowserCommand
 
         // Matches read while the frame went, or moved to another origin, are not given and
         // give no references.
-        if (FrameScope.Refusal(frame, text) is { } moved)
+        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } moved)
         {
             return moved;
         }

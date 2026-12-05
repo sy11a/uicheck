@@ -38,7 +38,7 @@ public sealed class FrameScopeOriginTests
     }
 
     [Fact]
-    public void SameOrigin_TheMainFrame_Is() => Assert.True(FrameScope.SameOrigin(Top));
+    public void SameOriginByUrl_TheMainFrame_Is() => Assert.True(FrameScope.SameOriginByUrl(Top));
 
     // A frame held by the main frame: its own URL decides.
     [Theory]
@@ -73,8 +73,8 @@ public sealed class FrameScopeOriginTests
     [InlineData("not a url", false)]
     [InlineData("http://[bad", false)]
     [InlineData("chrome-error://chromewebdata/", false)]
-    public void SameOrigin_AFrameOfTheMainFrame_IsDecidedByItsUrl(string location, bool same) =>
-        Assert.Equal(same, FrameScope.SameOrigin(Child(Top, location)));
+    public void SameOriginByUrl_AFrameOfTheMainFrame_IsDecidedByItsUrl(string location, bool same) =>
+        Assert.Equal(same, FrameScope.SameOriginByUrl(Child(Top, location)));
 
     // A frame that takes the origin of the frame that holds it takes its verdict, however deep: on the origin under a frame
     // of the origin, refused under a frame of another origin.
@@ -82,16 +82,16 @@ public sealed class FrameScopeOriginTests
     [InlineData("")]
     [InlineData("about:blank")]
     [InlineData("about:srcdoc")]
-    public void SameOrigin_AnInheritingFrame_TakesTheVerdictOfItsParent(string location)
+    public void SameOriginByUrl_AnInheritingFrame_TakesTheVerdictOfItsParent(string location)
     {
         IFrame near = Child(Top, "http://127.0.0.1:5000/__frames/doc/near");
         IFrame far = Child(Top, Other);
         IFrame blankUnderFar = Child(far, "about:blank");
 
-        Assert.True(FrameScope.SameOrigin(Child(near, location)));
-        Assert.False(FrameScope.SameOrigin(Child(far, location)));
-        Assert.True(FrameScope.SameOrigin(Child(Child(near, "about:blank"), location)));
-        Assert.False(FrameScope.SameOrigin(Child(blankUnderFar, location)));
+        Assert.True(FrameScope.SameOriginByUrl(Child(near, location)));
+        Assert.False(FrameScope.SameOriginByUrl(Child(far, location)));
+        Assert.True(FrameScope.SameOriginByUrl(Child(Child(near, "about:blank"), location)));
+        Assert.False(FrameScope.SameOriginByUrl(Child(blankUnderFar, location)));
     }
 
     // about:blank and about:srcdoc followed by a fragment or a query take no verdict of their parent: refused under the
@@ -102,14 +102,14 @@ public sealed class FrameScopeOriginTests
     [InlineData("about:blank#")]
     [InlineData("about:srcdoc#x")]
     [InlineData("about:srcdoc?q")]
-    public void SameOrigin_AnEmptyDocumentWithAFragmentOrAQuery_IsRefused(string location)
+    public void SameOriginByUrl_AnEmptyDocumentWithAFragmentOrAQuery_IsRefused(string location)
     {
         IFrame near = Child(Top, "http://127.0.0.1:5000/__frames/doc/near");
 
-        Assert.False(FrameScope.SameOrigin(Child(Top, location)));
-        Assert.False(FrameScope.SameOrigin(Child(near, location)));
-        Assert.False(FrameScope.SameOrigin(Child(Child(near, "about:blank"), location)));
-        Assert.False(FrameScope.SameOrigin(Child(Child(Top, location), "about:blank")));
+        Assert.False(FrameScope.SameOriginByUrl(Child(Top, location)));
+        Assert.False(FrameScope.SameOriginByUrl(Child(near, location)));
+        Assert.False(FrameScope.SameOriginByUrl(Child(Child(near, "about:blank"), location)));
+        Assert.False(FrameScope.SameOriginByUrl(Child(Child(Top, location), "about:blank")));
     }
 
     // A frame on the origin of the page held by a frame of another origin is refused: every frame up to the main frame
@@ -117,19 +117,19 @@ public sealed class FrameScopeOriginTests
     [Theory]
     [InlineData("http://127.0.0.1:5000/__frames/doc/theirs")]
     [InlineData("blob:http://127.0.0.1:5000/0f9a-11")]
-    public void SameOrigin_AFrameOfTheOriginUnderAFrameOfAnother_IsRefused(string location)
+    public void SameOriginByUrl_AFrameOfTheOriginUnderAFrameOfAnother_IsRefused(string location)
     {
         IFrame far = Child(Top, Other);
 
-        Assert.False(FrameScope.SameOrigin(Child(far, location)));
-        Assert.False(FrameScope.SameOrigin(Child(Child(far, "about:srcdoc"), location)));
-        Assert.True(FrameScope.SameOrigin(Child(Child(Top, "about:srcdoc"), location)));
+        Assert.False(FrameScope.SameOriginByUrl(Child(far, location)));
+        Assert.False(FrameScope.SameOriginByUrl(Child(Child(far, "about:srcdoc"), location)));
+        Assert.True(FrameScope.SameOriginByUrl(Child(Child(Top, "about:srcdoc"), location)));
     }
 
     // A main frame whose URL does not parse (here a URL with spaces) leaves no frame below it on its origin, but a frame
     // that takes the origin of the main frame.
     [Fact]
-    public void SameOrigin_UnderAMainFrameWhoseUrlDoesNotParse_OnlyTheInheritingFramesAre()
+    public void SameOriginByUrl_UnderAMainFrameWhoseUrlDoesNotParse_OnlyTheInheritingFramesAre()
     {
         FakePage page = FakePage.Make("not a url");
         _ = page.Frame.Set("Url", "not a url");
@@ -139,18 +139,18 @@ public sealed class FrameScopeOriginTests
         (IFrame blank, FakeBag blankBag) = FakeBag.Make<IFrame>();
         _ = blankBag.Set("Page", page.Page).Set("ParentFrame", top).Set("Url", "about:blank").Set("IsDetached", value: false);
 
-        Assert.False(FrameScope.SameOrigin(child));
-        Assert.True(FrameScope.SameOrigin(blank));
+        Assert.False(FrameScope.SameOriginByUrl(child));
+        Assert.True(FrameScope.SameOriginByUrl(blank));
     }
 
     // What the tool may do with a frame: the main frame and a frame on the origin may be read.
     [Fact]
-    public void Access_TheMainFrameAndAFrameOfTheOrigin_AreReadable()
+    public void UrlAccess_TheMainFrameAndAFrameOfTheOrigin_AreReadable()
     {
-        Assert.Equal(FrameAccess.Readable, FrameScope.Access(Top));
-        Assert.Equal(FrameAccess.Readable, FrameScope.Access(Child(Top, "http://127.0.0.1:5000/__frames/doc/x")));
-        Assert.Equal(FrameAccess.Readable, FrameScope.Access(Child(Child(Top, "http://127.0.0.1:5000/__frames/doc/near"), "about:blank")));
-        Assert.Equal(FrameAccess.CrossOrigin, FrameScope.Access(Child(Top, Other)));
+        Assert.Equal(FrameAccess.Readable, FrameScope.UrlAccess(Top));
+        Assert.Equal(FrameAccess.Readable, FrameScope.UrlAccess(Child(Top, "http://127.0.0.1:5000/__frames/doc/x")));
+        Assert.Equal(FrameAccess.Readable, FrameScope.UrlAccess(Child(Child(Top, "http://127.0.0.1:5000/__frames/doc/near"), "about:blank")));
+        Assert.Equal(FrameAccess.CrossOrigin, FrameScope.UrlAccess(Child(Top, Other)));
     }
 
     // about:blank and about:srcdoc followed by a fragment or a query cannot be read wherever a frame of the origin holds
@@ -160,14 +160,14 @@ public sealed class FrameScopeOriginTests
     [InlineData("about:blank#x")]
     [InlineData("about:blank?q")]
     [InlineData("about:srcdoc#x")]
-    public void Access_AnEmptyDocumentWithAFragmentOrAQuery_IsUnreadable(string location)
+    public void UrlAccess_AnEmptyDocumentWithAFragmentOrAQuery_IsUnreadable(string location)
     {
         IFrame near = Child(Top, "http://127.0.0.1:5000/__frames/doc/near");
 
-        Assert.Equal(FrameAccess.Unreadable, FrameScope.Access(Child(Top, location)));
-        Assert.Equal(FrameAccess.Unreadable, FrameScope.Access(Child(near, location)));
-        Assert.Equal(FrameAccess.Unreadable, FrameScope.Access(Child(Child(near, "about:blank"), location)));
-        Assert.Equal(FrameAccess.Unreadable, FrameScope.Access(Child(Child(Top, location), "about:blank")));
+        Assert.Equal(FrameAccess.Unreadable, FrameScope.UrlAccess(Child(Top, location)));
+        Assert.Equal(FrameAccess.Unreadable, FrameScope.UrlAccess(Child(near, location)));
+        Assert.Equal(FrameAccess.Unreadable, FrameScope.UrlAccess(Child(Child(near, "about:blank"), location)));
+        Assert.Equal(FrameAccess.Unreadable, FrameScope.UrlAccess(Child(Child(Top, location), "about:blank")));
     }
 
     // A frame on another origin anywhere up to the main frame makes the frame cross-origin, whatever else the walk meets:
@@ -176,12 +176,12 @@ public sealed class FrameScopeOriginTests
     [InlineData("about:blank#x")]
     [InlineData("about:blank?q")]
     [InlineData("about:srcdoc#x")]
-    public void Access_AnEmptyDocumentWithAFragmentAndAFrameOfAnotherOrigin_IsCrossOrigin(string location)
+    public void UrlAccess_AnEmptyDocumentWithAFragmentAndAFrameOfAnotherOrigin_IsCrossOrigin(string location)
     {
         IFrame far = Child(Top, Other);
 
-        Assert.Equal(FrameAccess.CrossOrigin, FrameScope.Access(Child(far, location)));
-        Assert.Equal(FrameAccess.CrossOrigin, FrameScope.Access(Child(Child(Top, location), Other)));
+        Assert.Equal(FrameAccess.CrossOrigin, FrameScope.UrlAccess(Child(far, location)));
+        Assert.Equal(FrameAccess.CrossOrigin, FrameScope.UrlAccess(Child(Child(Top, location), Other)));
     }
 
     // Only about:blank and about:srcdoc exactly, then # or ?, are unreadable: another case, or more letters, is a URL of
@@ -189,25 +189,25 @@ public sealed class FrameScopeOriginTests
     [Theory]
     [InlineData("ABOUT:BLANK#x")]
     [InlineData("about:blankx")]
-    public void Access_AnAboutUrlThatIsNoneOfThose_IsCrossOrigin(string location) =>
-        Assert.Equal(FrameAccess.CrossOrigin, FrameScope.Access(Child(Top, location)));
+    public void UrlAccess_AnAboutUrlThatIsNoneOfThose_IsCrossOrigin(string location) =>
+        Assert.Equal(FrameAccess.CrossOrigin, FrameScope.UrlAccess(Child(Top, location)));
 
     // The refusal of an address: a frame that went answers frame gone (exit 1) before its origin is read; a frame whose
     // origin, or the origin of a frame that holds it, is another answers frame cross-origin (exit 3); a frame whose
     // document the tool cannot read answers frame unreadable (exit 3); the main frame and a frame on the origin answer
     // nothing.
     [Fact]
-    public void Refusal_AnswersByTheFrameAndEveryFrameThatHoldsIt()
+    public void UrlRefusal_AnswersByTheFrameAndEveryFrameThatHoldsIt()
     {
         IFrame far = Child(Top, Other);
 
-        Assert.Null(FrameScope.Refusal(Top, "css:#who"));
-        Assert.Null(FrameScope.Refusal(Child(Top, "about:blank"), "css:#who"));
-        Assert.Equal(("frame unreadable: css:#who", ExitCode.Unavailable), Line(FrameScope.Refusal(Child(Top, "about:blank#x"), "css:#who")));
-        Assert.Equal(("frame cross-origin: css:#who", ExitCode.Unavailable), Line(FrameScope.Refusal(Child(far, "about:blank#x"), "css:#who")));
-        Assert.Equal(("frame gone: css:#who", ExitCode.CheckFalse), Line(FrameScope.Refusal(Child(far, "about:blank", detached: true), "css:#who")));
-        Assert.Equal(("frame cross-origin: css:#who", ExitCode.Unavailable), Line(FrameScope.Refusal(Child(far, "about:srcdoc"), "css:#who")));
-        Assert.Equal(("frame cross-origin: press", ExitCode.Unavailable), Line(FrameScope.Refusal(Child(Top, "blob:null/1"), "press")));
+        Assert.Null(FrameScope.UrlRefusal(Top, "css:#who"));
+        Assert.Null(FrameScope.UrlRefusal(Child(Top, "about:blank"), "css:#who"));
+        Assert.Equal(("frame unreadable: css:#who", ExitCode.Unavailable), Line(FrameScope.UrlRefusal(Child(Top, "about:blank#x"), "css:#who")));
+        Assert.Equal(("frame cross-origin: css:#who", ExitCode.Unavailable), Line(FrameScope.UrlRefusal(Child(far, "about:blank#x"), "css:#who")));
+        Assert.Equal(("frame gone: css:#who", ExitCode.CheckFalse), Line(FrameScope.UrlRefusal(Child(far, "about:blank", detached: true), "css:#who")));
+        Assert.Equal(("frame cross-origin: css:#who", ExitCode.Unavailable), Line(FrameScope.UrlRefusal(Child(far, "about:srcdoc"), "css:#who")));
+        Assert.Equal(("frame cross-origin: press", ExitCode.Unavailable), Line(FrameScope.UrlRefusal(Child(Top, "blob:null/1"), "press")));
     }
 
     private static (string Line, ExitCode Code) Line(Answer? answer)

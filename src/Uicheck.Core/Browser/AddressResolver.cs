@@ -53,7 +53,7 @@ public static class AddressResolver
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (FrameScope.Refusal(frame, text) is { } refused)
+        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return Failure(refused.Line, refused.Code);
         }
@@ -87,7 +87,9 @@ public static class AddressResolver
 
             // The frame may have gone, or moved to another origin, while the address was read:
             // what was read there is not given.
-            return FrameScope.Refusal(frame, text) is { } moved ? Failure(moved.Line, moved.Code) : resolution;
+            return await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } moved
+                ? Failure(moved.Line, moved.Code)
+                : resolution;
         }
         catch (PlaywrightException exception) when (SelectorError.IsInvalidSelector(exception) && !page.IsClosed)
         {
@@ -269,7 +271,7 @@ public static class AddressResolver
 
         // The matches of a frame that went, or moved to another origin, while it was read give
         // no references.
-        if (FrameScope.Refusal(frame, text) is { } moved)
+        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } moved)
         {
             return Failure(moved.Line, moved.Code);
         }

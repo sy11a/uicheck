@@ -62,6 +62,16 @@ public sealed class FramesPageTests : IAsyncLifetime
         Assert.Equal("/__frames/rename", FixtureServer.FramesRenamePath);
         Assert.Equal("/__frames/busy", FixtureServer.FramesBusyPath);
         Assert.Equal("/__frames/busy-doc", FixtureServer.FramesBusyDocPath);
+        Assert.Equal("/__frames/sandbox", FixtureServer.FramesSandboxPath);
+        Assert.Equal("/__frames/csp", FixtureServer.FramesCspPath);
+        Assert.Equal("/__frames/sandbox-holder", FixtureServer.FramesSandboxHolderPath);
+        Assert.Equal("/__frames/embeds", FixtureServer.FramesEmbedsPath);
+        Assert.Equal("/__frames/blank-holders", FixtureServer.FramesBlankHoldersPath);
+        Assert.Equal("/__frames/blank-writer", FixtureServer.FramesBlankWriterPath);
+        Assert.Equal("/__frames/blanked", FixtureServer.FramesBlankedPath);
+        Assert.Equal("/__frames/blanking", FixtureServer.FramesBlankingPath);
+        Assert.Equal("/__frames/turn", FixtureServer.FramesTurnPath);
+        Assert.Equal("/__frames/turner", FixtureServer.FramesTurnerPath);
     }
 
     [Theory]
@@ -89,6 +99,16 @@ public sealed class FramesPageTests : IAsyncLifetime
     [InlineData(FixtureServer.FramesRenamePath)]
     [InlineData(FixtureServer.FramesBusyPath)]
     [InlineData(FixtureServer.FramesBusyDocPath)]
+    [InlineData(FixtureServer.FramesSandboxPath)]
+    [InlineData(FixtureServer.FramesCspPath)]
+    [InlineData(FixtureServer.FramesSandboxHolderPath)]
+    [InlineData(FixtureServer.FramesEmbedsPath)]
+    [InlineData(FixtureServer.FramesBlankHoldersPath)]
+    [InlineData(FixtureServer.FramesBlankWriterPath)]
+    [InlineData(FixtureServer.FramesBlankedPath)]
+    [InlineData(FixtureServer.FramesBlankingPath)]
+    [InlineData(FixtureServer.FramesTurnPath)]
+    [InlineData(FixtureServer.FramesTurnerPath)]
     public async Task Pages_AreServedUncachedAsHtmlAsync(string path)
     {
         using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);
@@ -144,6 +164,26 @@ public sealed class FramesPageTests : IAsyncLifetime
     [InlineData(FixtureServer.FramesBusyDocPath, "document.getElementById('block').addEventListener('click',function(){busy(3000);});")]
     [InlineData(FixtureServer.FramesBusyDocPath, "document.getElementById('freeze').addEventListener('click',function(){busy(8000);});")]
     [InlineData(FixtureServer.FramesRenamePath, "<script>window.name='self';location.replace('/__frames/doc/renamed');</script>")]
+    [InlineData(FixtureServer.FramesSandboxPath, "<p id=\"who\">sandbox</p><iframe id=\"sbsrc\" sandbox srcdoc=\"<p id='who'>sandboxed srcdoc</p>\"></iframe>")]
+    [InlineData(FixtureServer.FramesSandboxPath, "<iframe id=\"sbsame\" sandbox src=\"/__frames/doc/sbsame\"></iframe><iframe id=\"sbscript\" sandbox=\"allow-scripts\" src=\"/__frames/doc/sbscript\"></iframe>")]
+    [InlineData(FixtureServer.FramesSandboxPath, "<iframe id=\"sballow\" sandbox=\"allow-same-origin\" src=\"/__frames/doc/sballow\"></iframe><iframe id=\"csp\" src=\"/__frames/csp\"></iframe>")]
+    [InlineData(FixtureServer.FramesSandboxPath, "<iframe id=\"sbnest\" sandbox src=\"/__frames/outer\"></iframe><iframe id=\"holder\" src=\"/__frames/sandbox-holder\"></iframe>")]
+    [InlineData(FixtureServer.FramesCspPath, "<p id=\"who\">doc csp</p><p id=\"count\">0</p>")]
+    [InlineData(FixtureServer.FramesSandboxHolderPath, "<p id=\"who\">sandbox holder</p><iframe id=\"sbinner\" sandbox srcdoc=\"<p id='who'>inner srcdoc</p>\"></iframe><iframe id=\"plaininner\" src=\"/__frames/doc/plaininner\"></iframe>")]
+    [InlineData(FixtureServer.FramesEmbedsPath, "<p id=\"who\">embeds</p><object id=\"hobj\" type=\"text/html\" data=\"/__frames/outer\"></object><embed id=\"hemb\" type=\"text/html\" src=\"/__frames/outer\">")]
+    [InlineData(FixtureServer.FramesBlankHoldersPath, "o.id='bobj';o.type='text/html';o.data=far+'/__frames/blanking?n=obj';")]
+    [InlineData(FixtureServer.FramesBlankHoldersPath, "e.id='bemb';e.type='text/html';e.src=far+'/__frames/blanking?n=emb';")]
+    [InlineData(FixtureServer.FramesBlankHoldersPath, "w.id='writer';w.src=far+'/__frames/blank-writer';")]
+    [InlineData(FixtureServer.FramesBlankWriterPath, "if(f===window||f.location.href!=='about:blank'){continue;}")]
+    [InlineData(FixtureServer.FramesBlankWriterPath, "var n=f.name||String(k);d.body.innerHTML='<p id=\"who\">blank '+n+'</p><iframe id=\"in'+n+'\" name=\"inn'+n+'\"></iframe>';")]
+    [InlineData(FixtureServer.FramesBlankedPath, "<p id=\"who\">blanked</p><iframe id=\"gone2blank\"></iframe>")]
+    [InlineData(FixtureServer.FramesBlankedPath, "document.getElementById('gone2blank').src='http://localhost:'+location.port+'/__frames/blanking';")]
+    [InlineData(FixtureServer.FramesBlankingPath, "<p id=\"who\">blanking</p><script>(function(){var n=/[?&]n=([a-z]+)/.exec(location.search);if(n){window.name=n[1];}")]
+    [InlineData(FixtureServer.FramesBlankingPath, "window.addEventListener('load',function(){setTimeout(function(){location.href='about:blank';},500);});})();</script>")]
+    [InlineData(FixtureServer.FramesTurnPath, "<p id=\"who\">turn</p><iframe id=\"t\" name=\"tn\" src=\"/__frames/turner\"></iframe>")]
+    [InlineData(FixtureServer.FramesTurnerPath, "<p id=\"who\">turner</p><p id=\"last\">none</p><input id=\"name\" aria-label=\"Turner name\"><button id=\"seal\" type=\"button\">Seal</button><button id=\"fade\" type=\"button\">Fade</button>")]
+    [InlineData(FixtureServer.FramesTurnerPath, "on('seal',function(){window.frameElement.setAttribute('sandbox','');location.href='/__frames/doc/sealed';});")]
+    [InlineData(FixtureServer.FramesTurnerPath, "on('fade',function(){location.href='http://localhost:'+location.port+'/__frames/blanking';});")]
     public async Task Page_HoldsWhatTheTestsUseAsync(string path, string part)
     {
         string html = await _http.GetStringAsync(Rel(path), Ct);
@@ -168,6 +208,19 @@ public sealed class FramesPageTests : IAsyncLifetime
         Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
         Assert.True(response.Headers.CacheControl!.NoStore);
         Assert.Contains(part, html, StringComparison.Ordinal);
+    }
+
+    // The document "csp" comes with a sandbox from the server; the other pages of the lab come without a policy.
+    [Theory]
+    [InlineData(FixtureServer.FramesCspPath, "sandbox allow-scripts")]
+    [InlineData(FixtureServer.FramesDocPath + "csp", null)]
+    [InlineData(FixtureServer.FramesSandboxPath, null)]
+    public async Task Csp_IsSentOnlyWithTheSandboxedDocumentAsync(string path, string? policy)
+    {
+        using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);
+
+        string? sent = response.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string>? values) ? string.Join(',', values) : null;
+        Assert.Equal(policy, sent);
     }
 
     // The document a frame moves away from has no #there: an address of it is found only once the frame moved.

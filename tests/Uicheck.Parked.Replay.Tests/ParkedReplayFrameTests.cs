@@ -156,6 +156,45 @@ public sealed class ParkedReplayFrameTests(ParkedCoreLab fixture) : IClassFixtur
         }
     }
 
+    // The current frame turns sandboxed (its URL stays on the origin of the page, its document is one the page may not
+    // reach): a get step and a tree step after it fail with the line of the host, frame cross-origin; the get gives no
+    // value, the tree writes no received file and compares nothing.
+    [Theory]
+    [InlineData("get")]
+    [InlineData("tree")]
+    public async Task Frame_ThatTurnedSandboxed_FailsTheNextStepWithFrameCrossOriginAsync(string step)
+    {
+        string directory = Directory.CreateTempSubdirectory("uct-frame-").FullName;
+        try
+        {
+            await using ParkedRun run = await ParkedRun.StartAsync(_world);
+            await run.Test.OpenAsync(FixtureServer.FramesTurnPath);
+            await run.Test.FrameAsync("#t");
+            await run.Test.ExpectGetAsync("p\"turner\"", "css:#who");
+            await run.Test.ActAsync("css:#seal");
+            await Task.Delay(TimeSpan.FromSeconds(3), TimeProvider.System, TestContext.Current.CancellationToken);
+
+            string message = await ParkedAssert.FailureAsync(async () =>
+            {
+                if (step is "get")
+                {
+                    await run.Test.ExpectGetAsync("p\"doc sealed\"", "css:#who");
+                }
+                else
+                {
+                    await run.Test.ExpectTreeAsync("css:#who", "step1", Path.Combine(directory, "Steps.cs"));
+                }
+            });
+
+            Assert.Equal("frame cross-origin: css:#who", message);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // Before an open there is no page to switch in.
     [Fact]
     public async Task Frame_BeforeOpen_FailsWithNoPageAsync()

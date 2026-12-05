@@ -76,7 +76,7 @@ public sealed class ShotCommand : ElementCommand
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
-        if (FrameScope.Refusal(frame, args[0]) is { } refused)
+        if (await FrameScope.RefusalAsync(frame, args[0], cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }

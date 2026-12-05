@@ -106,12 +106,15 @@ public sealed class FramesCommand : BrowserCommand
         SiteProfile? profile = listing.Profile;
 
         // The id and the name are attributes of the frame element, in the document that holds
-        // it: of a frame held by a frame on another origin than the page, neither is read.
-        bool readable = frame.ParentFrame is { } parent && FrameScope.SameOrigin(parent);
+        // it: of a frame held by a frame the tool may not read (on another origin than the page,
+        // or one the page may not reach), neither is read. The check of the holding frame has the
+        // time left of the listing.
         (string? Id, string? Name) shown = (null, null);
         try
         {
-            if (readable)
+            if (frame.ParentFrame is { } parent
+                && await FrameScope.AccessAsync(parent, FrameCommand.Bound(listing.Start), cancellationToken).ConfigureAwait(false)
+                    is FrameAccess.Readable)
             {
                 shown = await AttributesAsync(frame, listing, cancellationToken).ConfigureAwait(false);
             }
