@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Uicheck.Core.Host;
+using Uicheck.Fixture;
 using Xunit;
 
 namespace Uicheck.Cli.Tests;
@@ -107,6 +108,24 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
 
         Assert.Equal(1, code);
         Assert.Matches(LineOne("so-press", middle), Assert.Single(lines));
+    }
+
+    // The before-read rule keys a read by its tab: on the frames lab, a differing read of css:#who in t1, then a new
+    // tab (a write) and a read of css:#who there. Both pass, and the read in t1 is no before-read of the one in the new
+    // tab: the pass is capped at no-before.
+    [Fact]
+    public void CheckRun_ADifferingReadInAnotherTab_IsNoBeforeRead()
+    {
+        const string plan = PlanHead + "\"id\":\"frames-tab-plan\",\"steps\":["
+            + "{\"id\":\"s1\",\"cmd\":\"open\",\"addr\":\"" + FixtureServer.FramesPath + "\"},"
+            + "{\"id\":\"s2\",\"cmd\":\"get\",\"addr\":\"css:#who\",\"expect\":{\"not\":\"doc x\"}},"
+            + "{\"id\":\"s3\",\"cmd\":\"tab\",\"value\":\"new\",\"addr\":\"" + FixtureServer.FramesPath + "\"},"
+            + "{\"id\":\"s4\",\"cmd\":\"get\",\"addr\":\"css:#who\",\"expect\":{\"value\":\"top\"}}]}";
+
+        (int code, string[] lines, _) = Run(Check("frames-tab", plan));
+
+        Assert.Equal(1, code);
+        Assert.Matches(LineOne("frames-tab", "unverified reason=no-before"), Assert.Single(lines));
     }
 
     // A value miss, the same in the triage rerun, on a step with no premise: verified-mismatch, next=human, attempts=2,

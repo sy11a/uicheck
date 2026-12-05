@@ -43,6 +43,10 @@ internal static class CheckValidator
     // Tells whether the step is judged on its answer: a read whose expectation compares it.
     internal static bool IsJudged(PlanStep step) => step.Expect.ComparesAnswer;
 
+    // The tab and frame each main step reads in, as the fact index keeps it (see CheckScope).
+    internal static IReadOnlyList<string?> FactScopes(CompiledCheck check, Func<string, string> unfill) =>
+        CheckScope.OfFacts(check, unfill);
+
     // Every premise id is used once; the set of them.
     private static HashSet<string> UniquePremises(IReadOnlyList<CheckPremise> premises)
     {
@@ -164,10 +168,11 @@ internal static class CheckValidator
         };
     }
 
-    // The first judged step that follows a write with no read of its address before the first
-    // write whose expectation differs from its own; null when every
+    // The first judged step that follows a write with no read of its address, in its tab and its
+    // frame, before the first write whose expectation differs from its own; null when every
     // judged step after a write has one, or the plan writes nothing. errors and cache read the
-    // session, not an address: they are not facts of the change and the rule leaves them out.
+    // session, not an address: they are not facts of the change and the rule leaves them out. A
+    // tab or a frame the steps cannot tell matches no other (see CheckScope).
     private static PlanStep? NoBefore(List<PlanStep> main)
     {
         int firstWrite = main.FindIndex(step => step.IsWrite);
@@ -176,18 +181,21 @@ internal static class CheckValidator
             return null;
         }
 
-        List<PlanStep> before = main[..firstWrite];
-        foreach (PlanStep step in main.Skip(firstWrite + 1))
+        IReadOnlyList<CheckScope.Where> scopes = CheckScope.Of(main);
+        for (int index = firstWrite + 1; index < main.Count; index++)
         {
+            PlanStep step = main[index];
             if (!IsJudged(step) || Address(step) is not { } address)
             {
                 continue;
             }
 
             PlanExpect want = Fact(step.Expect);
-            bool covered = before.Exists(read => IsJudged(read)
-                && string.Equals(Address(read), address, StringComparison.Ordinal)
-                && Fact(read.Expect) != want);
+            string? scope = scopes[index].Of(step);
+            bool covered = Enumerable.Range(0, firstWrite).Any(earlier => IsJudged(main[earlier])
+                && string.Equals(Address(main[earlier]), address, StringComparison.Ordinal)
+                && string.Equals(scopes[earlier].Of(main[earlier]), scope, StringComparison.Ordinal)
+                && Fact(main[earlier].Expect) != want);
             if (!covered)
             {
                 return step;

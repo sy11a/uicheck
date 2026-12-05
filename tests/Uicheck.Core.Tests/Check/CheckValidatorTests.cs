@@ -349,16 +349,17 @@ public sealed class CheckValidatorTests
         Assert.Null(check.CapStep);
     }
 
-    // A differing read before the new tab lifts the cap, as before any write.
+    // A differing read before the new tab was taken in t1; the read after it runs in the new tab: it is no before-read of
+    // it, and the read is capped.
     [Fact]
-    public void Cap_ADifferingReadBeforeTheNewTab_IsNone()
+    public void Cap_ADifferingReadBeforeTheNewTab_IsNoBeforeForAReadInTheNewTab()
     {
         const string tab = "{\"id\":\"s3\",\"cmd\":\"tab\",\"value\":\"new\",\"addr\":\"SO301000\"}";
 
         CompiledCheck check = Compiled(Doc(plan: PlanOf(
             Open + "," + Get("s2", "Order.Status", "On Hold") + "," + tab + "," + Get("s4", "Order.Status", "Open"))));
 
-        Assert.Null(check.Cap);
+        Assert.Equal(("no-before", "s4"), (check.Cap, check.CapStep));
     }
 
     // A verify route may switch the tab before its read; a route of a switch alone compares nothing of the fact.

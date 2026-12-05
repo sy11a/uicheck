@@ -12,8 +12,9 @@ namespace Uicheck.Core.Check;
 // pattern of asks.lock: opened with no sharing, waiting up to 5 s). A run writes an open line
 // before its attempts and, after its verdict, one verdict line per judged main step of its last
 // attempt (none judged: one closing verdict line with no fact). A fact is keyed by plan text, the
-// screen of the plan's last open before the step, the command and the address text (one field
-// addressed two ways is two facts). Lines hold plan text alone, never page text. A line that does
+// screen of the plan's last open before the step, the command, the address text (one field
+// addressed two ways is two facts) and the scope: the tab and frame the step reads in, set on a
+// line only when it is not t1 at top (see CheckScope). Lines hold plan text alone, never page text. A line that does
 // not read is skipped and counted, never fatal; a lock that stays taken or a disk that fails
 // leaves the index as it is and the run goes on. At 4 MB the index rolls to facts.1.jsonl (one
 // generation): the new file keeps the latest verdict line of every fact, and the latest open line
@@ -70,9 +71,15 @@ internal sealed class FactIndex
     {
         ArgumentNullException.ThrowIfNull(check);
         List<Fact> facts = [];
-        foreach (PlanStep step in check.Plan.Pre.Concat(check.Plan.Steps).Where(step => CheckValidator.IsJudged(step)))
+        IReadOnlyList<string?> scopes = CheckValidator.FactScopes(check, text => Unfilled(text, check.Plan));
+        int index = 0;
+        foreach (PlanStep step in check.Plan.Pre.Concat(check.Plan.Steps))
         {
-            facts.Add(FactOf(check, step));
+            string? scope = scopes[index++];
+            if (CheckValidator.IsJudged(step))
+            {
+                facts.Add(FactOf(check, step, scope));
+            }
         }
 
         return facts;
@@ -151,8 +158,8 @@ internal sealed class FactIndex
         }
     }
 
-    // The fact of one judged step.
-    private static Fact FactOf(CompiledCheck check, PlanStep step)
+    // The fact of one judged step that reads in the scope given (null for t1 at top).
+    private static Fact FactOf(CompiledCheck check, PlanStep step, string? scope)
     {
         string addr = step.Command is "net" && step.Path is { } path
             ? (step.Glob ?? string.Empty) + " " + path
@@ -165,7 +172,10 @@ internal sealed class FactIndex
             step.Command,
             Unfilled(addr, plan),
             Unfilled(ExpectJson(step.Expect), plan),
-            basis);
+            basis)
+        {
+            Scope = scope,
+        };
     }
 
     // A text of a step as the plan wrote it again: the run id and the nonce of this run back to
@@ -268,6 +278,11 @@ internal sealed class FactIndex
                 json.WriteString("screen", fact.Screen);
                 json.WriteString("cmd", fact.Command);
                 json.WriteString("addr", fact.Addr);
+                if (fact.Scope is { } scope)
+                {
+                    json.WriteString("scope", scope);
+                }
+
                 json.WritePropertyName("expect");
                 json.WriteRawValue(fact.Expect, skipInputValidation: false);
                 Nullable(json, "basis", fact.Basis);
@@ -486,7 +501,8 @@ internal sealed class FactIndex
             && stem.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character is '-');
     }
 
-    // A verdict line with its fact: the key, the expectation and the basis.
+    // A verdict line with its fact: the key, the expectation and the basis. A line with no scope
+    // is a fact of t1 at top.
     private static Line? WithFact(JsonElement root, Line line)
     {
         if (Text(root, "screen") is not { } screen || Text(root, "cmd") is not { } command || Text(root, "addr") is not { } addr
@@ -496,7 +512,18 @@ internal sealed class FactIndex
             return null;
         }
 
-        return line with { Key = (screen, command, addr), Expect = expect.GetRawText(), Basis = basis };
+        string? scope = null;
+        if (root.TryGetProperty("scope", out JsonElement element))
+        {
+            if (element.ValueKind is not JsonValueKind.String)
+            {
+                return null;
+            }
+
+            scope = element.GetString();
+        }
+
+        return line with { Key = (screen, command, addr, scope), Expect = expect.GetRawText(), Basis = basis };
     }
 
     // A string key of a line, or null.
@@ -659,11 +686,14 @@ internal sealed class FactIndex
         }
     }
 
-    // One fact a check asserts: its step, its key (screen, command, address text), its
+    // One fact a check asserts: its step, its key (screen, command, address text, scope), its
     // expectation as the index keeps it, the basis of its premise (null with none).
     internal sealed record Fact(string Step, string Screen, string Command, string Addr, string Expect, string? Basis)
     {
-        internal (string Screen, string Command, string Addr) Key => (Screen, Command, Addr);
+        // The tab and frame the step reads in; null for t1 at top.
+        internal string? Scope { get; init; }
+
+        internal (string Screen, string Command, string Addr, string? Scope) Key => (Screen, Command, Addr, Scope);
     }
 
     // What the lookup found: the flags, the earlier verdict an expect-changed came after (null
@@ -683,7 +713,7 @@ internal sealed class FactIndex
 
         internal string? File { get; init; }
 
-        internal (string Screen, string Command, string Addr)? Key { get; init; }
+        internal (string Screen, string Command, string Addr, string? Scope)? Key { get; init; }
 
         internal string? Expect { get; init; }
 
@@ -713,7 +743,7 @@ internal sealed class FactIndex
         internal string? First { get; private set; }
 
         // The latest verdict line of every fact.
-        internal Dictionary<(string Screen, string Command, string Addr), Line> Latest { get; } = [];
+        internal Dictionary<(string Screen, string Command, string Addr, string? Scope), Line> Latest { get; } = [];
 
         // The latest open line of every check id.
         internal Dictionary<string, Line> LatestOpen { get; } = [with(StringComparer.Ordinal)];
