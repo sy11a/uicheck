@@ -195,7 +195,7 @@ or `takes a whole number`).
 | `status` | `net` | whole number 100-599 | At least one request matched and every listed match has this status. |
 | `status` | `open` | whole number 400-599 | `open` answered `status=<n>` (it names a status only from 400 on). |
 | `count` | `net` | whole number >= 0 | Exactly this many requests matched. |
-| `value` | `net` | string | Every listed match has this value at `path` (requires the step's `path`). A string compares unquoted; numbers, booleans and `missing`/`not-json` compare as their bare text. |
+| `value` | `net` | string | Every listed match has this value at `path` (requires the step's `path`). A string compares unquoted; numbers and booleans compare as their bare text. `missing` and `not-json` meet only those bare words, never a JSON string that spells them; `pending` meets nothing. |
 | `console`, `page` | `errors` | whole number >= 0 | At most this many console / page errors since the last `mark`. Both default to 0 once `expect` names anything other than `exit` alone, so `"expect": {}` means 0/0. |
 | `stale` | `cache` | `yes` or `no` | The cache verdict is this (`unknown` matches neither). |
 | `count` / `min` | `find` | whole number >= 0 | Exactly / at least this many matches. |
@@ -1022,7 +1022,8 @@ into the page has a limit (the time left of the command's own wait, or 10 s).
   `not found`: a miss is answered only when the page did answer that the element is not there.
 - `net`: a response whose size the browser has not reported shows `pending` in place of its size
   (`GET /api/x 200 pending`); the sizes of one answer are waited for 3 s together. With a JSON path the bodies are
-  waited for 10 s together; a body that did not come shows `pending` and `<path>=not-json`.
+  waited for 10 s together; a body that did not come shows `pending` and `<path>=pending` (never `not-json`, which is
+  a body that came and is not JSON), and no expectation passes on it.
 - `cache` answers `timeout: cache` (exit 4). `cache clear` gives up after 10 s with `timeout: cache`: no fresh
   context is opened and the session keeps its context and login; part of the browser cache may already be cleared.
 - `open` still answers; it leaves out the build it could not read.

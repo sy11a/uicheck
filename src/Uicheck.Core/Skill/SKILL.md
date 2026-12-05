@@ -29,7 +29,7 @@ One `css:` per list (`'css:.a, .b'`); `bad selector: <addr>` (exit 2): fix the a
   page loads anew): `frame top`; `open` starts at top; `no focus in frame: ...`: press with an addr
 - `mark` -> `mark 3`; `errors` -> `0 console, 0 page errors since mark 3`
 - `net '<glob>' [json path]`, e.g. `net '*save*' status`
-  -> `1 match: POST /api/save 200 ... status=p"Saved"`; also `pending`, `<path>=missing`, `<path>=not-json`
+  -> `1 match: POST /api/save 200 ... status=p"Saved"`; also `pending`, `<path>=missing|not-json|pending`
 - `find '<text>'` -> `2 matches: button p"Save" e12; ...`; none shown: exit 1, `0 matches: "<text>"`,
   or `0 visible; 1 hidden: p"Via" on tab p"Ship" (act Ship)`: act, then ask again
 - `tree <region> [--depth n]` -> the region only (no region: exit 2)
