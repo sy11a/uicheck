@@ -906,6 +906,9 @@ step.
   document is being replaced, is looked at again; when the wait ends so, the answer is `timeout: frame` (exit 4).
   A frame that comes or goes at the very end of the wait is answered `timeout: frame` too, never `no frame`: a step
   that expects the miss does not pass by the timing.
+- The last look of the wait has 1 s for each frame (at least 1 s, at most 10 s), so a page of many frames or a busy
+  machine still gets its `no frame`; a single frame that does not answer within 1 s ends it as `timeout: frame`. A
+  `frame` command on a page of ten or more frames may so take about 16 s.
 - A frame that has not come yet is waited for, and its document too, as long as the element of an address may take.
   A frame whose document is still loading then becomes current and the answer ends with ` loading`.
 - A switch clears the refs of `find` and `tree`: a ref names an element of the frame it was found in.
