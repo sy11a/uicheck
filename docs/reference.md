@@ -192,10 +192,10 @@ or `takes a whole number`).
 | `num` | `get` | number | The quoted text, read as a shown number (below), is within `tol` of it. |
 | `tol` | `get` | number >= 0 | Tolerance of `num` (default 0). Only together with `num`. |
 | `rows` / `min_rows` | `get` | whole number >= 0 | A grid read answered exactly / at least `N rows`. |
-| `status` | `net` | whole number 100-599 | At least one request matched and every listed match has this status. |
+| `status` | `net` | whole number 100-599 | At least one request matched and every match has this status. An answer whose matches spilled (`+N more`) never passes it (`net`). |
 | `status` | `open` | whole number 400-599 | `open` answered `status=<n>` (it names a status only from 400 on). |
 | `count` | `net` | whole number >= 0 | Exactly this many requests matched. |
-| `value` | `net` | string | Every listed match has this value at `path` (requires the step's `path`). A string compares unquoted; numbers and booleans compare as their bare text. `missing` and `not-json` meet only those bare words, never a JSON string that spells them; `pending` meets nothing. |
+| `value` | `net` | string | Every match has this value at `path` (requires the step's `path`); an answer whose matches spilled never passes it (`net`). A string compares unquoted; numbers and booleans compare as their bare text. `missing` and `not-json` meet only those bare words, never a JSON string that spells them; `pending` meets nothing. |
 | `console`, `page` | `errors` | whole number >= 0 | At most this many console / page errors since the last `mark`. Both default to 0 once `expect` names anything other than `exit` alone, so `"expect": {}` means 0/0. |
 | `stale` | `cache` | `yes` or `no` | The cache verdict is this (`unknown` matches neither). |
 | `count` / `min` | `find` | whole number >= 0 | Exactly / at least this many matches. |
@@ -844,7 +844,8 @@ page that started it.
 - A tab's net table keeps at most 5000 rows and its errors at most 1000 texts; past that the oldest go. `net` then
   says so after the count, `12 matches, 340 older rows dropped: ...` (also `0 matches, 340 older rows dropped`):
   a plan or check expectation on that answer does not pass (`net`), a second route does not count as read, and a
-  parked test fails its `net` step. `errors` still counts every error since the mark and says
+  parked test fails its `net` step. An answer whose matches spilled (`+N more: <path>`) is the same for `status` and
+  `value`: they do not pass (`net`) and a second route does not count as read; `count` still holds. `errors` still counts every error since the mark and says
   `1200 console, 0 page errors since mark 3; 200 error texts not kept; ...`, with the newest texts. A `mark`
   empties the tables and these counts.
 
