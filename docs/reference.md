@@ -436,8 +436,13 @@ When the main phases write (`set`, `act` or `press` without `"effect": "read"`, 
 judged `get`, `net` or `find` after the first write needs a judged read of the same address (same `get` address,
 same `net` glob and path, same `find` text) before the first write whose expectation differs from it. Without one
 the check is not refused, but its best verdict is capped at `unverified reason=no-before`. `"before": "none"` lifts
-the cap. The rule compares the address only, not the tab: a `get` before the first write on `t1` covers the same
-`get` after it on `t2`. A `tab` switch is no read of an address and covers nothing.
+the cap. The rule compares where a read is as well as its address: a `get` or `find` covers only a read in the same
+tab and the same current frame of that tab, a `net` only one in the same tab (it reads the tab whatever its frame).
+The steps set where a run is: it starts in `t1` at top; `open` puts the current tab at top, `frame` sets its frame,
+`tab <n>` makes tab n current with the frame it kept, `tab new` makes a new tab at top current. What the steps cannot
+tell (a switch, an open or a close whose expectation lets it fail, the number `tab new` gives) is an unknown that
+equals only itself, so a read there covers nothing else and nothing else covers it. A `tab` switch is no read of an
+address and covers nothing.
 
 ### Evidence shots
 
@@ -543,7 +548,10 @@ step records, then route lines, are cut first and `truncated` says so).
 ### Fact index
 
 `<state>/checks/facts.jsonl` is an append-only log of every judged fact, keyed by (screen, `cmd`, address text as
-written in the plan). It exists to make revisions visible, not to block them: it refuses nothing, and deleting it
+written in the plan, scope). The scope is where the step reads, the tab and the current frame of that tab as in the
+before-read rule (`"scope": "t2 top"`, `"t1 #panel"`; the tab alone for a `net`). A line has no `scope` for a read
+in `t1` at top, where every run starts. A frame named by a placeholder keeps its placeholder, and a part the steps
+cannot tell is the check's own (its id goes before it), so it never meets the fact of another check. It exists to make revisions visible, not to block them: it refuses nothing, and deleting it
 loses the history (the report states its first date and line count). Before judging, `check run` looks up each fact
 it asserts and adds flags to the verdict line and file:
 
@@ -866,8 +874,6 @@ popups of a parked test.
 - Two popups opened at once on the same URL may swap their document rows in `net`.
 - A request a popup makes before the browser reports the popup, other than its document, is not in its table (this
   is rare); nor is a service worker's request in any tab's table.
-- A `get`, `net` or `find` of a check is keyed by its address, not its tab: the before-read rule and the fact index
-  treat the same address on two tabs as one.
 
 ## 7. Frames
 
