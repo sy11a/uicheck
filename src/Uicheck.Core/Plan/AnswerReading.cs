@@ -126,16 +126,22 @@ internal static class AnswerReading
     // The reading of a net with its JSON path.
     internal static NetReading? Net(string line, string? path) => NetAnswerReader.Read(line, path);
 
-    // The value of a JSON path of a net as the plan compares it: a quote of page text
-    // unescaped, or the bare word (a number, a boolean, missing, not-json).
-    internal static string? NetValue(string token)
+    // Tells whether the value token of a JSON path of a net meets the value a plan expects. A
+    // quote of page text meets the text it holds, uncut, unless the expected value is one of
+    // the bare words of the answer that stand for no value (missing, not-json, pending): a
+    // string of the body that reads like one is never taken for it. A bare token (a number, a
+    // boolean, null or one of those words) meets the same text only; a number the answer cut
+    // never meets.
+    internal static bool NetValueMeets(string token, string value)
     {
-        if (!token.StartsWith("p\"", StringComparison.Ordinal))
+        if (token.StartsWith("p\"", StringComparison.Ordinal))
         {
-            return token;
+            return !NetWords.IsWord(value)
+                && Quote(token, out bool cut) is { } text && !cut
+                && string.Equals(text, value, StringComparison.Ordinal);
         }
 
-        return Quote(token, out bool cut) is { } text && !cut ? text : null;
+        return !token.EndsWith('…') && string.Equals(token, value, StringComparison.Ordinal);
     }
 
     // The why of an answer that missed its address: miss, hidden, or null; the rows

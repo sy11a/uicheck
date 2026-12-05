@@ -33,8 +33,14 @@ public sealed class NetCommand : BrowserCommand
     // host and the driver keep copies of it while it is read.
     private const int BodyReads = 4;
 
-    // The value token of a body that is not JSON, cannot be read, or did not come in.
-    private const string NotJson = "not-json";
+    // The value token of a body that came in and is not JSON, cannot be read, or is over the cap.
+    private const string NotJson = NetWords.NotJson;
+
+    /// <summary>
+    /// The value token of a body that was not read because it did not come in within the wait:
+    /// <see cref="NetWords.Pending"/>.
+    /// </summary>
+    public const string PendingValue = NetWords.Pending;
 
     // The number of characters of a number of a body that may reach an answer.
     private const int MaxNumber = 80;
@@ -339,7 +345,7 @@ public sealed class NetCommand : BrowserCommand
     // of the command: their sizes, and their bodies when a path is asked for. An answer whose
     // body never comes in holds its own row only: an answer that is in gives its size and its
     // value whatever its place in the table. A size that did not come in the wait is pending, and
-    // a value whose body did not come, or was not read in the wait, is not-json. A read that fails
+    // so is a value whose body did not come, or was not read in the wait. A read that fails
     // in a way the browser does not explain ends the wait, and its failure reaches the failure
     // map of the command.
     private static async Task<IReadOnlyList<string>> ItemsAsync(
@@ -379,7 +385,7 @@ public sealed class NetCommand : BrowserCommand
             // A read that did not end in the wait shows what it lacks; one that ended is read
             // without a wait.
             string size = reads.Sizes[index] is { IsCompletedSuccessfully: true } sized ? await sized.ConfigureAwait(false) : "pending";
-            string value = reads.Values[index] is { IsCompletedSuccessfully: true } valued ? await valued.ConfigureAwait(false) : NotJson;
+            string value = reads.Values[index] is { IsCompletedSuccessfully: true } valued ? await valued.ConfigureAwait(false) : PendingValue;
             lines.Add(Line(entries[index], path, size, value));
         }
 
@@ -494,10 +500,11 @@ public sealed class NetCommand : BrowserCommand
     /// answer of the command shows it: a string and an object are quoted as page content,
     /// a number, a boolean and null are shown as they are, a missing path says
     /// <c>missing</c>, and a body that is not JSON, cannot be read or holds more than 8 MB
-    /// says <c>not-json</c>, and so does a body that is not in within the bound of a call into
-    /// the page (a body the page never reads never comes in). The body never
-    /// leaves here whole. The caller owes the probe of the login and the map of the
-    /// exceptions that <see cref="BrowserCommand"/> gives the host.
+    /// says <c>not-json</c>. A body that is not in within the bound of a call into the page (a
+    /// body the page never reads never comes in) was not read: it says
+    /// <see cref="NetWords.Pending"/>. The body never leaves here whole. The caller owes the probe
+    /// of the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the
+    /// host.
     /// </summary>
     /// <param name="entry">The request and its answer.</param>
     /// <param name="path">The JSON path in the body.</param>
@@ -509,8 +516,8 @@ public sealed class NetCommand : BrowserCommand
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(path);
 
-        string body = await BodyAsync(entry, cancellationToken).ConfigureAwait(false);
-        return Value(body, path);
+        string? body = await BodyAsync(entry, cancellationToken).ConfigureAwait(false);
+        return body is null ? PendingValue : Value(body, path);
     }
 
     /// <summary>
@@ -546,7 +553,8 @@ public sealed class NetCommand : BrowserCommand
     }
 
     // The value token of the path in the body of the answer, without a bound of its own (the
-    // caller bounds the wait): a body that cannot be read is not JSON.
+    // caller bounds the wait): a body that cannot be read is not JSON, and one whose read ran
+    // out of time was not read.
     private static async Task<string> BodyValueAsync(IResponse response, string path)
     {
         string body;
@@ -554,7 +562,11 @@ public sealed class NetCommand : BrowserCommand
         {
             body = await ReadAsync(response).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        catch (TimeoutException)
+        {
+            return PendingValue;
+        }
+        catch (PlaywrightException)
         {
             body = string.Empty;
         }
@@ -573,8 +585,8 @@ public sealed class NetCommand : BrowserCommand
     // check after the read stays for it.
     // The whole read is bounded as one call into the page: the browser gives the headers, the
     // size and the body of an answer once its body is in, and a body the page never reads
-    // never comes in.
-    private static async Task<string> BodyAsync(NetEntry entry, CancellationToken cancellationToken)
+    // never comes in: a body that is not in within the bound was not read, null.
+    private static async Task<string?> BodyAsync(NetEntry entry, CancellationToken cancellationToken)
     {
         IResponse? response = entry.Response;
         if (response is null)
@@ -586,7 +598,12 @@ public sealed class NetCommand : BrowserCommand
         {
             return await PageCall.BoundAsync(ReadAsync(response), PageCall.Bound, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+        catch (TimeoutException)
+        {
+            // The body did not come in: it was not read, and its value is no value.
+            return null;
+        }
+        catch (PlaywrightException)
         {
             // The body is not there: the answer says that it is not JSON.
             return string.Empty;
@@ -649,7 +666,7 @@ public sealed class NetCommand : BrowserCommand
             JsonPath.Kind.Value => value.IsScalar && !value.IsString
                 ? Cut(value.Text ?? string.Empty)
                 : PageText.Quote(value.Text),
-            JsonPath.Kind.Missing => "missing",
+            JsonPath.Kind.Missing => NetWords.Missing,
             _ => NotJson,
         };
     }

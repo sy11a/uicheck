@@ -188,6 +188,39 @@ public sealed class CheckRouteTests : IDisposable
         Assert.DoesNotContain("agree", ran.Routes.Select(route => route.GetProperty("note").GetString()), StringComparer.Ordinal);
     }
 
+    // A net route whose body did not come in within the wait read nothing, whatever value it expects, the word pending
+    // too: route-miss, never a route that differs or agrees.
+    [Theory]
+    [InlineData("Open")]
+    [InlineData("pending")]
+    [InlineData("not-json")]
+    public async Task Miss_ANetRouteWhoseBodyDidNotComeIn_IsRouteMissAsync(string value)
+    {
+        CheckHosts hosts = Green().On(NetAsk, "1 match: GET /api/screen/SO301000/load 200 pending Document.Status.value=pending");
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf("net", value: value)) + "," + Limits()), hosts);
+
+        AssertRouteMiss(ran);
+        Assert.Equal("miss", Assert.Single(ran.Routes).GetProperty("note").GetString());
+    }
+
+    // A net route whose body holds a string that spells a word of the answer read that string: it never meets the word
+    // the route expects, so the route differs, never agrees.
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("not-json")]
+    [InlineData("pending")]
+    public async Task Differ_ANetRouteWhoseStringSpellsTheWordItExpects_IsRoutesDifferAsync(string word)
+    {
+        CheckHosts hosts = Green().On(NetAsk, "1 match: GET /api/screen/SO301000/load 200 40 B Document.Status.value=p\"" + word + "\"");
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf("net", value: word)) + "," + Limits()), hosts);
+
+        Assert.Equal(1, ran.Exit);
+        Assert.Equal(("unverified", "routes-differ", "human"), ran.Words);
+        Assert.Equal("differ", Assert.Single(ran.Routes).GetProperty("note").GetString());
+    }
+
     // A field route whose address the page does not have.
     [Fact]
     public async Task Miss_AFieldRouteWhoseAddressMisses_IsRouteMissAsync()

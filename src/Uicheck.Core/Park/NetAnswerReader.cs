@@ -3,7 +3,8 @@ namespace Uicheck.Core.Park;
 // The reader of the answer of a net step, exactly as the net command writes it:
 // "<count> match[es]", then ": " and the listed matches separated by "; ", then maybe
 // "; +<rest> more: <spill>". One match: <method> <path> <status> <size>[ <jsonPath>=<value>].
-// The value keeps its token verbatim. Anything else or a pending request gives up: null.
+// The value keeps its token verbatim. Anything else, a pending request or a value that was not
+// read gives up: null.
 internal static class NetAnswerReader
 {
     // The methods the net command writes as bare words; a step with any other is refused.
@@ -81,8 +82,12 @@ internal static class NetAnswerReader
             return new NetReading.Match(method!, status, Value: null);
         }
 
+        // A value whose body did not come in was not read: like a pending request, it is no
+        // answer to assert. A string of the body that says pending is a quote, never this word.
         string? value = scanner.Take(" " + path + "=") ? Value(scanner) : null;
-        return value is null ? null : new NetReading.Match(method!, status, value);
+        return value is null || string.Equals(value, NetWords.Pending, StringComparison.Ordinal)
+            ? null
+            : new NetReading.Match(method!, status, value);
     }
 
     // The method: a bare word of the standard list; a quoted method gives up.

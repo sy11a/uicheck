@@ -68,8 +68,8 @@ internal sealed class CheckRouteRun
     }
 
     // Tells whether the step read its fact: a net found a matching request whose JSON path is
-    // there (not missing, not JSON that is no JSON); a switch of the tab or of the frame never;
-    // any other read has an answer.
+    // there (not missing, not JSON that is no JSON; a value whose body did not come in leaves no
+    // reading); a switch of the tab or of the frame never; any other read has an answer.
     private static bool WasRead(StepRecord record)
     {
         if (record.Answer is not { } answer)
@@ -96,6 +96,6 @@ internal sealed class CheckRouteRun
             return false;
         }
 
-        return step.Path is null || reading.Matches.All(match => match.Value is { } token && token is not ("missing" or "not-json"));
+        return step.Path is null || reading.Matches.All(match => match.Value is { } token && !NetWords.IsWord(token));
     }
 }

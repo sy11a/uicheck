@@ -273,7 +273,7 @@ internal static class StepJudge
         {
             string want = step.Path + "=" + value;
             if (reading is null || reading.Matches.Count is 0
-                || reading.Matches.Any(match => match.Value is not { } token || !string.Equals(AnswerReading.NetValue(token), value, StringComparison.Ordinal)))
+                || reading.Matches.Any(match => match.Value is not { } token || !AnswerReading.NetValueMeets(token, value)))
             {
                 return StepVerdict.Fail("net", want);
             }

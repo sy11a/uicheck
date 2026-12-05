@@ -780,6 +780,14 @@ public abstract class ParkedTest : PageTest
             "net",
             async () => await NetCommand.ValueAsync(match, path, TestContext.CurrentContext.CancellationToken).ConfigureAwait(false))
             .ConfigureAwait(false);
+
+        // A body that did not come in was not read: its value meets no expectation, not even
+        // one that holds the same word.
+        if (string.Equals(value, NetCommand.PendingValue, StringComparison.Ordinal))
+        {
+            throw ParkedSite.Failed(label + ": " + path + "=" + NetCommand.PendingValue);
+        }
+
         Assert.That(value, Is.EqualTo(expected.Value), label + ": " + path);
     }
 

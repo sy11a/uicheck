@@ -7,10 +7,11 @@ namespace Uicheck.Browser.Tests;
 
 // A request whose answer the page never reads (the calls lab of the fixture: #unread and #unread4 ask the ping and keep
 // the answers unread): the browser never tells that its body is in, so net shows its size as pending, and a value of
-// its body as not-json. net reads all its rows at once under one wait: the sizes 3 s together without a path; with a
-// path the bodies up to 10 s together, then the sizes of the rows whose body came, 1 s more. A row whose answer the page
-// read shows its size and its value wherever it stands in the table, and a body that comes late within the wait gives
-// its value. Each test has a lab of its own: a net that waited for the body without end held only the host of its test.
+// its body as the bare word pending: it was not read, which is not a body that is not JSON. net reads all its rows at
+// once under one wait: the sizes 3 s together without a path; with a path the bodies up to 10 s together, then the
+// sizes of the rows whose body came, 1 s more. A row whose answer the page read shows its size and its value wherever
+// it stands in the table, and a body that comes late within the wait gives its value. Each test has a lab of its own: a
+// net that waited for the body without end held only the host of its test.
 public sealed class NetUnreadTests
 {
     // The longest one of these tests may take: a net that waits for the body without end fails the test instead of
@@ -69,7 +70,7 @@ public sealed class NetUnreadTests
     private static string Seconds(TimeSpan took) => took.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture) + " s";
 
     [Fact(Timeout = Limit)]
-    public async Task Net_ARequestWhoseAnswerThePageNeverReads_ShowsPendingAndNotJsonAsync()
+    public async Task Net_ARequestWhoseAnswerThePageNeverReads_ShowsPendingForItsSizeAndItsValueAsync()
     {
         const string s = "net-unread";
         await using LabHost lab = await LabHost.StartAsync(login: true);
@@ -81,7 +82,7 @@ public sealed class NetUnreadTests
 
         Assert.Equal(("1 match: " + Unread, 0), Reply(plain));
         Assert.True(plainTook < _netBound, "net answered after " + Seconds(plainTook));
-        Assert.Equal(("1 match: " + Unread + " pong=not-json", 0), Reply(valued));
+        Assert.Equal(("1 match: " + Unread + " pong=pending", 0), Reply(valued));
         Assert.True(valuedTook < _valuedBound, "net with a path answered after " + Seconds(valuedTook));
     }
 
@@ -99,7 +100,7 @@ public sealed class NetUnreadTests
 
         Assert.Equal(("4 matches: " + string.Join("; ", Enumerable.Repeat(Unread, 4)), 0), Reply(plain));
         Assert.True(plainTook < _netBound, "net answered after " + Seconds(plainTook));
-        Assert.Equal(("4 matches: " + string.Join("; ", Enumerable.Repeat(Unread + " pong=not-json", 4)), 0), Reply(valued));
+        Assert.Equal(("4 matches: " + string.Join("; ", Enumerable.Repeat(Unread + " pong=pending", 4)), 0), Reply(valued));
         Assert.True(valuedTook < _valuedBound, "net with a path answered after " + Seconds(valuedTook));
     }
 
@@ -120,7 +121,7 @@ public sealed class NetUnreadTests
 
         Assert.Equal(("2 matches: " + read + "; " + Unread, 0), Reply(plain));
         Assert.True(plainTook < _netBound, "net answered after " + Seconds(plainTook));
-        Assert.Equal(("2 matches: " + read + " pong=p\"read\"; " + Unread + " pong=not-json", 0), Reply(valued));
+        Assert.Equal(("2 matches: " + read + " pong=p\"read\"; " + Unread + " pong=pending", 0), Reply(valued));
         Assert.True(valuedTook < _valuedBound, "net with a path answered after " + Seconds(valuedTook));
     }
 
@@ -143,7 +144,7 @@ public sealed class NetUnreadTests
         Assert.Equal(("5 matches: " + string.Join("; ", Enumerable.Repeat(Unread, 4)) + "; " + read, 0), Reply(plain));
         Assert.True(plainTook < _netBound, "net answered after " + Seconds(plainTook));
         Assert.Equal(
-            ("5 matches: " + string.Join("; ", Enumerable.Repeat(Unread + " pong=not-json", 4)) + "; " + read + " pong=p\"read\"", 0),
+            ("5 matches: " + string.Join("; ", Enumerable.Repeat(Unread + " pong=pending", 4)) + "; " + read + " pong=p\"read\"", 0),
             Reply(valued));
         Assert.True(valuedTook < _valuedBound, "net with a path answered after " + Seconds(valuedTook));
     }
