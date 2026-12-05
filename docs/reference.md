@@ -462,7 +462,7 @@ The class of the first non-pass of `pre`/`steps` in an attempt decides:
 
 | First non-pass | Outcome |
 |---|---|
-| none | No routes: `unverified reason=single-route` (or the `no-before` cap). A route that differs: `unverified reason=routes-differ`. A route that could not be read or did not run: `unverified reason=route-miss next=revise`. All routes agree: `verified-pass` (unless capped). |
+| none | No routes: `unverified reason=single-route` (or the `no-before` cap). A route that differs: `unverified reason=routes-differ`. A route that a busy host kept from being read: as an env-transient `busy` (rerun after backoff, or `next=wait`, exit 4). A route that could not be read otherwise or did not run: `unverified reason=route-miss next=revise`. All routes agree: `verified-pass` (unless capped). |
 | env-transient | Rerun after backoff if the write guard allows and attempts are left; otherwise `write-ran`, or when attempts are used up `unverified reason=<word> next=wait` (exit 4), where `site-timeout`, `site-refused` and `site-error` become `site-down`. |
 | env-terminal | `blocked reason=<word> next=human` (exit 3). |
 | grounding | `blocked reason=<word>`, `next=answer:<q>` when an ask is open, `revise` when it was declined or answered, `human` when none was filed. |
@@ -474,7 +474,8 @@ Triage of a prediction miss, in fixed order:
 1. **Environment**: a `cache` step answered stale, `errors` found errors where no step expected any, or the run's
    build differs from the check's `build` -> `unverified reason=stale|errors|build`.
 2. **Second route** of the missed step, when defined: a route agrees -> `unverified reason=routes-differ` (a reading
-   problem, not a product finding); a route could not be read -> `unverified reason=route-miss next=revise`.
+   problem, not a product finding); a busy host kept a route from being read -> as an env-transient `busy`; a route
+   could not be read otherwise -> `unverified reason=route-miss next=revise`.
 3. **Rerun once** (no routes run): refused by the write guard -> `write-ran`; no attempt left -> `unverified
    reason=no-rerun`. In the rerun: a `pre` step fails after a write of the earlier attempt -> `unverified
    reason=state-left`; the whole rerun passes -> `flaky`; the same step misses the same way as its first non-pass ->
@@ -636,7 +637,7 @@ and blocks a check; a tab that never came and the last tab closed (exit 2) are `
 | `single-route` | All steps passed but no second route was defined: add a `verify` route. |
 | `no-before` | The before-read rule capped the verdict: add a differing read before the first write, or `"before": "none"`. |
 | `routes-differ` | The main read and a second route disagree: a reading problem; look at both. |
-| `route-miss` | A second route could not read its fact: fix the route (`next=revise`). |
+| `route-miss` | A second route could not read its fact, for a reason other than a busy host: fix the route (`next=revise`). |
 | `write-ran` | A rerun was needed but a write had run: check the state by hand before rerunning. |
 | `state-left` | The rerun's `pre` failed after an earlier write: the first attempt probably left state behind. |
 | `no-rerun` | A prediction miss with no attempt left for the triage rerun (`limits.attempts` 1). |
