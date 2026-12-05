@@ -246,7 +246,9 @@ internal static class StepJudge
         }
     }
 
-    // A net: the count of the matches, the status and the JSON path value of every listed match.
+    // A net: the count of the matches, the status and the JSON path value of every match. The
+    // count is the head of the answer and holds with a spill; a status or a value holds only when
+    // the answer lists every match, as a match that spilled was not seen.
     private static StepVerdict Net(PlanStep step, string line)
     {
         PlanExpect expect = step.Expect;
@@ -263,7 +265,7 @@ internal static class StepJudge
         if (expect.Status is { } status)
         {
             string want = "status " + status.ToString(CultureInfo.InvariantCulture);
-            if (reading is null || reading.Matches.Count is 0 || reading.Matches.Any(match => match.Status != status))
+            if (!Every(reading, match => match.Status == status))
             {
                 return StepVerdict.Fail("net", want);
             }
@@ -272,8 +274,7 @@ internal static class StepJudge
         if (expect.Value is { } value)
         {
             string want = step.Path + "=" + value;
-            if (reading is null || reading.Matches.Count is 0
-                || reading.Matches.Any(match => match.Value is not { } token || !AnswerReading.NetValueMeets(token, value)))
+            if (!Every(reading, match => match.Value is { } token && AnswerReading.NetValueMeets(token, value)))
             {
                 return StepVerdict.Fail("net", want);
             }
@@ -281,6 +282,11 @@ internal static class StepJudge
 
         return StepVerdict.Pass;
     }
+
+    // Tells whether the net answer lists at least one match, every match it counts, and each of
+    // them holds: a reading that could not be read or whose rest spilled never holds.
+    private static bool Every(NetReading? reading, Func<NetReading.Match, bool> holds) =>
+        reading is { Whole: true, Matches.Count: > 0 } && reading.Matches.All(holds);
 
     // An errors: at most the console and the page errors since the last mark.
     private static StepVerdict Errors(PlanExpect expect, string line)

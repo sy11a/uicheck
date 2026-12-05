@@ -188,6 +188,30 @@ public sealed class CheckRouteTests : IDisposable
         Assert.DoesNotContain("agree", ran.Routes.Select(route => route.GetProperty("note").GetString()), StringComparer.Ordinal);
     }
 
+    // A net route whose answer spilled matches did not see them: whatever its listed match shows, the check wants or
+    // not, the route read nothing: route-miss, never an agreeing route; on a missed main step, never routes-differ.
+    [Theory]
+    [InlineData(false, "p\"Open\"")]
+    [InlineData(false, "p\"On Hold\"")]
+    [InlineData(true, "p\"Open\"")]
+    [InlineData(true, "p\"On Hold\"")]
+    public async Task Miss_ANetRouteWhoseAnswerSpilled_IsRouteMissAsync(bool mainMissed, string listed)
+    {
+        CheckHosts hosts = Green().On(
+            NetAsk,
+            "2 matches: GET /api/screen/SO301000/load 200 40 B Document.Status.value=" + listed
+            + "; +1 more: /s/spill-1.txt, uicheck more 1 --from 1");
+        if (mainMissed)
+        {
+            _ = hosts.On(Status, Other);
+        }
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf("net")) + "," + Limits()), hosts);
+
+        AssertRouteMiss(ran);
+        Assert.Equal("miss", Assert.Single(ran.Routes).GetProperty("note").GetString());
+    }
+
     // A net route whose body did not come in within the wait read nothing, whatever value it expects, the word pending
     // too: route-miss, never a route that differs or agrees.
     [Theory]
