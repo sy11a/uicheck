@@ -111,13 +111,14 @@ public sealed class FrameLookupDeadlineTests
                 await ended.Task;
             }
         });
-        Holds(page, [(IFrame)page.Frame.Self, went], [Element(() => Task.FromResult<IFrame?>(went))]);
+        IFrame[] frames = [(IFrame)page.Frame.Self, went];
+        Holds(page, frames, [Element(() => Task.FromResult<IFrame?>(went))]);
 
         (string outcome, TimeSpan took) = await SwitchAsync(tabs);
 
         Assert.Equal("timeout", outcome);
         Assert.Equal(0, Volatile.Read(ref loads));
-        Assert.True(took < AddressResolver.ElementWait + TimeSpan.FromSeconds(1.5), took.ToString());
+        Assert.True(took < FrameLookupWindow.Of(frames.Length), took.ToString());
         Assert.Null(tabs.FrameOf(tabs.Current!));
     }
 
@@ -143,11 +144,12 @@ public sealed class FrameLookupDeadlineTests
     public async Task Switch_SlowFrameElements_EndByTheEndOfTheWaitWithATimeoutAsync()
     {
         (TabList tabs, FakePage page) = Started();
-        Holds(page, [(IFrame)page.Frame.Self], [.. Enumerable.Range(0, 4).Select(_ => Element(async () => await NoFrameLaterAsync()))]);
+        IFrame[] frames = [(IFrame)page.Frame.Self];
+        Holds(page, frames, [.. Enumerable.Range(0, 4).Select(_ => Element(async () => await NoFrameLaterAsync()))]);
 
         (string outcome, TimeSpan took) = await SwitchAsync(tabs);
 
         Assert.Equal("timeout", outcome);
-        Assert.True(took < AddressResolver.ElementWait + TimeSpan.FromSeconds(1.5), took.ToString());
+        Assert.True(took < FrameLookupWindow.Of(frames.Length), took.ToString());
     }
 }

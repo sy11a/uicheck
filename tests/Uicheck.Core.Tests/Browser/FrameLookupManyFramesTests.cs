@@ -130,7 +130,8 @@ public sealed class FrameLookupManyFramesTests
 
         Assert.Equal("no frame #x exit " + ExitCode.CheckFalse, outcome);
         Assert.Null(tabs.FrameOf(tabs.Current!));
-        Assert.True(took < AddressResolver.ElementWait + TimeSpan.FromSeconds(10), took.ToString());
+        // The frames of the page are the main frame and the 12 it holds.
+        Assert.True(took < FrameLookupWindow.Of(Count + 1), took.ToString());
     }
 
     // The last of the 12 frames holds #x, whose frame is that frame: the first pass reads every frame and finds it. Made
