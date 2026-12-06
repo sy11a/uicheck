@@ -81,33 +81,41 @@ internal sealed class DashboardWatches
     /// <param name="page">The page of the session.</param>
     /// <param name="site">The base URL of the site.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
-    /// <returns>Null when the dashboard is ready, or the page shows none the layer knows; the
-    /// not-ready answer otherwise.</returns>
+    /// <returns>Null when the dashboard is ready, or the page is not on the page of the
+    /// dashboards; <see cref="NotIdentified"/> (exit 3) as soon as it is and the layer cannot
+    /// tell which dashboard it shows; the not-ready answer otherwise.</returns>
+    /// <remarks>
+    /// One bound runs for the whole command: the reads that name the dashboard and the wait share
+    /// it. A watch that loses the dashboard during the wait while the page stays on the page of
+    /// the dashboards (the browser shows the new URL before the watch takes it) is looked at again
+    /// at once: the page is named from its URL, its navigation entry or the identity the watch put
+    /// aside, and answers not identified when none names it.
+    /// </remarks>
     public async Task<Answer?> ReadyAsync(IPage page, Uri site, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(site);
-
-        // A closed page on the page of the dashboards fails the command as a closed screen does.
-        if (page.IsClosed && OnPage(page, site))
+        long start = TimeProvider.System.GetTimestamp();
+        while (true)
         {
-            await DashboardPage.ClosedAsync(page).ConfigureAwait(false);
-        }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await NamedAsync(page, site, start, cancellationToken).ConfigureAwait(false) is not { } watch)
+            {
+                return await UnnamedAsync(page, site).ConfigureAwait(false);
+            }
 
-        if (await FindAsync(page, site, cancellationToken).ConfigureAwait(false) is { } watch)
-        {
-            return await DashboardPage.ReadyAsync(page, watch, site, cancellationToken).ConfigureAwait(false);
-        }
+            (Answer? answer, bool unnamed) = await DashboardPage.WaitAsync(page, watch, site, start, cancellationToken)
+                .ConfigureAwait(false);
+            if (!unnamed)
+            {
+                return answer;
+            }
 
-        // A dashboard the layer cannot tell is ready as it is: what it shows is not known. A page
-        // that closed while it was looked at is no such dashboard.
-        if (!page.IsClosed || !OnPage(page, site))
-        {
-            return null;
+            if (Left(start) is null)
+            {
+                return DashboardPage.NotIdentified();
+            }
         }
-
-        await DashboardPage.ClosedAsync(page).ConfigureAwait(false);
-        return null;
     }
 
     /// <summary>
@@ -122,6 +130,25 @@ internal sealed class DashboardWatches
     /// <returns>The watch, whose identity is set; null when the page is not on the page of the
     /// dashboards, or the layer cannot tell which dashboard it shows.</returns>
     public async Task<DashboardWatch?> FindAsync(IPage page, Uri site, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        DashboardWatch? watch = await FindAsync(page, site, TimeProvider.System.GetTimestamp(), cancellationToken)
+            .ConfigureAwait(false);
+        return watch;
+    }
+
+    /// <summary>
+    /// Finds the watch of the page as <see cref="FindAsync(IPage, Uri, CancellationToken)"/>
+    /// does, reading the navigation entry only within the bound of the layer from
+    /// <paramref name="start"/>.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="site">The base URL of the site.</param>
+    /// <param name="start">The timestamp of the system clock the bound runs from.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The watch, whose identity is set; null when the page is not on the page of the
+    /// dashboards, or the layer cannot tell which dashboard it shows.</returns>
+    public async Task<DashboardWatch?> FindAsync(IPage page, Uri site, long start, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(site);
@@ -154,7 +181,7 @@ internal sealed class DashboardWatches
 
         cancellationToken.ThrowIfCancellationRequested();
         Guid? loaded = ScreenAddress.DashboardFromUrl(url, site)
-            ?? ScreenAddress.DashboardFromUrl(await DashboardPage.NavigationUrlAsync(page, AcuuiLayer.ReadyTimeout, cancellationToken).ConfigureAwait(false), site);
+            ?? ScreenAddress.DashboardFromUrl(await EntryAsync(page, start, cancellationToken).ConfigureAwait(false), site);
         cancellationToken.ThrowIfCancellationRequested();
         return loaded is { } dashboard && StillOn(page, site, dashboard) ? Recover(page, site, dashboard) : null;
     }
@@ -201,23 +228,76 @@ internal sealed class DashboardWatches
 
     // The watch of a page identified from the page itself. The page may navigate before the
     // watch listens: it is asked again once the watch listens and holds the identity, and an
-    // identity it no longer bears out is cleared.
+    // identity the recovery gave that the page no longer bears out is cleared.
     private DashboardWatch? Recover(IPage page, Uri site, Guid dashboard)
     {
         DashboardWatch watch = Watch(page, site);
         watch.Start();
         DashboardIdentity identity = _listed(dashboard) ?? new DashboardIdentity(dashboard, Screen: null, Title: null);
-        if (watch.Recover(identity) is null)
+        if (watch.Recover(identity) is { } given && !StillOn(page, site, dashboard))
+        {
+            watch.Forget(given);
+        }
+
+        return watch.Identity is null ? null : watch;
+    }
+
+    // The watch of the page with its dashboard named, within the bound from start. A closed page
+    // on the page of the dashboards fails the command as a closed screen does, and a page that
+    // moved while it was looked at is looked at once more.
+    private async Task<DashboardWatch?> NamedAsync(IPage page, Uri site, long start, CancellationToken cancellationToken)
+    {
+        if (page.IsClosed && OnPage(page, site))
+        {
+            await DashboardPage.ClosedAsync(page).ConfigureAwait(false);
+        }
+
+        string looked = page.Url;
+        DashboardWatch? watch = await FindAsync(page, site, start, cancellationToken).ConfigureAwait(false);
+        if (watch is null && !page.IsClosed && OnPage(page, site) && !string.Equals(page.Url, looked, StringComparison.Ordinal))
+        {
+            watch = await FindAsync(page, site, start, cancellationToken).ConfigureAwait(false);
+        }
+
+        return watch;
+    }
+
+    // The answer of a page the layer could not name: none off the page of the dashboards; a page
+    // that closed while it was looked at fails the command; a dashboard the layer cannot tell is
+    // never ready, since what it shows is not known.
+    private static async Task<Answer?> UnnamedAsync(IPage page, Uri site)
+    {
+        if (!OnPage(page, site))
         {
             return null;
         }
 
-        if (!StillOn(page, site, dashboard))
+        if (page.IsClosed)
         {
-            watch.Forget(identity);
+            await DashboardPage.ClosedAsync(page).ConfigureAwait(false);
         }
 
-        return watch.Identity is null ? null : watch;
+        return DashboardPage.NotIdentified();
+    }
+
+    // The URL the document of the page was loaded with, read within the bound from start; null
+    // when the bound passed or the page did not answer.
+    private static async Task<Uri?> EntryAsync(IPage page, long start, CancellationToken cancellationToken)
+    {
+        if (Left(start) is not { } left)
+        {
+            return null;
+        }
+
+        Uri? entry = await DashboardPage.NavigationUrlAsync(page, left, cancellationToken).ConfigureAwait(false);
+        return entry;
+    }
+
+    // The time left of the bound of the layer from start; null when it passed.
+    private static TimeSpan? Left(long start)
+    {
+        TimeSpan left = AcuuiLayer.ReadyTimeout - TimeProvider.System.GetElapsedTime(start);
+        return left.TotalMilliseconds < 1 ? null : left;
     }
 
     // Tells whether the page is on the page of the dashboards of the site.

@@ -22,6 +22,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     // The most reads of the edge burst's state, each up to the layer's 20 s wait, before it must read settled.
     private const int EdgeReads = 4;
     private const string NoFields = "unknown field: Order.Status (a dashboard has no fields; use Widget[...])";
+    private const string NotIdentified = "dashboard not identified: open it again";
 
     // The longest a link takes to show the document it led to.
     private static readonly TimeSpan _navigationWait = TimeSpan.FromSeconds(15);
@@ -390,5 +391,59 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
         Assert.Equal(new HostReply("p\"refresh 1\"", 0), refreshed);
         Assert.Equal(new HostReply(NoFields, 1), field);
         Assert.DoesNotContain(_lab.Fixture.RequestLog.Skip(seen), request => request.Navigation);
+    }
+
+    // A refresh under the prefixes, and in the same click two changes of the history in place: off the page of the
+    // dashboards and at once back to its bare page. The page loads no new document, so the dashboard is still known,
+    // its count still trusted and the refresh on its way still counted: the reads wait for it and are ready.
+    [Fact]
+    public async Task Refresh_WithALeaveAndAReturnInPlace_IsWaitedForAndTheDashboardStaysReadyAsync()
+    {
+        await _lab.Fixture.ResetSwitchesAsync();
+        await OpenCustomerViewAsync("r-away");
+        int seen = _lab.Fixture.RequestLog.Count;
+
+        HostReply act = await _lab.AskAsync("r-away", "act", "css:#refresh-away");
+        HostReply refreshed = await _lab.AskAsync("r-away", "get", "css:#refreshed");
+        HostReply widget = await _lab.AskAsync("r-away", "get", "Widget['Revenue']");
+        HostReply url = await _lab.AskAsync("r-away", "get", "css:#query-state");
+
+        Assert.Equal(0, act.Code);
+        Assert.Equal(new HostReply("p\"refresh 1\"", 0), refreshed);
+        Assert.Equal(new HostReply("p\"249,900\"", 0), widget);
+        Assert.Equal(new HostReply("p\"query dropped\"", 0), url);
+        Assert.Equal(1, RequestsSince(seen, "/ui/dashboard/" + Lower(DashboardLab.CustomerViewGuid) + "/refresh"));
+        Assert.DoesNotContain(_lab.Fixture.RequestLog.Skip(seen), request => request.Navigation);
+    }
+
+    // A link to the bare page of the dashboards, with no query: the layer cannot tell which dashboard the page shows, so
+    // every command that waits for it answers not identified at once, a widget address as well as a read and a find.
+    // An open names the dashboard again.
+    [Fact]
+    public async Task LinkToTheBarePage_EveryWaitingCommandAnswersNotIdentifiedAsync()
+    {
+        await _lab.Fixture.ResetSwitchesAsync();
+        await OpenCustomerViewAsync("r-bare");
+        HostReply notIdentified = new(NotIdentified, 3);
+
+        HostReply link = await _lab.AskAsync("r-bare", "act", "css:#to-bare");
+        HostReply get = await UntilAsync("r-bare", "css:#query-state", notIdentified);
+        long start = TimeProvider.System.GetTimestamp();
+        HostReply find = await _lab.AskAsync("r-bare", "find", "dashboard lab");
+        HostReply widget = await _lab.AskAsync("r-bare", "get", "Widget['Revenue']");
+        TimeSpan took = TimeProvider.System.GetElapsedTime(start);
+        HostReply open = await _lab.AskAsync("r-bare", "open", DashboardLab.CustomerViewId);
+        HostReply revenue = await _lab.AskAsync("r-bare", "get", "css:#revenue");
+
+        Assert.Equal(0, link.Code);
+        Assert.Equal(notIdentified, get);
+        Assert.Equal(notIdentified, find);
+        Assert.Equal(notIdentified, widget);
+        Assert.True(took < TimeSpan.FromSeconds(10), "the not-identified answers took " + took.ToString());
+        Assert.Contains(
+            _lab.Fixture.RequestLog,
+            request => request.Navigation && request.Path is "/" + DashboardLab.PagePath && request.Query.Length is 0);
+        Assert.Equal(0, open.Code);
+        Assert.Equal(new HostReply("p\"249,900\"", 0), revenue);
     }
 }

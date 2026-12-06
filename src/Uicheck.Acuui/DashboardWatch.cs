@@ -7,6 +7,9 @@ namespace Uicheck.Acuui;
 /// of the dashboards takes the GUID of its dashboard in its query and then drops the query in
 /// place, so the page URL alone cannot tell which dashboard it shows: the watch follows the
 /// navigations of the main frame from the open on and keeps the identity through such a drop.
+/// A change within the document that leaves the page of the dashboards puts the identity aside
+/// and goes on counting its requests; a change within the same document back to the page of the
+/// dashboards takes it up again with its count and its trust.
 /// It also counts the requests the page makes under the request prefixes of its dashboard
 /// (<c>ui/dashboards/&lt;GUID&gt;</c> and <c>ui/dashboard/&lt;GUID&gt;/</c> under the root of the site),
 /// and keeps a short log of their methods and paths.
@@ -64,6 +67,25 @@ internal sealed class DashboardWatch
 
     // Guarded by _lock.
     private DashboardIdentity? _identity;
+
+    // The identity a change within the document took off the page of the dashboards: its
+    // requests are still counted, and a change within the document back to the page takes it up.
+    private DashboardIdentity? _parked;
+
+    // The document the watch saw begin last, as its navigation named it; null while it saw none.
+    private string? _begun;
+    private Guid? _begunDashboard;
+
+    // A change within the document landed on the page of the dashboards without naming one since
+    // the document shown was last checked against the one the watch saw begin.
+    private bool _unchecked;
+
+    // The identity a recovery took up from the one put aside; a forgetting puts it aside again.
+    private DashboardIdentity? _takenUp;
+
+    // Counts the changes of the identity, the trust and the check: every navigation of the main
+    // frame, recovery, check that found another document, forgetting and stop.
+    private long _generation;
     private DashboardIdentity? _expected;
     private TaskCompletionSource _drained = Drained();
     private long _navigations;
@@ -115,7 +137,8 @@ internal sealed class DashboardWatch
     }
 
     /// <summary>
-    /// Gets the dashboard the page shows; null when it shows none the watch knows.
+    /// Gets the dashboard the page shows; null when it shows none the watch knows, or the page
+    /// left the page of the dashboards within its document.
     /// </summary>
     public DashboardIdentity? Identity
     {
@@ -124,6 +147,22 @@ internal sealed class DashboardWatch
             lock (_lock)
             {
                 return _identity;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the generation of the watch: it grows with every navigation of the main frame the
+    /// watch takes, every recovery, every check that found another document, every forgetting and
+    /// the stop. A wait reads it before it reads the page and gives it to <see cref="Settled"/>.
+    /// </summary>
+    public long Generation
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _generation;
             }
         }
     }
@@ -147,7 +186,9 @@ internal sealed class DashboardWatch
     /// saw the main frame ask for the document it shows, so it listened before that document
     /// began any request. A watch that took its identity from the page itself (a recovery) listens
     /// to a document that may have begun requests before, and is not trusted until it sees a new
-    /// document asked for; nothing else makes it trusted.
+    /// document asked for; nothing else makes it trusted. A recovery that takes up the identity
+    /// the document put aside keeps the trust the watch had, and a document the watch did not
+    /// see begin (<see cref="Check"/>) is not trusted.
     /// </summary>
     /// <returns>True when the count is trusted.</returns>
     public bool IsTrusted()
@@ -238,19 +279,26 @@ internal sealed class DashboardWatch
         _page.RequestFailed += _onRequestFailed;
         _page.Close += _onClose;
 
-        // A page that closed while the handlers were added keeps none of them.
+        // A page that closed while the handlers were added keeps none of them, and a page that
+        // closed before raises its close no more: the watch stops at once.
         bool stopped;
         lock (_lock)
         {
             stopped = _stopped;
         }
 
-        if (!stopped)
+        if (stopped)
+        {
+            Unsubscribe();
+            return;
+        }
+
+        if (!_page.IsClosed)
         {
             return;
         }
 
-        Unsubscribe();
+        Stop();
     }
 
     /// <summary>
@@ -269,34 +317,122 @@ internal sealed class DashboardWatch
 
     /// <summary>
     /// Gives the watch the identity of a page it did not see navigate (a page reached without an
-    /// open), read from the page itself; an identity the watch has already stays. A watch that
-    /// takes the identity so does not trust its count.
+    /// open), read from the page itself; an identity the watch has already stays. When the page
+    /// left the page of the dashboards within its document and the identity it put aside names
+    /// the same dashboard, the watch takes that one up again with its count and its trust: the
+    /// watch counted its requests all along. Otherwise the count starts over and is not trusted.
     /// </summary>
     /// <param name="identity">The identity the page names.</param>
-    /// <returns>The identity of the watch afterwards; null when the page closed.</returns>
+    /// <returns>The identity the recovery gave the watch; null when the watch had one already, or
+    /// the page closed.</returns>
     public DashboardIdentity? Recover(DashboardIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(identity);
+        TaskCompletionSource? drained = null;
+        DashboardIdentity given;
         lock (_lock)
         {
-            if (_stopped)
+            if (_stopped || _identity is not null)
             {
                 return null;
             }
 
-            if (_identity is null)
+            if (_parked is { } parked && parked.Guid == identity.Guid)
             {
-                _identity = identity;
+                given = parked;
+                _unchecked = true;
+                _takenUp = parked;
+            }
+            else
+            {
+                given = identity;
                 _trusted = false;
+                _takenUp = null;
+                drained = Reset();
             }
 
-            return _identity;
+            _generation++;
+            _parked = null;
+            _identity = given;
+        }
+
+        _ = drained?.TrySetResult();
+        return given;
+    }
+
+    /// <summary>
+    /// Tells whether the document the page shows must be read before the count is used: a change
+    /// within the document landed on the page of the dashboards without naming one since the last
+    /// check, and the watch trusts its count. A document the browser restores from its
+    /// back/forward cache raises no request and looks the same, with the identity of the document
+    /// before it.
+    /// </summary>
+    /// <param name="navigations">The navigations the watch had seen; given to <see cref="Check"/>.</param>
+    /// <returns>True when the document must be checked.</returns>
+    public bool NeedsCheck(out long navigations)
+    {
+        lock (_lock)
+        {
+            navigations = _navigations;
+            return _unchecked && _trusted && !_stopped;
         }
     }
 
     /// <summary>
+    /// Checks the URL the document of the page was loaded with against the document the watch saw
+    /// begin last: the same dashboard (or, when it names none, the same URL) is that document. Any
+    /// other document was not seen begin: the watch takes the dashboard its URL names, starts the
+    /// count over and trusts it no more. Nothing changes when the URL was not read, or the watch
+    /// saw a navigation since <paramref name="navigations"/>.
+    /// </summary>
+    /// <param name="loaded">The URL the document was loaded with; null when it was not read.</param>
+    /// <param name="navigations">The navigations the watch had seen before the URL was read.</param>
+    /// <returns>True when the document is the one the watch saw begin, or no check is due.</returns>
+    public bool Check(Uri? loaded, long navigations)
+    {
+        if (loaded is null)
+        {
+            return false;
+        }
+
+        Guid? guid = _rules.Dashboard(loaded);
+        string document = DocumentOf(loaded);
+        DashboardIdentity? known = guid is { } named ? Known(named) : null;
+        TaskCompletionSource drained;
+        lock (_lock)
+        {
+            if (_stopped || !_unchecked || !_trusted)
+            {
+                return true;
+            }
+
+            if (navigations != _navigations)
+            {
+                return false;
+            }
+
+            _unchecked = false;
+            if (guid == _begunDashboard && (guid is not null || string.Equals(document, _begun, StringComparison.Ordinal)))
+            {
+                return true;
+            }
+
+            _generation++;
+            _trusted = false;
+            _parked = null;
+            _takenUp = null;
+            _identity = guid is { } other ? known ?? new DashboardIdentity(other, Screen: null, Title: null) : null;
+            drained = Reset();
+        }
+
+        _ = drained.TrySetResult();
+        return false;
+    }
+
+    /// <summary>
     /// Clears an identity a recovery gave, when the page moved on meanwhile; an identity a
-    /// navigation set since stays.
+    /// navigation set since stays. An identity the recovery took up from the one put aside is put
+    /// aside again with its count and its trust, as the move within the document would have.
     /// </summary>
     /// <param name="identity">The identity of the recovery.</param>
     public void Forget(DashboardIdentity identity)
@@ -307,8 +443,18 @@ internal sealed class DashboardWatch
         {
             if (ReferenceEquals(_identity, identity))
             {
+                _generation++;
                 _identity = null;
-                drained = Reset();
+                if (ReferenceEquals(_takenUp, identity))
+                {
+                    _parked = identity;
+                }
+                else
+                {
+                    drained = Reset();
+                }
+
+                _takenUp = null;
             }
         }
 
@@ -367,6 +513,29 @@ internal sealed class DashboardWatch
     }
 
     /// <summary>
+    /// Tells, in one look under the lock, whether a wait that read <paramref name="generation"/>
+    /// before it read the page may end ready: the watch changed nothing since, follows the page,
+    /// knows its dashboard, has no check of the document due, trusts its count, and counts no
+    /// request on its way (requests past their grace leave the count first).
+    /// </summary>
+    /// <param name="generation">The <see cref="Generation"/> the wait read first.</param>
+    /// <returns>True when the wait may end ready.</returns>
+    public bool Settled(long generation)
+    {
+        _ = Pending();
+        lock (_lock)
+        {
+            return generation == _generation
+                && !_stopped
+                && _identity is not null
+                && !_unchecked
+                && _trusted
+                && _pending.Count is 0
+                && !_overflow;
+        }
+    }
+
+    /// <summary>
     /// The request log of the dashboard: the distinct method and path pairs of its requests, at
     /// most <see cref="MaxLog"/>, in the order they were first seen, each with its count. Paths
     /// carry no query.
@@ -407,6 +576,10 @@ internal sealed class DashboardWatch
             _stopped = true;
             subscribed = _subscribed;
             _identity = null;
+            _parked = null;
+            _takenUp = null;
+            _unchecked = false;
+            _generation++;
             drained = Reset();
         }
 
@@ -425,8 +598,9 @@ internal sealed class DashboardWatch
     // and the log over and trusts the count: the watch saw that document begin. Any other change
     // (the history of the page, within its document) keeps the count and the trust; it keeps the
     // identity while the URL stays on the page of the dashboards without naming a dashboard (the
-    // query dropped or rewritten in place), and starts the count over only when the dashboard
-    // changes, since the requests on their way belong to the one before.
+    // query dropped or rewritten in place), puts it aside while the URL is off the page of the
+    // dashboards, and starts the count over only when the dashboard changes, since the requests
+    // on their way belong to the one before.
     private void Apply(string? url, long? navigations)
     {
         Uri? at = Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed) ? parsed : null;
@@ -465,6 +639,7 @@ internal sealed class DashboardWatch
     // complete outside the lock when the count starts over.
     private TaskCompletionSource? Step(Uri? at, Guid? guid, string? document, DashboardIdentity? known, bool fromEvent)
     {
+        _generation++;
         bool newDocument = fromEvent && _document is not null && string.Equals(_document, document, StringComparison.Ordinal);
         if (fromEvent)
         {
@@ -476,18 +651,40 @@ internal sealed class DashboardWatch
             _documentRequest = null;
         }
 
+        // A new document starts with no identity of the one before.
         if (newDocument)
         {
             _trusted = true;
+            _begun = document;
+            _begunDashboard = guid;
+            _unchecked = false;
+            _parked = null;
+            _takenUp = null;
+            _identity = _rules.Next(current: null, at, known);
+            return Reset();
         }
 
-        // A new document starts with no identity of the one before; a change within the document
-        // that leaves it on the page of the dashboards without naming one keeps its identity.
-        bool sameDocumentOnPage = !newDocument && guid is null && at is not null && _rules.IsPage(at);
-        DashboardIdentity? next = sameDocumentOnPage ? _identity : _rules.Next(newDocument ? null : _identity, at, known);
-        bool reset = newDocument || next?.Guid != _identity?.Guid;
+        // A change within the document that leaves it on the page of the dashboards without
+        // naming one keeps its identity, or takes up the one put aside; the document is checked
+        // before the count is used again. One that leaves the page puts the identity aside.
+        DashboardIdentity? before = _identity ?? _parked;
+        bool onPage = at is not null && _rules.IsPage(at);
+        if (guid is null && onPage)
+        {
+            _unchecked = true;
+        }
+
+        DashboardIdentity? next = guid is null && onPage ? before : _rules.Next(before, at, known);
+        if (next is null)
+        {
+            _parked = before;
+            _identity = null;
+            return null;
+        }
+
+        _parked = null;
         _identity = next;
-        return reset ? Reset() : null;
+        return next.Guid != before?.Guid ? Reset() : null;
     }
 
     // The URL of a document as its request names it: without the fragment, which a request
@@ -578,7 +775,7 @@ internal sealed class DashboardWatch
         string method = request.Method;
         lock (_lock)
         {
-            if (_stopped || _identity is not { } identity || !_rules.IsRequest(url, identity.Guid))
+            if (_stopped || (_identity ?? _parked) is not { } identity || !_rules.IsRequest(url, identity.Guid))
             {
                 return;
             }

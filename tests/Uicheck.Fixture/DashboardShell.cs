@@ -21,7 +21,9 @@ namespace Uicheck.Fixture;
 //   outside the request prefixes and with no loader, and shows its total ("1,200").
 // - Controls: #refresh ("Refresh") POSTs <root>ui/dashboard/<g>/refresh with no loader and, once it is answered,
 //   #refreshed reads "refresh <n>"; #refresh-push does the same and then pushes ?id=<g>&tab=1 in place, #refresh-replace
-//   does the same and then replaces the query with ?view=2 in place; #burst POSTs <root>ui/dashboard/<g>/burst as many
+//   does the same and then replaces the query with ?view=2 in place, #refresh-away does the same and then pushes
+//   <root>Scripts/Screens/Away.html in place, off the page of the dashboards, and at once pushes the bare page of the
+//   dashboards back in place; #burst POSTs <root>ui/dashboard/<g>/burst as many
 //   times at once as the structure says (answered together after a hold) and #burst-state reads "burst <answered>/<sent>
 //   done" when all are settled; #burst-edge and #burst-max POST it the edge and the overflow burst of the structure under
 //   a held token and abort every one of them together 1 s later (#burst-state then reads "burst 0/<sent> done"). A
@@ -29,7 +31,8 @@ namespace Uicheck.Fixture;
 //   whole burst in one task and then takes the loader away, so the click and the work of the browser right after it
 //   end before the burst holds the main thread, however long starting thousands of requests takes, and the loader
 //   holds a wait for the dashboard until every request of the burst is on its way. #burst-state reads "burst sent
-//   <n>" once all n requests are started. #to-b links to dashboard B, #to-screen to the page of the screen SO301000.
+//   <n>" once all n requests are started. #to-b links to dashboard B, #to-screen to the page of the screen SO301000,
+//   #to-bare to the bare page of the dashboards, with no query.
 // - After Controls, the widgets of the widget reads, static and asking for nothing (the GUIDs named are DashboardLab's
 //   widget GUIDs, written in the case given there):
 //   - a second Open Orders (OrdersTableWidgetGuid): a plain table with a thead and 2 rows (SO000201 5.00, SO000202
@@ -218,6 +221,12 @@ internal static class DashboardShell
             refresher(one, refreshPush, refreshed, () => history.pushState(null, '', location.pathname + '?id=' + guid + '&tab=1'));
             const refreshReplace = el('button', { id: 'refresh-replace', type: 'button' }, 'Replace View');
             refresher(one, refreshReplace, refreshed, () => history.replaceState(null, '', location.pathname + '?view=2'));
+            const bare = location.pathname;
+            const refreshAway = el('button', { id: 'refresh-away', type: 'button' }, 'Away and Back');
+            refresher(one, refreshAway, refreshed, () => {
+              history.pushState(null, '', root + 'Scripts/Screens/Away.html');
+              history.pushState(null, '', bare);
+            });
             const keep = el('button', { id: 'refresh-keep', type: 'button' }, 'Hold');
             keep.addEventListener('click', () => { fetch(one + 'held', { method: 'POST', keepalive: true }); });
             const burstState = el('span', { id: 'burst-state' }, 'no burst');
@@ -249,9 +258,10 @@ internal static class DashboardShell
             const burstMax = el('button', { id: 'burst-max', type: 'button' }, 'Burst Max');
             burstMax.addEventListener('click', () => later(s.overflowBurst, true));
             controls.append(
-              refresh, refreshed, refreshPush, refreshReplace, keep, burst, burstEdge, burstMax, burstState,
+              refresh, refreshed, refreshPush, refreshReplace, refreshAway, keep, burst, burstEdge, burstMax, burstState,
               el('a', { id: 'to-b', href: s.toB }, 'Second Board'),
-              el('a', { id: 'to-screen', href: s.toScreen }, 'Sales Orders'));
+              el('a', { id: 'to-screen', href: s.toScreen }, 'Sales Orders'),
+              el('a', { id: 'to-bare', href: bare }, 'Bare Board'));
             readsA(box);
 
             post(one + 'grid', { widget: 'OpenOrders' }).then(r => r.json()).then(d => {

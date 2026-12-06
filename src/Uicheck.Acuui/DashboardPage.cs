@@ -205,21 +205,45 @@ internal static class DashboardPage
     /// shows it built (<see cref="ReadyScript"/>), none of its requests is on its way, and its
     /// text holds still over three reads 150 ms apart with none of its requests on its way after.
     /// When a rule fails the wait starts over at the first. A page that leaves the page of the
-    /// dashboards, or whose dashboard the watch no longer knows, has nothing to wait for; a
-    /// closed page fails the command as it does on a screen.
+    /// dashboards has nothing to wait for; a page on it whose dashboard the watch no longer knows
+    /// is never ready (<see cref="NotIdentified"/>); a closed page fails the command as it does on
+    /// a screen.
     /// </summary>
     /// <param name="page">The page of the dashboard.</param>
     /// <param name="watch">The watch of the page.</param>
     /// <param name="site">The base URL of the site.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
-    /// <returns>Null when the dashboard is ready, or the page shows none; the not-ready answer
-    /// when the bound passed first.</returns>
+    /// <returns>Null when the dashboard is ready, or the page left the page of the dashboards;
+    /// the not-identified answer, or the not-ready answer when the bound passed first.</returns>
     public static async Task<Answer?> ReadyAsync(IPage page, DashboardWatch watch, Uri site, CancellationToken cancellationToken)
+    {
+        (Answer? answer, bool unnamed) = await WaitAsync(page, watch, site, TimeProvider.System.GetTimestamp(), cancellationToken)
+            .ConfigureAwait(false);
+        return unnamed ? NotIdentified() : answer;
+    }
+
+    /// <summary>
+    /// Waits as <see cref="ReadyAsync"/> does, within the bound of the layer from
+    /// <paramref name="start"/>, and tells apart a page on the page of the dashboards whose watch
+    /// no longer knows the dashboard: the caller may name it again from the page.
+    /// </summary>
+    /// <param name="page">The page of the dashboard.</param>
+    /// <param name="watch">The watch of the page.</param>
+    /// <param name="site">The base URL of the site.</param>
+    /// <param name="start">The timestamp of the system clock the bound runs from.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of <see cref="ReadyAsync"/>, with no answer and Unnamed true when the
+    /// watch lost the dashboard while the page stayed on the page of the dashboards.</returns>
+    public static async Task<(Answer? Answer, bool Unnamed)> WaitAsync(
+        IPage page,
+        DashboardWatch watch,
+        Uri site,
+        long start,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(watch);
         ArgumentNullException.ThrowIfNull(site);
-        long start = TimeProvider.System.GetTimestamp();
         DashboardIdentity? shown = watch.Identity;
         while (true)
         {
@@ -232,29 +256,46 @@ internal static class DashboardPage
             }
 
             shown = watch.Identity ?? shown;
-            if (!OnPage(page, site) || watch.Identity is null)
+            switch (StandingOf(page, watch, site))
             {
-                // The page may have closed since the check above: its close clears the identity.
-                if (watch.Stopped || page.IsClosed)
-                {
+                case Standing.Left:
+                    return (null, false);
+                case Standing.Unnamed:
+                    return (null, true);
+                case Standing.Closing:
                     continue;
-                }
-
-                return null;
+                case Standing.Named:
+                    break;
             }
 
             switch (await RoundAsync(page, watch, start, cancellationToken).ConfigureAwait(false))
             {
                 case true:
-                    return null;
+                    return (null, false);
                 case null when watch.Stopped || page.IsClosed:
                     continue;
                 case null:
-                    return NotReady(shown);
+                    return (NotReady(shown), false);
                 default:
                     continue;
             }
         }
+    }
+
+    // Where the page stands before a round of the rules.
+    private enum Standing
+    {
+        // On the page of the dashboards, with a dashboard the watch knows.
+        Named,
+
+        // Closed, or closing: its close clears the identity.
+        Closing,
+
+        // Off the page of the dashboards: nothing to wait for.
+        Left,
+
+        // On the page of the dashboards with no dashboard the watch knows.
+        Unnamed,
     }
 
     /// <summary>
@@ -270,6 +311,13 @@ internal static class DashboardPage
         _ = await page.TitleAsync().ConfigureAwait(false);
         throw new PlaywrightException("the page closed");
     }
+
+    /// <summary>
+    /// The answer of a command that waits on the page of the dashboards when the layer cannot tell
+    /// which dashboard the page shows (<see cref="DashboardWatches.NotIdentified"/>, exit 3).
+    /// </summary>
+    /// <returns>The answer.</returns>
+    public static Answer NotIdentified() => new(DashboardWatches.NotIdentified, ExitCode.Unavailable);
 
     /// <summary>
     /// The answer of a dashboard that did not get ready within the bound: it is named by its
@@ -289,10 +337,86 @@ internal static class DashboardPage
         return AcuuiLayer.NotReady(name);
     }
 
+    // Where the page stands. A page that closed since the caller looked clears its identity.
+    private static Standing StandingOf(IPage page, DashboardWatch watch, Uri site)
+    {
+        bool onPage = OnPage(page, site);
+        if (onPage && watch.Identity is not null)
+        {
+            return Standing.Named;
+        }
+
+        if (watch.Stopped || page.IsClosed)
+        {
+            return Standing.Closing;
+        }
+
+        return onPage ? Standing.Unnamed : Standing.Left;
+    }
+
+    // Tells whether the count of the watch may be used: true when it may; false when the wait
+    // starts over; null when the bound passed. A change in place that landed on the page of the
+    // dashboards may be a document the browser restored with no request: the URL the document was
+    // loaded with must name the document the watch saw begin first, and a check that did not
+    // settle is asked again while the bound lasts. A count that may miss requests begun before
+    // the watch listened never makes the dashboard ready: the wait goes on until the watch sees a
+    // new document, or the bound.
+    private static async Task<bool?> CountUsableAsync(IPage page, DashboardWatch watch, long start, CancellationToken cancellationToken)
+    {
+        if (await DocumentCheckedAsync(page, watch, start, cancellationToken).ConfigureAwait(false) is not true and var document)
+        {
+            return document;
+        }
+
+        if (watch.IsTrusted())
+        {
+            return true;
+        }
+
+        if (Left(start) is not { } untrusted)
+        {
+            return false;
+        }
+
+        await Task.Delay(untrusted < _drainSlice ? untrusted : _drainSlice, TimeProvider.System, cancellationToken)
+            .ConfigureAwait(false);
+        return false;
+    }
+
+    // Checks the document the page shows when a check is due (see CountUsableAsync): true when
+    // none is due or it passed; false when it did not settle or found another document; null
+    // when the bound passed.
+    private static async Task<bool?> DocumentCheckedAsync(IPage page, DashboardWatch watch, long start, CancellationToken cancellationToken)
+    {
+        if (!watch.NeedsCheck(out long seen))
+        {
+            return true;
+        }
+
+        if (Left(start) is not { } left)
+        {
+            return null;
+        }
+
+        if (watch.Check(await NavigationUrlAsync(page, left, cancellationToken).ConfigureAwait(false), seen))
+        {
+            return true;
+        }
+
+        await Task.Delay(AcuuiLayer.ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        return false;
+    }
+
     // One round of the rules: true when the dashboard is ready, false when a rule failed and the
-    // wait starts over, null when the bound passed.
+    // wait starts over, null when the bound passed. The round ends ready only when the watch
+    // changed nothing since it began (no navigation of the main frame, recovery, check or
+    // forgetting) and still holds a checked, trusted dashboard with no request on its way: a
+    // change in the middle of the round (a document restored in place under the quiet reads)
+    // starts it over.
     private static async Task<bool?> RoundAsync(IPage page, DashboardWatch watch, long start, CancellationToken cancellationToken)
     {
+        long generation = watch.Generation;
+
         // The DOM rule.
         if (Left(start) is not { } left)
         {
@@ -326,17 +450,10 @@ internal static class DashboardPage
             return false;
         }
 
-        // A count that may miss requests begun before the watch listened never makes the
-        // dashboard ready: the wait goes on until the watch sees a new document, or the bound.
-        if (!watch.IsTrusted())
+        // The count.
+        if (await CountUsableAsync(page, watch, start, cancellationToken).ConfigureAwait(false) is not true and var usable)
         {
-            if (Left(start) is { } untrusted)
-            {
-                await Task.Delay(untrusted < _drainSlice ? untrusted : _drainSlice, TimeProvider.System, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            return false;
+            return usable;
         }
 
         // The requests of the dashboard.
@@ -347,8 +464,9 @@ internal static class DashboardPage
             return false;
         }
 
-        // The quiet rule.
-        return await QuietAsync(page, watch, start, cancellationToken).ConfigureAwait(false);
+        // The quiet rule, then the state of the watch as one snapshot.
+        bool? quiet = await QuietAsync(page, watch, start, cancellationToken).ConfigureAwait(false);
+        return quiet is true ? watch.Settled(generation) : quiet;
     }
 
     // The time left of the bound; null when it passed.
@@ -389,7 +507,8 @@ internal static class DashboardPage
 
     // Reads the fingerprint of the dashboard the times the quiet rule asks, a pause apart: true
     // when every read agrees and no request of the dashboard is on its way; false when
-    // the dashboard is not quiet yet; null when the bound passed.
+    // the dashboard is not quiet yet; null when the bound passed. The round asks the watch once
+    // more after it (DashboardWatch.Settled).
     private static async Task<bool?> QuietAsync(
         IPage page,
         DashboardWatch watch,
