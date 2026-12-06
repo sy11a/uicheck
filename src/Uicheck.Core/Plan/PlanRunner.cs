@@ -20,6 +20,12 @@ public sealed class PlanRunner
     private readonly IAskStore? _asks;
     private readonly List<StepRecord> _records = [];
     private readonly List<string> _warnings = [];
+
+    // Tells whether the run is of a check whose main steps switch a tab or a frame: a restart
+    // numbers the tabs from t1 again and puts each at its top, so the tab and the frame the check
+    // took for a later read may not be the one it runs in.
+    private readonly bool _scoped;
+
     private bool _markTaken;
     private bool _siteGone;
     private string? _build;
@@ -34,6 +40,7 @@ public sealed class PlanRunner
         _host = host;
         _time = time;
         _asks = asks;
+        _scoped = plan.InCheck && plan.Pre.Concat(plan.Steps).Any(step => step.Command is "tab" or "frame");
     }
 
     /// <summary>
@@ -390,19 +397,24 @@ public sealed class PlanRunner
     // and steps, up to its '?'; empty when there is none. Plan text, never page text.
     private string Screen(PlanStep step) => ScreenOf(_plan, step);
 
-    // The screen of a step of a plan (the ask key and the fact key).
-    internal static string ScreenOf(CompiledPlan plan, PlanStep step)
+    // The screen of a step of a plan (the ask key and the fact key). With the tab of every main
+    // step given (in the order of pre and steps, as the scope walk of a check tells them), only an
+    // open that ran in the step's own tab counts: a read in one tab is never filed under the
+    // screen another tab opened. A step that is no main step, or no tabs given, takes the plan's
+    // last open before it whatever its tab.
+    internal static string ScreenOf(CompiledPlan plan, PlanStep step, IReadOnlyList<string>? tabs = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
+        List<PlanStep> main = [.. plan.Pre, .. plan.Steps];
+        int at = main.FindIndex(earlier => ReferenceEquals(earlier, step));
+        IReadOnlyList<string> kept = tabs ?? [];
+        string? tab = at >= 0 && at < kept.Count ? kept[at] : null;
         string screen = string.Empty;
-        foreach (PlanStep earlier in plan.Pre.Concat(plan.Steps))
+        for (int index = 0; index < (at < 0 ? main.Count : at); index++)
         {
-            if (ReferenceEquals(earlier, step))
-            {
-                break;
-            }
-
-            if (earlier.Command is "open" && earlier.Addr is { } addr)
+            PlanStep earlier = main[index];
+            bool sameTab = tab is null || (index < kept.Count && string.Equals(kept[index], tab, StringComparison.Ordinal));
+            if (earlier.Command is "open" && earlier.Addr is { } addr && sameTab)
             {
                 int query = addr.IndexOf('?', StringComparison.Ordinal);
                 screen = query < 0 ? addr : addr[..query];
@@ -528,7 +540,8 @@ public sealed class PlanRunner
     }
 
     // The verdict of one reply: a restart of the browser after a mark of this run is an error that
-    // stops the run (its marks are lost); before any mark it is a warning.
+    // stops the run (its marks are lost), as is any restart in the run of a check whose main steps
+    // switch a tab or a frame (its tabs are renumbered and at their top); otherwise it is a warning.
     private StepVerdict Verdict(PlanStep step, HostReply reply, out string line)
     {
         line = AnswerReading.Own(reply.Line, out bool restarted);
@@ -543,7 +556,7 @@ public sealed class PlanRunner
 
         restarted |= _restartPending;
         _restartPending = false;
-        if (restarted && _markTaken)
+        if (restarted && (_markTaken || _scoped))
         {
             return StepVerdict.Error(Reason.Restart);
         }

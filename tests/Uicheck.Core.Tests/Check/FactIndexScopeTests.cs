@@ -135,7 +135,7 @@ public sealed class FactIndexScopeTests : IDisposable
         await File.WriteAllTextAsync(IndexPath, FactLine(",\"scope\":\"t2 top\"", "On Hold") + "\n", TestContext.Current.CancellationToken);
 
         FactIndex.Lookup inT1 = await Index.OpenAsync(CheckOf(PlanOf(Open + "," + Read("s2"))), TestContext.Current.CancellationToken);
-        FactIndex.Lookup inT2 = await Index.OpenAsync(CheckOf(PlanOf(Open + "," + Tab("s2", "t2") + "," + Read("s3")), "c2"), TestContext.Current.CancellationToken);
+        FactIndex.Lookup inT2 = await Index.OpenAsync(CheckOf(InT2, "c2"), TestContext.Current.CancellationToken);
 
         Assert.Empty(inT1.Flags);
         Assert.Equal([CheckContract.FlagFollows + "unverified@old-1.json", CheckContract.FlagExpectChanged], inT2.Flags, StringComparer.Ordinal);
@@ -149,7 +149,7 @@ public sealed class FactIndexScopeTests : IDisposable
         await File.WriteAllTextAsync(IndexPath, FactLine(string.Empty, "Open") + "\n", TestContext.Current.CancellationToken);
 
         FactIndex.Lookup inT1 = await Index.OpenAsync(CheckOf(PlanOf(Open + "," + Read("s2"))), TestContext.Current.CancellationToken);
-        FactIndex.Lookup inT2 = await Index.OpenAsync(CheckOf(PlanOf(Open + "," + Tab("s2", "t2") + "," + Read("s3")), "c2"), TestContext.Current.CancellationToken);
+        FactIndex.Lookup inT2 = await Index.OpenAsync(CheckOf(InT2, "c2"), TestContext.Current.CancellationToken);
 
         Assert.Equal([CheckContract.FlagFollows + "unverified@old-1.json"], inT1.Flags, StringComparer.Ordinal);
         Assert.Empty(inT2.Flags);
@@ -172,6 +172,10 @@ public sealed class FactIndexScopeTests : IDisposable
         Assert.Equal((1, 1), (lookup.Lines, lookup.Skipped));
         Assert.Empty(lookup.Flags);
     }
+
+    // A plan that reads Order.Status of SO301000 in t2 at top: t2 opens the screen itself, so the read's screen is the one
+    // a read in t1 has and only the scope tells the two apart.
+    private static string InT2 => PlanOf(Open + "," + Tab("s2", "t2") + ",{\"id\":\"s3\",\"cmd\":\"open\",\"addr\":\"SO301000\"}," + Read("s4"));
 
     // The index of the state directory.
     private FactIndex Index => new(_state.Path, new StepClock());

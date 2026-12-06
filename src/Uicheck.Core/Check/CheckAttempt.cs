@@ -1,3 +1,4 @@
+using Uicheck.Core.Output;
 using Uicheck.Core.Plan;
 
 namespace Uicheck.Core.Check;
@@ -20,6 +21,14 @@ internal sealed class CheckAttempt
     // Tells whether the attempt did not start: a leftover session of its name could not be
     // ended (the host stayed busy), so nothing of the plan was sent.
     internal bool NotStarted { get; init; }
+
+    // Tells whether the attempt ended because a host that was busy kept a second route from being
+    // read: its main steps say nothing of that, so its reason is busy.
+    internal bool RouteBusy { get; set; }
+
+    // The reason word of the attempt: busy when it did not start or a busy host kept a second
+    // route from being read; else the why of its first non-pass; null when every step passed.
+    internal string? ReasonWord => NotStarted || RouteBusy ? Reason.Busy : FirstNonPass?.Why;
 
     // The result file of the run and the SHA-256 of its bytes; null when it was not written.
     internal string? ResultPath { get; set; }

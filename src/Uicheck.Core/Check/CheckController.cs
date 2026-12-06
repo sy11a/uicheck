@@ -315,6 +315,7 @@ public static class CheckController
 
             if (BusyRoute(runs) is { } busy)
             {
+                attempt.RouteBusy = true;
                 return Transient(attempt, Reason.Busy, busy);
             }
 
@@ -348,6 +349,7 @@ public static class CheckController
 
             if (BusyRoute(attempt.Routes) is { } busy)
             {
+                attempt.RouteBusy = true;
                 return Transient(attempt, Reason.Busy, busy);
             }
 

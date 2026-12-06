@@ -47,6 +47,13 @@ internal static class CheckValidator
     internal static IReadOnlyList<string?> FactScopes(CompiledCheck check, Func<string, string> unfill) =>
         CheckScope.OfFacts(check, unfill);
 
+    // The tab each main step runs in (pre, then steps), as the scope walk tells it (see CheckScope).
+    internal static IReadOnlyList<string> Tabs(CompiledCheck check)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        return [.. CheckScope.Of([.. check.Plan.Pre, .. check.Plan.Steps]).Select(where => where.Tab)];
+    }
+
     // Every premise id is used once; the set of them.
     private static HashSet<string> UniquePremises(IReadOnlyList<CheckPremise> premises)
     {

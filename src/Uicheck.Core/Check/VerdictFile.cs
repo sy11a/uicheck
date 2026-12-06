@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Uicheck.Core.Output;
 using Uicheck.Core.Plan;
 
 namespace Uicheck.Core.Check;
@@ -283,7 +282,7 @@ internal static class VerdictFile
                 json.WriteNull("exit");
             }
 
-            NullableString(json, "reason", attempt.NotStarted ? Reason.Busy : attempt.FirstNonPass?.Why);
+            NullableString(json, "reason", attempt.ReasonWord);
             NullableString(json, "failure", attempt.Failure);
             json.WriteBoolean("started", !attempt.NotStarted);
             json.WriteNumber("waitMs", attempt.WaitMs);

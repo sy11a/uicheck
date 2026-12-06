@@ -10,7 +10,8 @@ namespace Uicheck.Core.Tests.Check;
 // A second route that a busy host kept from being read (its top answered busy, or its read did) makes the attempt busy,
 // as a main step that met a busy host: the write guard first, then a backoff and the next attempt; when the attempts run
 // out, unverified busy next=wait, exit 4. It is never route-miss next=revise. This holds when every main step passed and
-// in the triage of a missed main step. Any other failure of a route still ends route-miss.
+// in the triage of a missed main step, and the entry of such an attempt in the verdict file has the reason busy. Any other
+// failure of a route still ends route-miss.
 public sealed class CheckRouteBusyTests : IDisposable
 {
     private const string Attempt = "check-c1-1";
@@ -237,6 +238,76 @@ public sealed class CheckRouteBusyTests : IDisposable
         Assert.Equal(["end"], hosts["check-c1-2"].Calls);
     }
 
+    // ---- the reason of each attempt in the verdict file ----
+
+    // An attempt whose main steps all passed but whose route met a busy host has the reason busy; the attempt after it that
+    // passed has none.
+    [Theory]
+    [InlineData("net")]
+    [InlineData("field")]
+    [InlineData("reopen")]
+    public async Task Reason_AllPass_TheAttemptWhoseRouteWasBusy_IsBusy_ThePassingOneHasNoneAsync(string kind)
+    {
+        CheckHosts hosts = Green();
+        BusyTop(hosts, kind, number: 1);
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf(kind)) + "," + Limits()), hosts);
+
+        Assert.Equal(("verified-pass", null, "done"), ran.Words);
+        JsonElement[] attempts = AttemptsOf(ran);
+        Assert.Equal(2, attempts.Length);
+        Assert.Equal("busy", attempts[0].GetProperty("reason").GetString());
+        Assert.True(attempts[0].GetProperty("started").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, attempts[1].GetProperty("reason").ValueKind);
+    }
+
+    // An attempt whose main read missed and whose route met a busy host has the reason busy, not the why of the miss.
+    [Theory]
+    [InlineData("field")]
+    [InlineData("reopen")]
+    public async Task Reason_AMissWhoseRouteWasBusy_IsBusyNotTheWhyOfTheMissAsync(string kind)
+    {
+        CheckHosts hosts = Green();
+        _ = hosts[Attempt].On(Status, Other);
+        BusyTop(hosts, kind, number: 1);
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf(kind)) + "," + Limits()), hosts);
+
+        JsonElement[] attempts = AttemptsOf(ran);
+        Assert.Equal(2, attempts.Length);
+        Assert.Equal("busy", attempts[0].GetProperty("reason").GetString());
+        Assert.Equal(JsonValueKind.Null, attempts[1].GetProperty("reason").ValueKind);
+    }
+
+    // An attempt that did not start (a leftover session of its name stayed busy) has the reason busy still.
+    [Fact]
+    public async Task Reason_AnAttemptThatDidNotStart_IsBusyAsync()
+    {
+        CheckHosts hosts = Green();
+        _ = hosts[Attempt].On("end", Busy, 4);
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf("field")) + "," + Limits()), hosts);
+
+        JsonElement first = AttemptsOf(ran)[0];
+        Assert.False(first.GetProperty("started").GetBoolean());
+        Assert.Equal("busy", first.GetProperty("reason").GetString());
+    }
+
+    // An attempt that failed on a main step, with routes that met no busy host, keeps the why of its first non-pass.
+    [Fact]
+    public async Task Reason_AnAttemptThatFailedOnAMainStep_KeepsTheWhyOfItsFirstNonPassAsync()
+    {
+        CheckHosts hosts = Green();
+        _ = hosts[Attempt].On("open SO301000", "site timeout: http://h/SO301000", 4);
+
+        using CheckRan ran = await RunAsync(_state.Path, Doc(Verify(RouteOf("field")) + "," + Limits()), hosts);
+
+        Assert.Equal(("verified-pass", null, "done"), ran.Words);
+        JsonElement[] attempts = AttemptsOf(ran);
+        Assert.Equal("site-timeout", attempts[0].GetProperty("reason").GetString());
+        Assert.Equal(JsonValueKind.Null, attempts[1].GetProperty("reason").ValueKind);
+    }
+
     // The top of the route of attempt n answers busy: for a net or a field route the second top of the attempt's session
     // (the first is the attempt's own), for a reopen route the top of its own session.
     private static void BusyTop(CheckHosts hosts, string kind, int number)
@@ -251,6 +322,9 @@ public sealed class CheckRouteBusyTests : IDisposable
         hosts[session].TopReplies.Enqueue(new HostReply("top", 0));
         hosts[session].TopReplies.Enqueue(new HostReply(Busy, 4));
     }
+
+    // The attempts of the verdict file, in their order.
+    private static JsonElement[] AttemptsOf(CheckRan ran) => [.. ran.Root.GetProperty("attempts").EnumerateArray()];
 
     // unverified busy next=wait, exit 4, on line 1 and in the file; never route-miss or next=revise.
     private static void AssertBusy(CheckRan ran, string attempts)

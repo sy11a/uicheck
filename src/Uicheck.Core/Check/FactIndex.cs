@@ -72,13 +72,14 @@ internal sealed class FactIndex
         ArgumentNullException.ThrowIfNull(check);
         List<Fact> facts = [];
         IReadOnlyList<string?> scopes = CheckValidator.FactScopes(check, text => Unfilled(text, check.Plan));
+        IReadOnlyList<string> tabs = CheckValidator.Tabs(check);
         int index = 0;
         foreach (PlanStep step in check.Plan.Pre.Concat(check.Plan.Steps))
         {
             string? scope = scopes[index++];
             if (CheckValidator.IsJudged(step))
             {
-                facts.Add(FactOf(check, step, scope));
+                facts.Add(FactOf(check, step, scope, tabs));
             }
         }
 
@@ -158,8 +159,9 @@ internal sealed class FactIndex
         }
     }
 
-    // The fact of one judged step that reads in the scope given (null for t1 at top).
-    private static Fact FactOf(CompiledCheck check, PlanStep step, string? scope)
+    // The fact of one judged step that reads in the scope given (null for t1 at top); its screen
+    // is the last open that ran in its tab (tabs: the tab of every main step).
+    private static Fact FactOf(CompiledCheck check, PlanStep step, string? scope, IReadOnlyList<string> tabs)
     {
         string addr = step.Command is "net" && step.Path is { } path
             ? (step.Glob ?? string.Empty) + " " + path
@@ -168,7 +170,7 @@ internal sealed class FactIndex
         CompiledPlan plan = check.Plan;
         return new Fact(
             step.Id,
-            Unfilled(PlanRunner.ScreenOf(plan, step), plan),
+            Unfilled(PlanRunner.ScreenOf(plan, step, tabs), plan),
             step.Command,
             Unfilled(addr, plan),
             Unfilled(ExpectJson(step.Expect), plan),
