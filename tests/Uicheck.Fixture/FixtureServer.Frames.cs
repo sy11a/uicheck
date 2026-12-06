@@ -4,8 +4,9 @@ namespace Uicheck.Fixture;
 // one of another origin, frames inside a frame of another origin, a blob, an empty document with a fragment, one that
 // moves to another origin a while after a click, one whose document names itself, one that comes late, one whose
 // document never loads, one removed and put back, an object and an embed that hold documents, sandboxed ones, one whose
-// document comes with a sandbox from the server, one of another origin that empties itself, one that seals itself)
-// and buttons that remove, navigate and replace them. Its pages are served by FramesLab.
+// document comes with a sandbox from the server, one of another origin that empties itself, one that seals itself,
+// pages whose own script lies about the documents of their frames, frames whose documents never load though the tool may
+// not read them) and buttons that remove, navigate and replace them. Its pages are served by FramesLab.
 public sealed partial class FixtureServer
 {
     /// <summary>
@@ -257,4 +258,63 @@ public sealed partial class FixtureServer
     /// http://localhost:&lt;the same port&gt;, which empties itself 500 ms later.
     /// </summary>
     public const string FramesTurnerPath = FramesPath + "/turner";
+
+    /// <summary>
+    /// A page whose own script lies about the documents of its iframes: #who shows "liar"; before any frame, the script
+    /// of the page makes contentDocument of every iframe element give the document of the page. iframe#liar (sandbox, no
+    /// flags) of the document "liar", iframe#truth of the document "truth" and iframe#plainsrc whose document is its own
+    /// text (srcdoc, #who shows "plain srcdoc"). Every document is of this origin by its URL.
+    /// </summary>
+    public const string FramesLiarPath = FramesPath + "/liar";
+
+    /// <summary>
+    /// A document the server sends with the header Content-Security-Policy: sandbox allow-scripts (the browser gives it
+    /// an origin of its own): #who shows "csp holder"; its own script makes contentDocument of every iframe element give
+    /// its document, then iframe#liar whose document is its own text (srcdoc, #who shows "liar srcdoc"), sandboxed as
+    /// this document is.
+    /// </summary>
+    public const string FramesCspHolderPath = FramesPath + "/csp-holder";
+
+    /// <summary>
+    /// A page whose own script replaces its list of frames: #who shows "liar frames"; embed#holder of
+    /// FramesCspHolderPath (a document the server sandboxes, which holds iframe#liar), then the script of the page
+    /// replaces window.frames with a list of one window whose frameElement is embed#holder and whose document is the
+    /// document of the page.
+    /// </summary>
+    public const string FramesLiarFramesPath = FramesPath + "/liar-frames";
+
+    /// <summary>
+    /// A page whose own script gives a window of its frames a false frame element: #who shows "liar element";
+    /// embed#holder of FramesCspHolderPath (a document the server sandboxes, which holds iframe#liar) and iframe#decoy of
+    /// the document "decoy"; the script of the page makes frameElement of the window of iframe#decoy give embed#holder,
+    /// once it loaded and every 100 ms.
+    /// </summary>
+    public const string FramesLiarElementPath = FramesPath + "/liar-element";
+
+    /// <summary>
+    /// A page whose own script lies about the document of a frame of another origin that empties itself: #who shows
+    /// "liar blank"; the script of the page makes contentDocument of every iframe element give the document of the page,
+    /// then puts in iframe#liar of FramesBlankingPath on http://localhost:&lt;the same port&gt;, which navigates itself
+    /// to about:blank 500 ms after it loaded.
+    /// </summary>
+    public const string FramesLiarBlankPath = FramesPath + "/liar-blank";
+
+    /// <summary>
+    /// Frames whose documents never load, though the tool may not read them: #who shows "unloaded"; once the page
+    /// loaded, it puts in iframe#farhang of FramesHangPath on http://localhost:&lt;the same port&gt; (another origin),
+    /// and iframe#sbhang (sandbox, no flags) of FramesHangPath on this origin.
+    /// </summary>
+    public const string FramesUnloadedPath = FramesPath + "/unloaded";
+
+    /// <summary>
+    /// A frame whose document lies about its own origin: #who shows "self lie"; iframe#selfie of FramesSelfLiarPath.
+    /// </summary>
+    public const string FramesSelfLiePath = FramesPath + "/self-lie";
+
+    /// <summary>
+    /// The document of iframe#selfie of FramesSelfLiePath, of this origin: #who shows "self liar"; its own script makes
+    /// window.origin give "null" and replaces self with an object whose origin is "null", as a document on an opaque
+    /// origin would read them.
+    /// </summary>
+    public const string FramesSelfLiarPath = FramesPath + "/self-liar";
 }

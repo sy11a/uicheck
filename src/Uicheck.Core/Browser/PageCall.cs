@@ -39,6 +39,33 @@ public static class PageCall
     }
 
     /// <summary>
+    /// Waits for a call into the page within the bound, on the clock given, as
+    /// <see cref="BoundAsync{T}(Task{T}, TimeSpan, CancellationToken)"/> does on the clock of the
+    /// system.
+    /// </summary>
+    /// <typeparam name="T">The type of the answer of the call.</typeparam>
+    /// <param name="call">The call of the browser.</param>
+    /// <param name="bound">The time the call may take; below zero counts as zero, and an infinite bound waits as long as the call.</param>
+    /// <param name="time">The clock of the bound.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the call.</returns>
+    /// <exception cref="TimeoutException">The call did not end within the bound.</exception>
+    /// <exception cref="OperationCanceledException">The command was stopped.</exception>
+    internal static async Task<T> ClockedAsync<T>(Task<T> call, TimeSpan bound, TimeProvider time, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        try
+        {
+            return await call.WaitAsync(Clamp(bound), time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            HandOver.Observe(call);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Waits for a call into the page that gives no answer within the bound.
     /// </summary>
     /// <param name="call">The call of the browser.</param>

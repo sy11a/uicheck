@@ -251,6 +251,60 @@ internal static class FramesLab
         "on('fade',function(){location.href='http://localhost:'+location.port+'" + FixtureServer.FramesBlankingPath + "';});" +
         "})();</script></body></html>";
 
+    // The lie of a page about the documents of its iframes: contentDocument of every iframe element gives the document
+    // of the page.
+    private const string ContentLie =
+        "<script>Object.defineProperty(HTMLIFrameElement.prototype,'contentDocument',{configurable:true,get:function(){return document;}});</script>";
+
+    private const string LiarPage =
+        "<!doctype html><html><head><title>frames liar</title>" + ContentLie + "</head><body><p id=\"who\">liar</p>" +
+        "<iframe id=\"liar\" sandbox src=\"" + FixtureServer.FramesDocPath + "liar\"></iframe>" +
+        "<iframe id=\"truth\" src=\"" + FixtureServer.FramesDocPath + "truth\"></iframe>" +
+        "<iframe id=\"plainsrc\" srcdoc=\"<p id='who'>plain srcdoc</p>\"></iframe>" +
+        "</body></html>";
+
+    private const string CspHolderPage =
+        "<!doctype html><html><head><title>frames csp holder</title>" + ContentLie + "</head><body><p id=\"who\">csp holder</p>" +
+        "<iframe id=\"liar\" srcdoc=\"<p id='who'>liar srcdoc</p>\"></iframe></body></html>";
+
+    private const string LiarFramesPage =
+        "<!doctype html><html><head><title>frames liar frames</title></head><body><p id=\"who\">liar frames</p>" +
+        "<embed id=\"holder\" type=\"text/html\" src=\"" + FixtureServer.FramesCspHolderPath + "\">" +
+        "<script>(function(){var e=document.getElementById('holder');" +
+        "Object.defineProperty(window,'frames',{configurable:true,get:function(){return {length:1,0:{frameElement:e,document:document}};}});" +
+        "})();</script></body></html>";
+
+    private const string LiarElementPage =
+        "<!doctype html><html><head><title>frames liar element</title></head><body><p id=\"who\">liar element</p>" +
+        "<embed id=\"holder\" type=\"text/html\" src=\"" + FixtureServer.FramesCspHolderPath + "\">" +
+        "<iframe id=\"decoy\" src=\"" + FixtureServer.FramesDocPath + "decoy\"></iframe>" +
+        "<script>(function(){var d=document.getElementById('decoy');" +
+        "function lie(){try{Object.defineProperty(d.contentWindow,'frameElement',{configurable:true,get:function(){return document.getElementById('holder');}});}catch(x){}}" +
+        "d.addEventListener('load',lie);lie();setInterval(lie,100);" +
+        "})();</script></body></html>";
+
+    private const string LiarBlankPage =
+        "<!doctype html><html><head><title>frames liar blank</title>" + ContentLie + "</head><body><p id=\"who\">liar blank</p>" +
+        "<iframe id=\"liar\"></iframe>" +
+        "<script>document.getElementById('liar').src='http://localhost:'+location.port+'" + FixtureServer.FramesBlankingPath + "';</script>" +
+        "</body></html>";
+
+    private const string UnloadedPage =
+        "<!doctype html><html><head><title>frames unloaded</title></head><body><p id=\"who\">unloaded</p>" +
+        "<script>window.addEventListener('load',function(){" +
+        "var f=document.createElement('iframe');f.id='farhang';f.src='http://localhost:'+location.port+'" + FixtureServer.FramesHangPath + "';document.body.appendChild(f);" +
+        "var s=document.createElement('iframe');s.id='sbhang';s.setAttribute('sandbox','');s.src='" + FixtureServer.FramesHangPath + "';document.body.appendChild(s);" +
+        "});</script></body></html>";
+
+    private const string SelfLiePage =
+        "<!doctype html><html><head><title>frames self lie</title></head><body><p id=\"who\">self lie</p>" +
+        "<iframe id=\"selfie\" src=\"" + FixtureServer.FramesSelfLiarPath + "\"></iframe></body></html>";
+
+    private const string SelfLiarPage =
+        "<!doctype html><html><head><title>frames self liar</title>" +
+        "<script>Object.defineProperty(window,'origin',{configurable:true,get:function(){return 'null';}});self={origin:'null'};</script>" +
+        "</head><body><p id=\"who\">self liar</p></body></html>";
+
     // The longest the server holds the new document of the race back.
     private const int MaxHold = 3000;
 
@@ -289,6 +343,14 @@ internal static class FramesLab
                     HttpResponse response = Html(context);
                     response.Headers.ContentSecurityPolicy = "sandbox allow-scripts";
                     await response.WriteAsync(DocPage("csp"), Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+                    return true;
+                }
+
+            case FixtureServer.FramesCspHolderPath:
+                {
+                    HttpResponse response = Html(context);
+                    response.Headers.ContentSecurityPolicy = "sandbox allow-scripts";
+                    await response.WriteAsync(CspHolderPage, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
                     return true;
                 }
 
@@ -349,6 +411,13 @@ internal static class FramesLab
             FixtureServer.FramesBlankingPath => BlankingPage,
             FixtureServer.FramesTurnPath => TurnPage,
             FixtureServer.FramesTurnerPath => TurnerPage,
+            FixtureServer.FramesLiarPath => LiarPage,
+            FixtureServer.FramesLiarFramesPath => LiarFramesPage,
+            FixtureServer.FramesLiarElementPath => LiarElementPage,
+            FixtureServer.FramesLiarBlankPath => LiarBlankPage,
+            FixtureServer.FramesUnloadedPath => UnloadedPage,
+            FixtureServer.FramesSelfLiePath => SelfLiePage,
+            FixtureServer.FramesSelfLiarPath => SelfLiarPage,
             _ when path.StartsWith(FixtureServer.FramesDocPath, StringComparison.Ordinal) => DocPage(Name(path[FixtureServer.FramesDocPath.Length..])),
             _ => null,
         };

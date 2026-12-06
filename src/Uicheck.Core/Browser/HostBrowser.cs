@@ -325,18 +325,32 @@ public sealed class HostBrowser : IHostBrowser
         }
 
         IPlaywright made = await Playwright.CreateAsync().ConfigureAwait(false);
-        lock (_gate)
+        bool held = false;
+        try
         {
-            if (!_disposed)
+            // The check of a frame asks with its engine: registered before the first context.
+            await FrameReach.RegisterAsync(made).ConfigureAwait(false);
+            lock (_gate)
             {
-                // The host holds the driver from now on: a host that leaves disposes it.
-                _playwright = made;
-                return made;
+                if (!_disposed)
+                {
+                    // The host holds the driver from now on: a host that leaves disposes it.
+                    _playwright = made;
+                    held = true;
+                    return made;
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            if (!held)
+            {
+                // A driver the host does not hold (it left, or the registration failed) goes.
+                made.Dispose();
             }
         }
-
-        made.Dispose();
-        return null;
     }
 
     // Drops the driver of a failed launch: the host disposes it unless it left already.

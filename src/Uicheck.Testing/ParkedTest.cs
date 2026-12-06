@@ -103,12 +103,17 @@ public abstract class ParkedTest : PageTest
     /// stay those of Playwright for the trace. In every case Chromium is launched without the
     /// variables of the desktop, exactly as the host launches it (see
     /// <see cref="BrowserDesktop"/>): a baseline the host took and the check of a run render
-    /// alike, whatever desktop the process runs in.
+    /// alike, whatever desktop the process runs in. Before the options are given, the engine of
+    /// the check of a frame is registered with the driver, as the host does.
     /// </summary>
     /// <returns>The options of the launch.</returns>
     public override async Task<BrowserTypeLaunchOptions?> LaunchOptionsAsync()
     {
         BrowserTypeLaunchOptions? options = await base.LaunchOptionsAsync().ConfigureAwait(false);
+
+        // The check of a frame asks with its engine, as in the host: registered with the driver
+        // before the browser makes the first context of the test.
+        await ParkedTabs.RegisterAsync(this).ConfigureAwait(false);
 
         // A copy: the options Playwright gives may be shared by every launch of the process.
         // The base gives the options of the runsettings; should it ever give null, the copy

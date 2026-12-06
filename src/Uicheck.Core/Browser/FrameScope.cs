@@ -50,36 +50,6 @@ internal static class FrameScope
     // The scheme of a URL of a blob: the origin of the document that made it follows it.
     private const string BlobScheme = "blob:";
 
-    // Tells, in the realm of the document that holds a frame element, whether that document may
-    // reach the document of the frame. The browser gives no document of another origin: a
-    // cross-origin one, an empty one that a frame of another origin made, and any document on an
-    // opaque origin (a sandbox without allow-same-origin, inherited or sent by the server). An
-    // iframe, a frame and an object give their document; an embed gives none, so its frame is
-    // found among the frames of the holding window by the element that holds it: a frame of
-    // another origin refuses even that question. Any failure is no reach.
-    private const string ReachScript = """
-        element => {
-          try {
-            const own = element.contentDocument;
-            if (own !== undefined) {
-              return own !== null;
-            }
-            for (let index = 0; index < window.frames.length; index++) {
-              try {
-                const held = window.frames[index];
-                if (held.frameElement === element) {
-                  return held.document !== null;
-                }
-              } catch {
-              }
-            }
-            return false;
-          } catch {
-            return false;
-          }
-        }
-        """;
-
     /// <summary>
     /// A copy of a list of frames of the browser, whose events change the list meanwhile: a copy
     /// that the change broke is read and made again. A place the change left empty is left out.
@@ -146,7 +116,7 @@ internal static class FrameScope
         FrameAccess access;
         try
         {
-            access = await AccessAsync(frame, PageCall.Bound, cancellationToken).ConfigureAwait(false);
+            access = await AccessAsync(frame, PageCall.Bound, TimeProvider.System, cancellationToken).ConfigureAwait(false);
         }
         catch (PlaywrightException) when (frame.IsDetached)
         {
@@ -179,21 +149,25 @@ internal static class FrameScope
     /// Tells whether the tool may read the document of a frame: the rule of the URLs
     /// (<see cref="UrlAccess"/>), and on top of it the check of the browser. The main frame may be
     /// read, without a call. Any other frame the URLs let read is checked link by link from the
-    /// main frame down: the frame that holds each link, already found reachable, is asked whether
-    /// it may reach the document of the link, by a script in its own realm on the frame element of
-    /// the link, never in the document being judged. The browser answers no for a document on
-    /// another origin, an empty document that a frame of another origin made (its URL still says
-    /// <c>about:blank</c>) and a document on an opaque origin (a sandboxed frame): the frame is
-    /// cross-origin then. When every link is reached, the rule of the URLs is read again, as it
-    /// stands after the calls. The check never makes readable what the URLs refuse.
+    /// main frame down: each link is asked whether its document is on the origin of the document
+    /// of the main frame, in the isolated world of the link (<see cref="FrameReach"/>), where no
+    /// script of the page, of a page that holds it or of the document itself runs. The browser
+    /// answers from the security origin of each document: no for a document on another origin,
+    /// an empty document that a frame of another origin made (its URL still says
+    /// <c>about:blank</c>), a document on an opaque origin (a sandboxed frame) and a main frame on
+    /// an opaque origin: the frame is cross-origin then. The check trusts the browser, the driver
+    /// and its isolated world, never the DOM or the script of the page. When every link is
+    /// reached, the rule of the URLs is read again, as it stands after the calls. The check never
+    /// makes readable what the URLs refuse.
     /// </summary>
     /// <param name="frame">The frame.</param>
     /// <param name="bound">The time the whole check may take.</param>
+    /// <param name="time">The clock of the bound.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>What the tool may do with the document of the frame.</returns>
     /// <exception cref="TimeoutException">The page did not answer the check in the bound.</exception>
-    /// <exception cref="PlaywrightException">The browser failed the check: the frame, or one that holds it, went or is being replaced.</exception>
-    internal static async Task<FrameAccess> AccessAsync(IFrame frame, TimeSpan bound, CancellationToken cancellationToken)
+    /// <exception cref="PlaywrightException">The browser failed the check, or gave no answer: the frame, or one that holds it, went or is being replaced.</exception>
+    internal static async Task<FrameAccess> AccessAsync(IFrame frame, TimeSpan bound, TimeProvider time, CancellationToken cancellationToken)
     {
         FrameAccess access = UrlAccess(frame);
         if (access is not FrameAccess.Readable || IsTop(frame))
@@ -201,17 +175,17 @@ internal static class FrameScope
             return access;
         }
 
-        long start = TimeProvider.System.GetTimestamp();
+        long start = time.GetTimestamp();
         List<IFrame> links = [];
         for (IFrame current = frame; current.ParentFrame is { } parent; current = parent)
         {
             links.Add(current);
         }
 
-        // From the main frame down: each script runs in a frame found reachable already.
+        // From the main frame down: a link below one that is not reached is never asked.
         for (int index = links.Count - 1; index >= 0; index--)
         {
-            if (!await ReachedAsync(links[index], Rest(bound, start), cancellationToken).ConfigureAwait(false))
+            if (!await ReachedAsync(links[index], Rest(bound, start, time), time, cancellationToken).ConfigureAwait(false))
             {
                 return FrameAccess.CrossOrigin;
             }
@@ -290,9 +264,9 @@ internal static class FrameScope
 
     // What is left of a bound since a moment; never below zero, so never the infinite bound
     // (minus one millisecond) that would wait without end.
-    private static TimeSpan Rest(TimeSpan bound, long since)
+    private static TimeSpan Rest(TimeSpan bound, long since, TimeProvider time)
     {
-        TimeSpan left = bound - TimeProvider.System.GetElapsedTime(since);
+        TimeSpan left = bound - time.GetElapsedTime(since);
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
@@ -315,25 +289,37 @@ internal static class FrameScope
         };
     }
 
-    // Tells whether the frame that holds a frame may reach its document, asked in the realm of
-    // the holding frame on the frame element, in the time left of the check. The element is let
-    // go without a wait.
-    private static async Task<bool> ReachedAsync(IFrame frame, TimeSpan left, CancellationToken cancellationToken)
+    // Tells whether the document of a frame is on the origin of the document of the main frame of
+    // its page, asked in the isolated world of the frame, in the time left of the check: the
+    // count of the selector of yes first, and of no when yes matches nothing. The driver counts
+    // nothing when it could not run the query in the document (it is being replaced): a frame
+    // neither selector matches gave no answer, and the check fails as a failure of the browser
+    // does, so nothing is read on it. A driver without the engine refuses the selector itself
+    // (an unknown engine): the check fails at once with FrameCheckException, which no lookup
+    // waits on.
+    private static async Task<bool> ReachedAsync(IFrame frame, TimeSpan left, TimeProvider time, CancellationToken cancellationToken)
     {
-        long start = TimeProvider.System.GetTimestamp();
-        IElementHandle element = await PageCall
-            .BoundOwnedAsync(frame.FrameElementAsync(), left, cancellationToken)
-            .ConfigureAwait(false);
+        long start = time.GetTimestamp();
         try
         {
-            return await PageCall
-                .BoundAsync(element.EvaluateAsync<bool>(ReachScript), Rest(left, start), cancellationToken)
-                .ConfigureAwait(false);
+            if (await PageCall.ClockedAsync(frame.Locator(FrameReach.Reached).CountAsync(), left, time, cancellationToken).ConfigureAwait(false) > 0)
+            {
+                return true;
+            }
+
+            if (await PageCall.ClockedAsync(frame.Locator(FrameReach.NotReached).CountAsync(), Rest(left, start, time), time, cancellationToken)
+                .ConfigureAwait(false) > 0)
+            {
+                return false;
+            }
         }
-        finally
+        catch (PlaywrightException exception) when (SelectorError.IsInvalidSelector(exception))
         {
-            HandOver.Observe(element.DisposeAsync().AsTask());
+            // The selectors of the check are fixed: a refused one means the engine is missing.
+            throw new FrameCheckException("the driver refused the check of a frame: its engine is not registered", exception);
         }
+
+        throw new PlaywrightException("the check of the frame got no answer");
     }
 
     // Tells whether a document of a frame takes the origin of the frame that holds it: an empty

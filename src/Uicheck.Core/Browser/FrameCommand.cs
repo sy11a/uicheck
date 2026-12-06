@@ -12,7 +12,8 @@ namespace Uicheck.Core.Browser;
 /// any other name a frame name of the layer of the site. A name is looked for in every frame of
 /// the page, whatever frame is current; of several frame elements that match, the frame attached
 /// last is taken (the answer names its URL). A frame that has not come yet is waited for, and its
-/// document too, the time an element of an address may take. The answer is
+/// document too, the time an element of an address may take; a frame the tool may not read is
+/// refused without a wait for its document. The answer is
 /// <c>frame &lt;name&gt; &lt;url&gt;</c>; <c>no frame &lt;name&gt;</c> (exit 1) when no frame
 /// matches in the documents the tool may read; <c>frame &lt;name&gt; cross-origin</c> (exit 3) for
 /// a frame whose document is on another origin than the page, and
@@ -87,6 +88,7 @@ public sealed class FrameCommand : BrowserCommand
             args[0],
             session.Context.Options.SiteLayer,
             session.Context.Options.Profile,
+            session.Context.Time,
             cancellationToken).ConfigureAwait(false);
         if (answer.Code is ExitCode.Ok)
         {
@@ -106,6 +108,7 @@ public sealed class FrameCommand : BrowserCommand
     /// <param name="name">The name of the frame; it fits the command already.</param>
     /// <param name="layer">The layer of the site; null when the site has none.</param>
     /// <param name="profile">The profile of the site; null when there is none.</param>
+    /// <param name="time">The clock of the lookup: the wait, the time of each pass and of each call, and the pauses between looks run on it.</param>
     /// <param name="cancellationToken">The token that stops the wait.</param>
     /// <returns>The answer of the command.</returns>
     [CLSCompliant(false)]
@@ -115,11 +118,13 @@ public sealed class FrameCommand : BrowserCommand
         string name,
         ISiteLayer? layer,
         SiteProfile? profile,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(tabs);
         ArgumentNullException.ThrowIfNull(tab);
         ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(time);
 
         IPage page = tab.Page;
         if (string.Equals(name, FrameWords.Top, StringComparison.Ordinal))
@@ -136,10 +141,10 @@ public sealed class FrameCommand : BrowserCommand
         // Only a frame that is still in the page is made current: a frame that went since it was
         // found (its frame element was removed or put back, or the page loaded a new document) is
         // looked for again, in the time that is left.
-        long start = TimeProvider.System.GetTimestamp();
+        long start = time.GetTimestamp();
         while (true)
         {
-            IFrame? found = await WaitForAsync(page, selector, start, cancellationToken).ConfigureAwait(false);
+            IFrame? found = await WaitForAsync(page, selector, start, time, cancellationToken).ConfigureAwait(false);
             if (found is null)
             {
                 return Missing(name);
@@ -148,22 +153,14 @@ public sealed class FrameCommand : BrowserCommand
             // A frame that went before its load is waited for is looked for again at once: its
             // load would never come.
             Answer? answer = found.IsDetached
-                ? Again(start)
-                : await TakeAsync(
-                    tabs,
-                    tab,
-                    name,
-                    found,
-                    await LoadedAsync(found, start).ConfigureAwait(false),
-                    profile,
-                    start,
-                    cancellationToken).ConfigureAwait(false);
+                ? Again(start, time)
+                : await TakeAsync(tabs, tab, name, found, profile, start, time, cancellationToken).ConfigureAwait(false);
             if (answer is not null)
             {
                 return answer;
             }
 
-            await Task.Delay(_poll, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(_poll, time, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -171,75 +168,101 @@ public sealed class FrameCommand : BrowserCommand
     // meanwhile and time is left to look again. A frame that went while it was made current
     // gives the tab its frame from before back: a frame that went is never made current. A frame
     // the tool may not read, by its URLs or by the check of the browser, is refused, and the
-    // current frame stays. The check has the time left of the wait, at least a moment: past it
-    // the command answers its timeout. A check the browser failed while the frame is still there
-    // (its document, or one that holds it, is being replaced) decided nothing: the frame is looked
-    // for again while time is left, as one that went.
+    // current frame stays. The access is judged before the load of the document is waited for,
+    // so a frame the tool may not read is refused at once and never waited for; a frame it may
+    // read is waited for, and judged again once the wait for its load ended, as its document is
+    // then. Each check has the time left of the wait, at least a moment: past it the command
+    // answers its timeout.
     private static async Task<Answer?> TakeAsync(
         TabList tabs,
         Tab tab,
         string name,
         IFrame found,
-        bool loaded,
         SiteProfile? profile,
         long start,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
-        if (found.IsDetached)
+        Judged before = await JudgeAsync(found, name, start, time, cancellationToken).ConfigureAwait(false);
+        if (!before.Readable)
         {
-            return Again(start);
+            return before.Answer;
         }
 
-        FrameAccess access;
-        try
+        bool loaded = await LoadedAsync(found, start, time).ConfigureAwait(false);
+        Judged after = await JudgeAsync(found, name, start, time, cancellationToken).ConfigureAwait(false);
+        if (!after.Readable)
         {
-            access = await FrameScope.AccessAsync(found, Bound(start), cancellationToken).ConfigureAwait(false);
-        }
-        catch (PlaywrightException) when (!found.Page.IsClosed)
-        {
-            return Again(start);
+            return after.Answer;
         }
 
-        if (found.IsDetached)
-        {
-            return Again(start);
-        }
-
-        switch (access)
-        {
-            case FrameAccess.Readable:
-                break;
-            case FrameAccess.Unreadable:
-                return new Answer("frame " + name + " unreadable", ExitCode.Unavailable);
-            default:
-                return new Answer("frame " + name + " cross-origin", ExitCode.Unavailable);
-        }
-
-        IFrame? before = tabs.FrameOf(tab);
+        IFrame? current = tabs.FrameOf(tab);
         Answer answer = Set(tabs, tab, name, found, found, loaded, profile);
         if (answer.Code is not ExitCode.Ok || !found.IsDetached)
         {
             return answer;
         }
 
-        _ = tabs.SetFrame(tab, before);
-        return Again(start);
+        _ = tabs.SetFrame(tab, current);
+        return Again(start, time);
+    }
+
+    // Judges whether the tool may read a frame found in the page: readable, or the answer of the
+    // lookup otherwise (null when the frame went and time is left to look again). A frame the
+    // tool may not read, by its URLs or by the check of the browser, answers its refusal. A check
+    // the browser failed while the frame is still there (its document, or one that holds it, is
+    // being replaced) decided nothing: the frame is looked for again while time is left, as one
+    // that went.
+    private static async Task<Judged> JudgeAsync(
+        IFrame found,
+        string name,
+        long start,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        if (found.IsDetached)
+        {
+            return new Judged(Readable: false, Again(start, time));
+        }
+
+        FrameAccess access;
+        try
+        {
+            access = await FrameScope.AccessAsync(found, Bound(start, time), time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PlaywrightException) when (!found.Page.IsClosed)
+        {
+            return new Judged(Readable: false, Again(start, time));
+        }
+
+        if (found.IsDetached)
+        {
+            return new Judged(Readable: false, Again(start, time));
+        }
+
+        return access switch
+        {
+            FrameAccess.Readable => new Judged(Readable: true, Answer: null),
+            FrameAccess.Unreadable => new Judged(Readable: false, new Answer("frame " + name + " unreadable", ExitCode.Unavailable)),
+            _ => new Judged(Readable: false, new Answer("frame " + name + " cross-origin", ExitCode.Unavailable)),
+        };
     }
 
     // The answer of a frame that went before it was made current: null while time is left to
     // look again. Once the wait is over the lookup decided nothing (a frame matched, and went):
     // the command answers its timeout, never that no frame is there.
-    private static Answer? Again(long start) =>
-        Left(start) > TimeSpan.Zero ? null : throw new TimeoutException();
+    private static Answer? Again(long start, TimeProvider time) =>
+        Left(start, time) > TimeSpan.Zero ? null : throw new TimeoutException();
 
     // Lets go of a handle of an element: one whose page or frame went is gone already. A let-go
-    // that does not end in the time left goes on alone.
-    internal static async Task LetGoAsync(IElementHandle element, long start)
+    // that does not end in the time left of the wait since the start, on the clock given, goes on
+    // alone.
+    internal static async Task LetGoAsync(IElementHandle element, long start, TimeProvider time)
     {
         Task release = element.DisposeAsync().AsTask();
         try
         {
-            await release.WaitAsync(Left(start), TimeProvider.System, CancellationToken.None).ConfigureAwait(false);
+            await release.WaitAsync(Left(start, time), time, CancellationToken.None).ConfigureAwait(false);
         }
         catch (PlaywrightException)
         {
@@ -256,15 +279,24 @@ public sealed class FrameCommand : BrowserCommand
     // since the start, and never less than a moment (the last look of a wait still gets its
     // answer). Past it the call goes on alone, and the command answers its timeout. A pass over
     // the frames of the page has its own least time, by the number of its frames.
-    internal static TimeSpan Bound(long start) => Left(start) > _lastLook ? Left(start) : _lastLook;
+    internal static TimeSpan Bound(long start) => Bound(start, TimeProvider.System);
 
-    // The time left of the wait of an address since the start; never below zero.
-    internal static TimeSpan Left(long start) => Left(start, TimeProvider.System.GetTimestamp());
-
-    // The time left of the wait of an address since the start, at a moment; never below zero.
-    private static TimeSpan Left(long start, long now)
+    // The bound of one call of the browser in a lookup, on the clock of the lookup, as above.
+    private static TimeSpan Bound(long start, TimeProvider time)
     {
-        TimeSpan left = AddressResolver.ElementWait - TimeProvider.System.GetElapsedTime(start, now);
+        TimeSpan left = Left(start, time);
+        return left > _lastLook ? left : _lastLook;
+    }
+
+    // The time left of the wait of an address since the start, on the clock of the lookup; never
+    // below zero.
+    private static TimeSpan Left(long start, TimeProvider time) => LeftAt(start, time.GetTimestamp(), time);
+
+    // The time left of the wait of an address since the start, at a moment of the clock of the
+    // lookup; never below zero.
+    private static TimeSpan LeftAt(long start, long now, TimeProvider time)
+    {
+        TimeSpan left = AddressResolver.ElementWait - time.GetElapsedTime(start, now);
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
@@ -294,11 +326,11 @@ public sealed class FrameCommand : BrowserCommand
     // and such a pass never says that none is there. When the wait is over and the last pass did
     // not decide, the command answers its timeout. A pass that ran out of its own time ends the
     // wait so: the time of a pass ends no sooner than the wait, so no pass follows it.
-    private static async Task<IFrame?> WaitForAsync(IPage page, string selector, long start, CancellationToken cancellationToken)
+    private static async Task<IFrame?> WaitForAsync(IPage page, string selector, long start, TimeProvider time, CancellationToken cancellationToken)
     {
         while (true)
         {
-            Pass pass = await LastAsync(page, selector, start, cancellationToken).ConfigureAwait(false);
+            Pass pass = await LastAsync(page, selector, start, time, cancellationToken).ConfigureAwait(false);
             if (!pass.Inconclusive && pass.Found is { } frame)
             {
                 return frame;
@@ -309,12 +341,12 @@ public sealed class FrameCommand : BrowserCommand
                 throw new TimeoutException();
             }
 
-            if (TimeProvider.System.GetElapsedTime(start) >= AddressResolver.ElementWait)
+            if (time.GetElapsedTime(start) >= AddressResolver.ElementWait)
             {
                 return pass.Inconclusive ? throw new TimeoutException() : null;
             }
 
-            await Task.Delay(_poll, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(_poll, time, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -333,13 +365,13 @@ public sealed class FrameCommand : BrowserCommand
     // the time of one frame, so only a frame that does not answer in it ends the wait in a
     // timeout. A selector the browser refuses fails the command. The frames are a copy: the
     // events of the browser change the list of the page meanwhile.
-    private static async Task<Pass> LastAsync(IPage page, string selector, long start, CancellationToken cancellationToken)
+    private static async Task<Pass> LastAsync(IPage page, string selector, long start, TimeProvider time, CancellationToken cancellationToken)
     {
         IFrame[] frames = FrameScope.Copy(() => page.Frames);
-        long begun = TimeProvider.System.GetTimestamp();
-        TimeSpan left = Left(start, begun);
+        long begun = time.GetTimestamp();
+        TimeSpan left = LeftAt(start, begun, time);
         TimeSpan least = Least(frames.Length);
-        PassClock clock = new(begun, left > least ? left : least);
+        PassClock clock = new(begun, left > least ? left : least, time);
         int last = -1;
         foreach (IFrame parent in frames)
         {
@@ -357,6 +389,7 @@ public sealed class FrameCommand : BrowserCommand
                 selector,
                 bound,
                 start,
+                time,
                 cancellationToken).ConfigureAwait(false);
             if (busy)
             {
@@ -369,7 +402,7 @@ public sealed class FrameCommand : BrowserCommand
                 return Undecided(clock);
             }
 
-            if (await LastOfAsync(parent, elements ?? [], frames, clock, start, cancellationToken).ConfigureAwait(false) is not { } index)
+            if (await LastOfAsync(parent, elements ?? [], frames, clock, start, time, cancellationToken).ConfigureAwait(false) is not { } index)
             {
                 return Undecided(clock);
             }
@@ -407,6 +440,7 @@ public sealed class FrameCommand : BrowserCommand
         IFrame[] frames,
         PassClock clock,
         long start,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         int last = -1;
@@ -423,7 +457,7 @@ public sealed class FrameCommand : BrowserCommand
                 }
 
                 IElementHandle element = elements[next++];
-                if (await IndexAsync(element, parent, frames, clock, rest, start, cancellationToken).ConfigureAwait(false) is not { } index)
+                if (await IndexAsync(element, parent, frames, clock, rest, start, time, cancellationToken).ConfigureAwait(false) is not { } index)
                 {
                     return null;
                 }
@@ -437,7 +471,7 @@ public sealed class FrameCommand : BrowserCommand
         {
             for (; next < elements.Count; next++)
             {
-                await LetGoAsync(elements[next], start).ConfigureAwait(false);
+                await LetGoAsync(elements[next], start, time).ConfigureAwait(false);
             }
         }
     }
@@ -454,10 +488,11 @@ public sealed class FrameCommand : BrowserCommand
         string selector,
         TimeSpan bound,
         long start,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
-        long begun = TimeProvider.System.GetTimestamp();
-        (bool readable, bool busy, bool late) = await LookableAsync(page, parent, bound, cancellationToken).ConfigureAwait(false);
+        long begun = time.GetTimestamp();
+        (bool readable, bool busy, bool late) = await LookableAsync(page, parent, bound, time, cancellationToken).ConfigureAwait(false);
         if (!readable)
         {
             return (null, busy, late);
@@ -467,7 +502,7 @@ public sealed class FrameCommand : BrowserCommand
         IReadOnlyList<IElementHandle> elements;
         try
         {
-            elements = await query.WaitAsync(Rest(bound, begun), TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            elements = await query.WaitAsync(Rest(bound, begun, time), time, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -487,7 +522,7 @@ public sealed class FrameCommand : BrowserCommand
             return (null, !parent.IsDetached, false);
         }
 
-        (readable, busy, late) = await LookableAsync(page, parent, Rest(bound, begun), cancellationToken).ConfigureAwait(false);
+        (readable, busy, late) = await LookableAsync(page, parent, Rest(bound, begun, time), time, cancellationToken).ConfigureAwait(false);
         if (readable)
         {
             return (elements, false, false);
@@ -497,7 +532,7 @@ public sealed class FrameCommand : BrowserCommand
         // look did not decide: no match of it counts.
         foreach (IElementHandle element in elements)
         {
-            await LetGoAsync(element, start).ConfigureAwait(false);
+            await LetGoAsync(element, start, time).ConfigureAwait(false);
         }
 
         return (null, busy, late);
@@ -511,6 +546,7 @@ public sealed class FrameCommand : BrowserCommand
         IPage page,
         IFrame parent,
         TimeSpan bound,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         if (parent.IsDetached)
@@ -520,7 +556,7 @@ public sealed class FrameCommand : BrowserCommand
 
         try
         {
-            FrameAccess access = await FrameScope.AccessAsync(parent, bound, cancellationToken).ConfigureAwait(false);
+            FrameAccess access = await FrameScope.AccessAsync(parent, bound, time, cancellationToken).ConfigureAwait(false);
             return (access is FrameAccess.Readable && !parent.IsDetached, false, false);
         }
         catch (TimeoutException)
@@ -534,9 +570,9 @@ public sealed class FrameCommand : BrowserCommand
     }
 
     // What is left of a bound since a moment; never below zero.
-    private static TimeSpan Rest(TimeSpan bound, long since)
+    private static TimeSpan Rest(TimeSpan bound, long since, TimeProvider time)
     {
-        TimeSpan left = bound - TimeProvider.System.GetElapsedTime(since);
+        TimeSpan left = bound - time.GetElapsedTime(since);
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
@@ -572,11 +608,12 @@ public sealed class FrameCommand : BrowserCommand
         PassClock clock,
         TimeSpan bound,
         long start,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         try
         {
-            IFrame? content = await PageCall.BoundAsync(element.ContentFrameAsync(), bound, cancellationToken).ConfigureAwait(false);
+            IFrame? content = await PageCall.ClockedAsync(element.ContentFrameAsync(), bound, time, cancellationToken).ConfigureAwait(false);
             if (content is null)
             {
                 return -1;
@@ -599,7 +636,7 @@ public sealed class FrameCommand : BrowserCommand
         }
         finally
         {
-            await LetGoAsync(element, start).ConfigureAwait(false);
+            await LetGoAsync(element, start, time).ConfigureAwait(false);
         }
     }
 
@@ -620,9 +657,9 @@ public sealed class FrameCommand : BrowserCommand
     // Waits for the document of a frame to load, until the time an element of an address may
     // take is over since the start (at least 1 ms: 0 would wait for ever); false when it did not
     // load in time, or the frame went.
-    private static async Task<bool> LoadedAsync(IFrame frame, long start)
+    private static async Task<bool> LoadedAsync(IFrame frame, long start, TimeProvider time)
     {
-        TimeSpan left = AddressResolver.ElementWait - TimeProvider.System.GetElapsedTime(start);
+        TimeSpan left = AddressResolver.ElementWait - time.GetElapsedTime(start);
         try
         {
             await frame.WaitForLoadStateAsync(
@@ -637,6 +674,10 @@ public sealed class FrameCommand : BrowserCommand
         }
     }
 
+    // What the check of the access of a found frame decided: whether the tool may read it, and
+    // when it may not, the answer of the lookup (null: the frame went, and is looked for again).
+    private readonly record struct Judged(bool Readable, Answer? Answer);
+
     // What one pass of a lookup found: the frame attached last of the matches, whether a frame
     // did not answer in time, so that the pass decides nothing, and whether the pass ran out of
     // its own time (it ends no sooner than the wait, so the wait is over).
@@ -644,10 +685,10 @@ public sealed class FrameCommand : BrowserCommand
 
     // The clock of one pass of a lookup: when it began, the time it has, and whether the pass ran
     // out of it. One pass runs at a time on it.
-    private sealed class PassClock(long begun, TimeSpan budget)
+    private sealed class PassClock(long begun, TimeSpan budget, TimeProvider time)
     {
         // The time left of the pass; zero or below when it has none.
-        public TimeSpan Rest => budget - TimeProvider.System.GetElapsedTime(begun);
+        public TimeSpan Rest => budget - time.GetElapsedTime(begun);
 
         // Whether the pass ran out of its time: a look that had the rest of it did not end in
         // it, or no time was left for the next look.

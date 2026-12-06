@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.Versioning;
 using Xunit;
 
@@ -54,14 +55,20 @@ public sealed class ParkedTraceRefusalTests
         return line;
     }
 
-    // Asks a ParkedTraceLab for the options of the launch of its browser, in an NUnit test of it: the failure line
-    // (null when it passes) and the options (null when it failed, or when Playwright gives none).
+    // The name of the engine the check of a frame asks with.
+    private const string FrameEngine = "uicheck-reach";
+
+    // Asks a ParkedTraceLab for the options of the launch of its browser, in an NUnit test of it whose driver is set up
+    // as Playwright.NUnit sets it up before it asks: the failure line (null when it passes) and the options (null when
+    // it failed, or when Playwright gives none). The driver is torn down after.
     private static async Task<(string? Line, object? Options)> LaunchAsync()
     {
         using NUnitTestScope scope = new(typeof(ParkedTraceLab), nameof(ParkedTraceLab.ParkedTraceLabAsync));
+        ParkedTraceLab test = new();
         try
         {
-            object? options = await new ParkedTraceLab().LaunchOptionsAsync();
+            await NUnitLifecycle.DriverSetUpAsync(test);
+            object? options = await test.LaunchOptionsAsync();
             return (null, options);
         }
         catch (NUnit.Framework.AssertionException failure)
@@ -69,6 +76,33 @@ public sealed class ParkedTraceRefusalTests
             Assert.Equal(1, NUnitTestScope.FailCount);
             Assert.Equal(string.Empty, scope.Output);
             return (failure.Message, null);
+        }
+        finally
+        {
+            await NUnitLifecycle.DriverTearDownAsync(test);
+        }
+    }
+
+    // Registers an engine of the given name, which finds nothing, with the selectors of the driver of the test: the
+    // exception of the driver, null when it takes the name. The driver is reached as an object, as the options are.
+    private static async Task<Exception?> RegisterEngineAsync(ParkedTraceLab test, string name)
+    {
+        object selectors = ParkedSandbox.Property(ParkedSandbox.Property(test, "Playwright")!, "Selectors")!;
+        MethodInfo register = selectors.GetType().GetMethod("RegisterAsync", BindingFlags.Public | BindingFlags.Instance)!;
+        object script = Activator.CreateInstance(register.GetParameters()[1].ParameterType)!;
+        script.GetType().GetProperty("Script")!.SetValue(script, "({ query() { return null; }, queryAll() { return []; } })");
+        try
+        {
+            await (Task)register.Invoke(selectors, [name, script])!;
+            return null;
+        }
+        catch (TargetInvocationException thrown) when (thrown.InnerException is not null)
+        {
+            return thrown.InnerException;
+        }
+        catch (Exception thrown) when (thrown.GetType().Name is "PlaywrightException")
+        {
+            return thrown;
         }
     }
 
@@ -396,6 +430,40 @@ public sealed class ParkedTraceRefusalTests
         Assert.Equal(Refused, line);
         AssertNoPath(line, box);
         Assert.Equal(before, ParkedSandbox.Listing(box.Root));
+    }
+
+    // The options of the launch come after the engine of the check of a frame is registered with the driver of the
+    // test: the driver then refuses that name to anyone else, while it takes another name. A second ask on the same
+    // driver registers nothing again and passes.
+    [Fact]
+    public async Task Launch_RegistersTheFrameEngineWithTheDriverOnceAsync()
+    {
+        using ParkedSandbox box = new();
+        await File.WriteAllTextAsync(box.SitesFile, ParkedSandbox.SitesJson(), TestContext.Current.CancellationToken);
+        await ParkedSandbox.WriteStateAsync(box.State);
+        using ParkedEnv env = box.Env();
+        _ = env.Set(Variable, value: null);
+        using NUnitTestScope scope = new(typeof(ParkedTraceLab), nameof(ParkedTraceLab.ParkedTraceLabAsync));
+        ParkedTraceLab test = new();
+        try
+        {
+            await NUnitLifecycle.DriverSetUpAsync(test);
+
+            _ = await test.LaunchOptionsAsync();
+            _ = await test.LaunchOptionsAsync();
+
+            Exception? taken = await RegisterEngineAsync(test, FrameEngine);
+            Assert.NotNull(taken);
+            Assert.Equal("PlaywrightException", taken.GetType().Name);
+            Assert.Contains(FrameEngine, taken.Message, StringComparison.Ordinal);
+            Assert.Null(await RegisterEngineAsync(test, "control-" + Guid.NewGuid().ToString("N")));
+            Assert.Equal(0, NUnitTestScope.FailCount);
+            Assert.Equal(string.Empty, scope.Output);
+        }
+        finally
+        {
+            await NUnitLifecycle.DriverTearDownAsync(test);
+        }
     }
 
     // Unset or empty, the set-up does nothing at all: it does not even read the site (there is no file of the sites

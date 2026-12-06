@@ -27,9 +27,37 @@ internal static class NUnitLifecycle
         }
     }
 
+    // The set-up of the driver alone, as Playwright.NUnit makes it before it asks for the options of the launch: the
+    // set-up methods of the worker and of the driver (the bases of PlaywrightTest), no browser, no context.
+    public static async Task DriverSetUpAsync(object test)
+    {
+        foreach (MethodInfo method in Methods(test.GetType(), typeof(NUnit.Framework.SetUpAttribute), baseFirst: true)
+            .Where(m => OfTheDriver(m)))
+        {
+            await InvokeAsync(method, test);
+        }
+    }
+
+    // The tear-down of what DriverSetUpAsync made.
+    public static async Task DriverTearDownAsync(object test)
+    {
+        foreach (MethodInfo method in Methods(test.GetType(), typeof(NUnit.Framework.TearDownAttribute), baseFirst: false)
+            .Where(m => OfTheDriver(m)))
+        {
+            await InvokeAsync(method, test);
+        }
+    }
+
     // The set-up methods of the type, for the test that the lifecycle is found at all.
     public static string[] SetUpNames(Type type) =>
         [.. Methods(type, typeof(NUnit.Framework.SetUpAttribute), baseFirst: true).Select(m => m.DeclaringType!.Name + "." + m.Name)];
+
+    // The bases of a page test that make and keep its driver: the worker and the driver itself.
+    private static readonly string[] _driverTypes = ["WorkerAwareTest", "PlaywrightTest"];
+
+    // A method of the worker or of the driver of Playwright.NUnit.
+    private static bool OfTheDriver(MethodInfo method) =>
+        method.DeclaringType!.Namespace is "Microsoft.Playwright.NUnit" && _driverTypes.Contains(method.DeclaringType.Name, StringComparer.Ordinal);
 
     private static List<MethodInfo> Methods(Type type, Type attribute, bool baseFirst)
     {

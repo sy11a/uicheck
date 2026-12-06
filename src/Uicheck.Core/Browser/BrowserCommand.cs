@@ -251,7 +251,8 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         CancellationToken cancellationToken)
     {
         bool explained = exception is not TimeoutException
-            && (SiteLogin.IsBrowserMissing(exception)
+            && (exception is FrameCheckException
+                || SiteLogin.IsBrowserMissing(exception)
                 || TabClosed(exception, session) is not null
                 || IsClosed(exception, session)
                 || FrameGone(exception, session, addressed)
@@ -547,6 +548,14 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         if (exception is TimeoutException)
         {
             return new Answer("timeout: " + Name, ExitCode.Timeout);
+        }
+
+        if (exception is FrameCheckException)
+        {
+            // The driver of the host has no engine for the check of a frame: no frame can be
+            // read, and a command again would not change it. The text of the failure stays out
+            // of the answer.
+            return new Answer("command failed: " + Name, ExitCode.Unavailable);
         }
 
         if (SiteLogin.IsBrowserMissing(exception))

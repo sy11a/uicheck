@@ -74,6 +74,21 @@ public sealed class FramesPageTests : IAsyncLifetime
         Assert.Equal("/__frames/turner", FixtureServer.FramesTurnerPath);
     }
 
+    // The pages whose own script lies about the documents of their frames, and the page of frames whose documents never
+    // load.
+    [Fact]
+    public void Paths_AreTheLyingPagesAndThePageOfUnloadedFrames()
+    {
+        Assert.Equal("/__frames/liar", FixtureServer.FramesLiarPath);
+        Assert.Equal("/__frames/csp-holder", FixtureServer.FramesCspHolderPath);
+        Assert.Equal("/__frames/liar-frames", FixtureServer.FramesLiarFramesPath);
+        Assert.Equal("/__frames/liar-element", FixtureServer.FramesLiarElementPath);
+        Assert.Equal("/__frames/liar-blank", FixtureServer.FramesLiarBlankPath);
+        Assert.Equal("/__frames/unloaded", FixtureServer.FramesUnloadedPath);
+        Assert.Equal("/__frames/self-lie", FixtureServer.FramesSelfLiePath);
+        Assert.Equal("/__frames/self-liar", FixtureServer.FramesSelfLiarPath);
+    }
+
     [Theory]
     [InlineData(FixtureServer.FramesPath)]
     [InlineData(FixtureServer.FramesDocPath + "x")]
@@ -109,6 +124,14 @@ public sealed class FramesPageTests : IAsyncLifetime
     [InlineData(FixtureServer.FramesBlankingPath)]
     [InlineData(FixtureServer.FramesTurnPath)]
     [InlineData(FixtureServer.FramesTurnerPath)]
+    [InlineData(FixtureServer.FramesLiarPath)]
+    [InlineData(FixtureServer.FramesCspHolderPath)]
+    [InlineData(FixtureServer.FramesLiarFramesPath)]
+    [InlineData(FixtureServer.FramesLiarElementPath)]
+    [InlineData(FixtureServer.FramesLiarBlankPath)]
+    [InlineData(FixtureServer.FramesUnloadedPath)]
+    [InlineData(FixtureServer.FramesSelfLiePath)]
+    [InlineData(FixtureServer.FramesSelfLiarPath)]
     public async Task Pages_AreServedUncachedAsHtmlAsync(string path)
     {
         using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);
@@ -184,6 +207,25 @@ public sealed class FramesPageTests : IAsyncLifetime
     [InlineData(FixtureServer.FramesTurnerPath, "<p id=\"who\">turner</p><p id=\"last\">none</p><input id=\"name\" aria-label=\"Turner name\"><button id=\"seal\" type=\"button\">Seal</button><button id=\"fade\" type=\"button\">Fade</button>")]
     [InlineData(FixtureServer.FramesTurnerPath, "on('seal',function(){window.frameElement.setAttribute('sandbox','');location.href='/__frames/doc/sealed';});")]
     [InlineData(FixtureServer.FramesTurnerPath, "on('fade',function(){location.href='http://localhost:'+location.port+'/__frames/blanking';});")]
+    [InlineData(FixtureServer.FramesLiarPath, "<head><title>frames liar</title><script>Object.defineProperty(HTMLIFrameElement.prototype,'contentDocument',{configurable:true,get:function(){return document;}});</script></head>")]
+    [InlineData(FixtureServer.FramesLiarPath, "<p id=\"who\">liar</p><iframe id=\"liar\" sandbox src=\"/__frames/doc/liar\"></iframe><iframe id=\"truth\" src=\"/__frames/doc/truth\"></iframe>")]
+    [InlineData(FixtureServer.FramesLiarPath, "<iframe id=\"plainsrc\" srcdoc=\"<p id='who'>plain srcdoc</p>\"></iframe>")]
+    [InlineData(FixtureServer.FramesCspHolderPath, "<title>frames csp holder</title><script>Object.defineProperty(HTMLIFrameElement.prototype,'contentDocument',")]
+    [InlineData(FixtureServer.FramesCspHolderPath, "<p id=\"who\">csp holder</p><iframe id=\"liar\" srcdoc=\"<p id='who'>liar srcdoc</p>\"></iframe>")]
+    [InlineData(FixtureServer.FramesLiarFramesPath, "<p id=\"who\">liar frames</p><embed id=\"holder\" type=\"text/html\" src=\"/__frames/csp-holder\">")]
+    [InlineData(FixtureServer.FramesLiarFramesPath, "var e=document.getElementById('holder');Object.defineProperty(window,'frames',{configurable:true,get:function(){return {length:1,0:{frameElement:e,document:document}};}});")]
+    [InlineData(FixtureServer.FramesLiarElementPath, "<p id=\"who\">liar element</p><embed id=\"holder\" type=\"text/html\" src=\"/__frames/csp-holder\"><iframe id=\"decoy\" src=\"/__frames/doc/decoy\"></iframe>")]
+    [InlineData(FixtureServer.FramesLiarElementPath, "Object.defineProperty(d.contentWindow,'frameElement',{configurable:true,get:function(){return document.getElementById('holder');}});")]
+    [InlineData(FixtureServer.FramesLiarElementPath, "d.addEventListener('load',lie);lie();setInterval(lie,100);")]
+    [InlineData(FixtureServer.FramesLiarBlankPath, "<head><title>frames liar blank</title><script>Object.defineProperty(HTMLIFrameElement.prototype,'contentDocument',")]
+    [InlineData(FixtureServer.FramesLiarBlankPath, "<p id=\"who\">liar blank</p><iframe id=\"liar\"></iframe>")]
+    [InlineData(FixtureServer.FramesLiarBlankPath, "document.getElementById('liar').src='http://localhost:'+location.port+'/__frames/blanking';")]
+    [InlineData(FixtureServer.FramesUnloadedPath, "<p id=\"who\">unloaded</p><script>window.addEventListener('load',function(){")]
+    [InlineData(FixtureServer.FramesUnloadedPath, "f.id='farhang';f.src='http://localhost:'+location.port+'/__frames/hang';document.body.appendChild(f);")]
+    [InlineData(FixtureServer.FramesUnloadedPath, "s.id='sbhang';s.setAttribute('sandbox','');s.src='/__frames/hang';document.body.appendChild(s);")]
+    [InlineData(FixtureServer.FramesSelfLiePath, "<p id=\"who\">self lie</p><iframe id=\"selfie\" src=\"/__frames/self-liar\"></iframe>")]
+    [InlineData(FixtureServer.FramesSelfLiarPath, "<script>Object.defineProperty(window,'origin',{configurable:true,get:function(){return 'null';}});self={origin:'null'};</script>")]
+    [InlineData(FixtureServer.FramesSelfLiarPath, "<p id=\"who\">self liar</p>")]
     public async Task Page_HoldsWhatTheTestsUseAsync(string path, string part)
     {
         string html = await _http.GetStringAsync(Rel(path), Ct);
@@ -215,6 +257,9 @@ public sealed class FramesPageTests : IAsyncLifetime
     [InlineData(FixtureServer.FramesCspPath, "sandbox allow-scripts")]
     [InlineData(FixtureServer.FramesDocPath + "csp", null)]
     [InlineData(FixtureServer.FramesSandboxPath, null)]
+    [InlineData(FixtureServer.FramesCspHolderPath, "sandbox allow-scripts")]
+    [InlineData(FixtureServer.FramesLiarFramesPath, null)]
+    [InlineData(FixtureServer.FramesLiarElementPath, null)]
     public async Task Csp_IsSentOnlyWithTheSandboxedDocumentAsync(string path, string? policy)
     {
         using HttpResponseMessage response = await _http.GetAsync(Rel(path), Ct);

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Playwright;
 using Uicheck.Core.Browser;
 using Uicheck.Core.Output;
@@ -11,8 +10,8 @@ namespace Uicheck.Core.Tests.Browser;
 // frame that matched and went, a frame that is there but not in the frames of the page the pass copied, a frame element
 // whose frame the browser did not tell in the time the pass had left. The pass never runs past its time by much: each
 // look at the frame of a frame element gets the time the pass has left, and none starts once it has none. The lookup
-// runs on the system clock, so each test waits out the wait of an address (5 s), and the slow frame elements take real
-// time.
+// and the slow frame elements run on a virtual clock (LookupClock): each test waits out the wait of an address (5 s) of
+// that clock, and none waits it in real time.
 public sealed class FrameLookupDeadlineTests
 {
     private const string Base = "http://h.example/";
@@ -61,36 +60,37 @@ public sealed class FrameLookupDeadlineTests
     }
 
     // The browser tells that the frame element has no frame, after a while of the clock the lookup runs on.
-    private static async Task<IFrame?> NoFrameLaterAsync()
+    private static async Task<IFrame?> NoFrameLaterAsync(LookupClock clock)
     {
-        using CancellationTokenSource timer = new(_slowTell);
-        TaskCompletionSource told = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using (timer.Token.Register(() => told.TrySetResult()))
-        {
-            await told.Task;
-        }
-
+        await Task.Delay(_slowTell, clock, Ct);
         return null;
     }
 
-    // The outcome of frame #x in the current tab: its line and exit, or "timeout" when the command answers its timeout;
-    // and the time it took.
-    private static async Task<(string Outcome, TimeSpan Took)> SwitchAsync(TabList tabs)
+    // The outcome of frame #x in the current tab, on the clock given: its line and exit, or "timeout" when the command
+    // answers its timeout; and the time of the clock it took.
+    private static async Task<(string Outcome, TimeSpan Took)> SwitchAsync(TabList tabs, LookupClock clock)
     {
-        Stopwatch watch = Stopwatch.StartNew();
-        string outcome;
-        try
-        {
-            Answer answer = await FrameCommand.SwitchAsync(tabs, tabs.Current!, "#x", layer: null, profile: null, Ct);
-            outcome = answer.Line + " exit " + answer.Code;
-        }
-        catch (TimeoutException)
-        {
-            outcome = "timeout";
-        }
+        string outcome = await clock.RunAsync(
+            async () =>
+            {
+                try
+                {
+                    Answer answer = await FrameCommand.SwitchAsync(tabs, tabs.Current!, "#x", layer: null, profile: null, clock, Ct);
+                    return answer.Line + " exit " + answer.Code;
+                }
+                catch (TimeoutException)
+                {
+                    return "timeout";
+                }
+            },
+            Ct);
 
-        return (outcome, watch.Elapsed);
+        return (outcome, clock.Ended);
     }
+
+    // The time a lookup took lies in the window of a lookup that waited out its wait, on a page of the frames given.
+    private static void InWindow(TimeSpan took, int frames) =>
+        Assert.InRange(took, FrameLookupWindow.Least, FrameLookupWindow.Of(frames));
 
     // The frame element's frame is in the frames of the page but went: it matched, and went, on every look. Its load is
     // never waited for (it would never come; here the wait ends only with the test), so it is looked for again at once
@@ -114,11 +114,11 @@ public sealed class FrameLookupDeadlineTests
         IFrame[] frames = [(IFrame)page.Frame.Self, went];
         Holds(page, frames, [Element(() => Task.FromResult<IFrame?>(went))]);
 
-        (string outcome, TimeSpan took) = await SwitchAsync(tabs);
+        (string outcome, TimeSpan took) = await SwitchAsync(tabs, new LookupClock());
 
         Assert.Equal("timeout", outcome);
         Assert.Equal(0, Volatile.Read(ref loads));
-        Assert.True(took < FrameLookupWindow.Of(frames.Length), took.ToString());
+        InWindow(took, frames.Length);
         Assert.Null(tabs.FrameOf(tabs.Current!));
     }
 
@@ -131,9 +131,10 @@ public sealed class FrameLookupDeadlineTests
         IFrame later = Child(page, detached: false);
         Holds(page, [(IFrame)page.Frame.Self], [Element(() => Task.FromResult<IFrame?>(later))]);
 
-        (string outcome, _) = await SwitchAsync(tabs);
+        (string outcome, TimeSpan took) = await SwitchAsync(tabs, new LookupClock());
 
         Assert.Equal("timeout", outcome);
+        InWindow(took, 1);
         Assert.Null(tabs.FrameOf(tabs.Current!));
     }
 
@@ -144,12 +145,13 @@ public sealed class FrameLookupDeadlineTests
     public async Task Switch_SlowFrameElements_EndByTheEndOfTheWaitWithATimeoutAsync()
     {
         (TabList tabs, FakePage page) = Started();
+        LookupClock clock = new();
         IFrame[] frames = [(IFrame)page.Frame.Self];
-        Holds(page, frames, [.. Enumerable.Range(0, 4).Select(_ => Element(async () => await NoFrameLaterAsync()))]);
+        Holds(page, frames, [.. Enumerable.Range(0, 4).Select(_ => Element(async () => await NoFrameLaterAsync(clock)))]);
 
-        (string outcome, TimeSpan took) = await SwitchAsync(tabs);
+        (string outcome, TimeSpan took) = await SwitchAsync(tabs, clock);
 
         Assert.Equal("timeout", outcome);
-        Assert.True(took < FrameLookupWindow.Of(frames.Length), took.ToString());
+        InWindow(took, frames.Length);
     }
 }

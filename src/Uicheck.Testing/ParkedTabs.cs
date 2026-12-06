@@ -13,6 +13,27 @@ namespace Uicheck.Testing;
 internal static class ParkedTabs
 {
     /// <summary>
+    /// Registers the engine the check of a frame asks with (see <see cref="FrameReach"/>) with
+    /// the driver of the test, as the host does with its own: once for the driver, before its
+    /// first context. A driver that refuses it fails the test: no frame could be checked, so none
+    /// would be read.
+    /// </summary>
+    /// <param name="test">The test, whose driver is up.</param>
+    /// <returns>The task of the registration.</returns>
+    internal static async Task RegisterAsync(ParkedTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        try
+        {
+            await FrameReach.RegisterAsync(test.Playwright).ConfigureAwait(false);
+        }
+        catch (PlaywrightException)
+        {
+            throw ParkedSite.Failed("frame check refused by the driver");
+        }
+    }
+
+    /// <summary>
     /// Starts the tabs of a test on its page: the pages the context opens from now on are tabs.
     /// </summary>
     /// <param name="context">The context of the test.</param>
@@ -115,7 +136,7 @@ internal static class ParkedTabs
         CancellationToken cancellationToken)
     {
         return FrameCommand.Usage(args) ?? await FrameCommand
-            .SwitchAsync(tabs, CurrentTab(tabs), args[0], site.Layer, site.Profile, cancellationToken)
+            .SwitchAsync(tabs, CurrentTab(tabs), args[0], site.Layer, site.Profile, TimeProvider.System, cancellationToken)
             .ConfigureAwait(false);
     }
 

@@ -113,7 +113,7 @@ public sealed class FramesCommand : BrowserCommand
         try
         {
             if (frame.ParentFrame is { } parent
-                && await FrameScope.AccessAsync(parent, FrameCommand.Bound(listing.Start), cancellationToken).ConfigureAwait(false)
+                && await FrameScope.AccessAsync(parent, FrameCommand.Bound(listing.Start), TimeProvider.System, cancellationToken).ConfigureAwait(false)
                     is FrameAccess.Readable)
             {
                 shown = await AttributesAsync(frame, listing, cancellationToken).ConfigureAwait(false);
@@ -147,7 +147,7 @@ public sealed class FramesCommand : BrowserCommand
         }
         finally
         {
-            await FrameCommand.LetGoAsync(element, listing.Start).ConfigureAwait(false);
+            await FrameCommand.LetGoAsync(element, listing.Start, TimeProvider.System).ConfigureAwait(false);
         }
     }
 
