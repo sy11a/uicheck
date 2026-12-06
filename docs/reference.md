@@ -606,11 +606,13 @@ bad id).
 | 4 | Timeout or busy: a command timed out, the host queue was busy for more than 5 s, the site did not answer in time. |
 
 A host that is stopping (`uicheck stop`, or its idle time is up) takes no new command: a command that reaches it
-then is answered `host leaving: run the command again` (exit 3) and did not run. The command line waits up to 15 s
-for that host to be gone and sends the command once more, to a new host; the answer of that second try is the
-answer. A stopping host answers the commands it still serves and closes their connections after 3 s at most; the
-start of the browser driver, the close of the browser on a restart and the end of the driver each have a bound of
-their own.
+then is answered `host leaving: run the command again` (exit 3) and did not run. It keeps answering so until its
+browser has closed. The command line waits up to 15 s for that host to be gone and sends the command once more, to a
+new host; the answer of that second try is the answer. A stopping host answers the commands it still serves and
+closes their connections after 3 s at most; the start of the browser driver, the close of the browser on a restart
+and the end of the driver each have a bound of their own. A driver whose end or start outlived its bound stays
+counted until it returns; while more than 2 are counted, no new driver starts and a command that needs the browser
+answers `browser not started` (exit 3).
 
 ### Step reason words (`why`)
 
