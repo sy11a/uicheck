@@ -605,6 +605,13 @@ bad id).
 | 3 | Site or host unavailable: login expired, site unreachable, browser missing, no profile, the current tab or the tab named closed, a frame on another origin, a frame the browser gives no access to. |
 | 4 | Timeout or busy: a command timed out, the host queue was busy for more than 5 s, the site did not answer in time. |
 
+A host that is stopping (`uicheck stop`, or its idle time is up) takes no new command: a command that reaches it
+then is answered `host leaving: run the command again` (exit 3) and did not run. The command line waits up to 15 s
+for that host to be gone and sends the command once more, to a new host; the answer of that second try is the
+answer. A stopping host answers the commands it still serves and closes their connections after 3 s at most; the
+start of the browser driver, the close of the browser on a restart and the end of the driver each have a bound of
+their own.
+
 ### Step reason words (`why`)
 
 Each non-pass step carries one word; its class decides what `check run` does. Words marked "check" are produced
@@ -1052,7 +1059,8 @@ into the page has a limit (the time left of the command's own wait, or 10 s).
   a body that came and is not JSON), and no expectation passes on it.
 - `cache` answers `timeout: cache` (exit 4). `cache clear` gives up after 10 s with `timeout: cache`: no fresh
   context is opened and the session keeps its context and login; part of the browser cache may already be cleared.
-- `open` still answers; it leaves out the build it could not read.
+- `open` still answers; it leaves out the build it could not read. A navigation the browser driver does not end
+  within its 30 s and 5 s more answers `site timeout: <origin>` (exit 4).
 
 ## 9. Dashboards (`acuui`)
 
