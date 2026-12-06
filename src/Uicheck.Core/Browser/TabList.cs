@@ -37,6 +37,10 @@ public sealed partial class TabList
     // The value of a claimed page in the table of the claims.
     private static readonly object _claim = new();
 
+    // The time a held page without an opener is held at most while a making of the core's own is
+    // abandoned: the time of one making.
+    private static readonly TimeSpan _orphanHold = BrowserCommand.ReopenTimeout;
+
     private readonly Lock _gate = new();
     private readonly TabHooks _hooks;
     private readonly List<TabNote> _notes = [];
@@ -54,7 +58,8 @@ public sealed partial class TabList
     private readonly ConditionalWeakTable<IPage, object> _followed = [];
 
     // The held pages that came without an opener that is open: while a making of the core's own
-    // is abandoned (see Abandon), one of them may be its page, so they stay held. Under the gate.
+    // is abandoned (see Abandon), one of them may be its page, so they stay held, each until
+    // _orphanHold after it came (see Expire). Under the gate.
     private readonly HashSet<IPage> _orphans = [with(ReferenceEqualityComparer.Instance)];
 
     // The open tabs in the order they came: an array that is replaced, never changed in place.
@@ -69,7 +74,8 @@ public sealed partial class TabList
     private int _next = 1;
     private int _making;
 
-    // The makings of a page nobody waits for any more whose page has not come yet. Under the gate.
+    // The makings of a page nobody waits for any more that have not ended yet: each is counted
+    // until its page comes or the making fails, however late. Under the gate.
     private int _abandoned;
     private int _dropped;
     private int _refused;
@@ -82,14 +88,31 @@ public sealed partial class TabList
 
 
     /// <summary>
-    /// Starts the tabs of a context.
+    /// Starts the tabs of a context, on the clock of the system.
     /// </summary>
     /// <param name="hooks">What the list calls when its pages do something.</param>
     public TabList(TabHooks hooks)
+        : this(hooks, TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Starts the tabs of a context.
+    /// </summary>
+    /// <param name="hooks">What the list calls when its pages do something.</param>
+    /// <param name="time">
+    /// The clock of the makings of a page and of the holds of the pages that come meanwhile.
+    /// </param>
+    public TabList(TabHooks hooks, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(hooks);
+        ArgumentNullException.ThrowIfNull(time);
         _hooks = hooks;
+        Time = time;
     }
+
+    // The clock of the makings of a page and of the holds of the pages that come meanwhile.
+    internal TimeProvider Time { get; }
 
     /// <summary>
     /// The current tab; null when there is none (it went, and no tab was made current since).
@@ -223,9 +246,23 @@ public sealed partial class TabList
     // added as a tab (see Appeared).
     internal void Follow(IPage page) => _followed.AddOrUpdate(page, _claim);
 
+    // A followed page closed (the page of the probe of the login, or a page it opened), however
+    // late its close ended: its claim goes, as a page that closed never comes again, and its late
+    // network events are dropped as those of a page that went. A page whose close never ends stays
+    // claimed. The handler of the Close event of the page; never throws.
+    internal void Unfollowed(IPage page)
+    {
+        lock (_gate)
+        {
+            _ = _claimed.Remove(page);
+            _gonePages.AddOrUpdate(page, _claim);
+        }
+    }
+
     // A making of a page of the core's own that nobody waits for any more, and whose page has not
-    // come, goes on alone: until it ends (Abandoned), a page that comes without an opener may be
-    // its page, so it is held, never added as a tab (and never takes a place of the cap).
+    // come, goes on alone: until it ends (Abandoned), however late, a page that comes without an
+    // opener may be its page, so it is held, never added as a tab (and never takes a place of the
+    // cap), for _orphanHold at most.
     internal void Abandon()
     {
         lock (_gate)
@@ -265,7 +302,8 @@ public sealed partial class TabList
     }
 
     // Releases the held pages once no making is left: each becomes a tab of the site or goes (see
-    // EndMaking). While a making is abandoned, a page that came without an opener stays held.
+    // EndMaking). While a making is abandoned, a page that came without an opener stays held until
+    // its hold is up (see Expire).
     private void Release()
     {
         IPage[] held;
@@ -318,6 +356,25 @@ public sealed partial class TabList
         Signal();
     }
 
+    // A held page without an opener is held _orphanHold at most: then it is held no longer for an
+    // abandoned making, and is released once no making is left (see Release).
+    private void Expire(IPage page) => HandOver.Observe(ExpireAsync(page));
+
+    // The hold of a held page without an opener (see Expire).
+    private async Task ExpireAsync(IPage page)
+    {
+        await Task.Delay(_orphanHold, Time, CancellationToken.None).ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (!_orphans.Remove(page))
+            {
+                return;
+            }
+        }
+
+        Release();
+    }
+
     // A page came in the context: the handler of the page event, on the thread of the events.
     // A page the core claimed, or one known already, is left alone, and so is a page a page of the
     // core's own opened (its opener's event decides it, see TabMaking); while the core makes a
@@ -330,6 +387,7 @@ public sealed partial class TabList
         Opener opener = OpenerOf(page);
         (Tab Tab, Tab? Victim)? added = null;
         bool refuse = false;
+        bool orphaned = false;
         lock (_gate)
         {
             if (_detached || _claimed.TryGetValue(page, out _) || IsKnown(page))
@@ -348,9 +406,11 @@ public sealed partial class TabList
                 return;
             }
 
-            if (_making > 0 || (opener is Opener.None && _abandoned > 0))
+            bool orphan = opener is Opener.None;
+            if (_making > 0 || (orphan && _abandoned > 0))
             {
-                refuse = !HoldPage(page, main, document, orphan: opener is Opener.None);
+                refuse = !HoldPage(page, main, document, orphan);
+                orphaned = orphan && !refuse;
             }
             else
             {
@@ -361,6 +421,11 @@ public sealed partial class TabList
         if (refuse)
         {
             CloseQuietly(page);
+        }
+
+        if (orphaned)
+        {
+            Expire(page);
         }
 
         if (added is { } tab)

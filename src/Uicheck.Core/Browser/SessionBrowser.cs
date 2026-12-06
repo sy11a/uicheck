@@ -35,7 +35,7 @@ public sealed class SessionBrowser : ISessionBrowser
             Mark = () => session.Mark,
             Navigated = (tab, url, sequence) => Navigated(tab, url, sequence),
             Emptied = () => PageGone(),
-        });
+        }, session.Context.Time);
     }
 
     /// <summary>

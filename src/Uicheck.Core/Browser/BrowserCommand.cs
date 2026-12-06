@@ -483,8 +483,8 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         // The page of the probe is the core's own: it is claimed in the window of its making,
         // and never becomes a tab; nor does a page it opens, which is closed as it comes. A page
         // whose making the probe stopped waiting for is let go when it comes: the window of its
-        // making goes with it. A page whose close the probe gave up stays claimed. Without tabs
-        // the probe closes such a page itself.
+        // making goes with it. A page whose close the probe gave up stays claimed, never a tab,
+        // until it closes: then its claim goes. Without tabs the probe closes such a page itself.
         TabMaking? window = (browser as SessionBrowser)?.Tabs.BeginMaking();
         Action<Task<IPage>>? abandoned = null;
         if (window is { } open)

@@ -231,7 +231,7 @@ public sealed class TabCommand : BrowserCommand
             return new Answer("tab " + tab.Id + " is the last tab: stop ends the session", ExitCode.Usage);
         }
 
-        await ClosePageAsync(tab.Page, cancellationToken).ConfigureAwait(false);
+        await ClosePageAsync(tab.Page, tabs.Time, cancellationToken).ConfigureAwait(false);
         string after = wasCurrent
             ? "no current tab: open tabs " + TabAnswers.Ids(tabs.Open) + ", switch with tab <n>"
             : "current " + (tabs.Current?.Id ?? "none");
@@ -250,7 +250,7 @@ public sealed class TabCommand : BrowserCommand
             IPage page;
             try
             {
-                page = await made.WaitAsync(ReopenTimeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+                page = await made.WaitAsync(ReopenTimeout, tabs.Time, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
             {
@@ -268,14 +268,15 @@ public sealed class TabCommand : BrowserCommand
         }
     }
 
-    // Closes a page and waits for it the close timeout of the commands at most, or until the
-    // token stops the wait; the close goes on alone after it, its failure read when it comes.
-    private static async Task ClosePageAsync(IPage page, CancellationToken cancellationToken)
+    // Closes a page and waits for it the close timeout of the commands at most, on the clock
+    // given, or until the token stops the wait; the close goes on alone after it, its failure read
+    // when it comes.
+    private static async Task ClosePageAsync(IPage page, TimeProvider time, CancellationToken cancellationToken)
     {
         Task close = page.CloseAsync();
         try
         {
-            await close.WaitAsync(CloseTimeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            await close.WaitAsync(CloseTimeout, time, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {

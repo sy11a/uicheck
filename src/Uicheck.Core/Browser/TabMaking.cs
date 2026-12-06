@@ -39,7 +39,9 @@ public sealed class TabMaking : IDisposable
     /// depth. Such a page is claimed as its opener reports it: it records nothing, counts for no
     /// cap, and stays open, so the pages it opens in turn are reported by it too, until the window
     /// ends; then every one of them is closed, without a wait. A page reported after the window
-    /// ended is let go (claimed and closed, a tab of it dropped unsaid) as it comes.
+    /// ended is let go (claimed and closed, a tab of it dropped unsaid) as it comes. Once one of
+    /// these pages closed, however late its close ended, its claim goes; a page whose close never
+    /// ends stays claimed, is never a tab, and the popups it reports are still its own.
     /// </summary>
     /// <param name="page">The page the core made.</param>
     public void ClaimWithPopups(IPage page)
@@ -82,9 +84,10 @@ public sealed class TabMaking : IDisposable
     /// The context may have reported the page already, so it is held in the window: the window
     /// stays open until the making ends and the page is let go (claimed and closed), so it never
     /// becomes a tab. The window stays open the close timeout at most; the pages of the site held
-    /// in it become tabs when it ends. From then on the making is abandoned: a page that comes
-    /// without an opener may be its page and is held, never a tab, until the making ends or the
-    /// time of a reopen is up; a page that comes later still is let go when it comes.
+    /// in it become tabs when it ends. From then on the making is abandoned until it ends, however
+    /// late: a page that comes without an opener may be its page and is held, never a tab, until
+    /// the making ends or the time of a reopen since the page came is up; the page of the making
+    /// is let go when it comes. The waits run on the clock of the list.
     /// </summary>
     /// <param name="made">The making of the page.</param>
     internal void LetGo(Task<IPage> made) => HandOver.Observe(LetGoAsync(made));
@@ -95,7 +98,7 @@ public sealed class TabMaking : IDisposable
         try
         {
             _list.Discard(await made
-                .WaitAsync(BrowserCommand.CloseTimeout, TimeProvider.System, CancellationToken.None)
+                .WaitAsync(BrowserCommand.CloseTimeout, _list.Time, CancellationToken.None)
                 .ConfigureAwait(false));
             return;
         }
@@ -109,34 +112,27 @@ public sealed class TabMaking : IDisposable
             Dispose();
         }
 
+        // The making stays abandoned until it ends: its page, however late, is let go as it comes,
+        // never listed. A making that fails lets nothing go; the session's end fails it.
         IPage? late = null;
         try
         {
-            late = await made
-                .WaitAsync(BrowserCommand.ReopenTimeout, TimeProvider.System, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            // The making goes on past the time of a reopen: its page is let go when it comes.
+            late = await made.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
             _list.Abandoned(late);
         }
-
-        if (late is not null)
-        {
-            return;
-        }
-
-        _list.Discard(await made.WaitAsync(CancellationToken.None).ConfigureAwait(false));
     }
 
-    // Follows the popups of a page of the core's own (see ClaimWithPopups). The handler runs on the
-    // thread of the events of the browser and never throws: the claim and the let-go touch the
-    // list under its gate, and a close goes on alone.
-    private void Follow(IPage page) => page.Popup += (_, popup) => Popped(popup);
+    // Follows the popups of a page of the core's own, and its close (see ClaimWithPopups). The
+    // handlers run on the thread of the events of the browser and never throw: the claim and the
+    // let-go touch the list under its gate, and a close goes on alone.
+    private void Follow(IPage page)
+    {
+        page.Popup += (_, popup) => Popped(popup);
+        page.Close += (_, closed) => _list.Unfollowed(closed);
+    }
 
     // A page of the core's own opened a popup: claimed and followed while the window is open, let
     // go once it ended.
