@@ -960,8 +960,9 @@ name below it. A frame at the top of the page costs nothing: only a command in a
 within the time a page call may take. A frame with `sandbox="allow-same-origin"` on the page's origin is read.
 
 The origin is checked before a command and again after its wait and its read: a frame that moved to another origin
-meanwhile answers `frame cross-origin: <addr>` (exit 3) and no value. A `shot` writes its picture only when its
-answer is exit 0: a shot refused there, or whose tab closed meanwhile, leaves no file.
+meanwhile answers `frame cross-origin: <addr>` (exit 3) and no value. A `shot` judges the frame it took its picture
+in, whatever frame is current by then, and writes its picture only when its answer is exit 0: a shot refused there,
+or whose tab closed meanwhile, leaves no file.
 
 ### `frames`
 
