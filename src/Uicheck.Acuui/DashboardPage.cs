@@ -79,15 +79,6 @@ internal static class DashboardPage
         }
         """;
 
-    // The URL the document of the page was loaded with: a change of the history in place does
-    // not change it. One character beyond the bound is kept, so a longer URL is told apart.
-    private const string NavigationScript = """
-        () => {
-          const entry = performance.getEntriesByType('navigation')[0];
-          return entry && typeof entry.name === 'string' ? entry.name.slice(0, MAX_URL) : null;
-        }
-        """;
-
     // The widgets of the dashboard: every element of the container whose id is
     // DashboardWidget-<GUID>, in the order of the page; one whose id holds no GUID is counted and
     // skipped. For each one: the GUID as found, the title of its caption element
@@ -200,21 +191,28 @@ internal static class DashboardPage
     // The longest URL of the navigation entry the layer reads.
     private const int MaxUrl = 4096;
 
+    // The head of the answer of a screen that is not ready, and the tail of one whose document
+    // was not checked.
+    private const string NotReadyHead = "screen not ready: ";
+    private const string NotCheckedTail = " document not checked: open it again";
+
     /// <summary>
     /// Waits until the dashboard of the page is ready, within the bound of the layer: the page
     /// shows it built (<see cref="ReadyScript"/>), none of its requests is on its way, and its
     /// text holds still over three reads 150 ms apart with none of its requests on its way after.
     /// When a rule fails the wait starts over at the first. A page that leaves the page of the
     /// dashboards has nothing to wait for; a page on it whose dashboard the watch no longer knows
-    /// is never ready (<see cref="NotIdentified"/>); a closed page fails the command as it does on
-    /// a screen.
+    /// is never ready (<see cref="NotIdentified"/>); a page whose document must be checked before
+    /// its count is used, and cannot be, is never ready (<see cref="NotChecked"/>); a closed page
+    /// fails the command as it does on a screen.
     /// </summary>
     /// <param name="page">The page of the dashboard.</param>
     /// <param name="watch">The watch of the page.</param>
     /// <param name="site">The base URL of the site.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>Null when the dashboard is ready, or the page left the page of the dashboards;
-    /// the not-identified answer, or the not-ready answer when the bound passed first.</returns>
+    /// the not-identified answer; the not-checked answer; or the not-ready answer when the bound
+    /// passed first.</returns>
     public static async Task<Answer?> ReadyAsync(IPage page, DashboardWatch watch, Uri site, CancellationToken cancellationToken)
     {
         (Answer? answer, bool unnamed) = await WaitAsync(page, watch, site, TimeProvider.System.GetTimestamp(), cancellationToken)
@@ -245,6 +243,7 @@ internal static class DashboardPage
         ArgumentNullException.ThrowIfNull(watch);
         ArgumentNullException.ThrowIfNull(site);
         DashboardIdentity? shown = watch.Identity;
+        Missed missed = new();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -268,18 +267,57 @@ internal static class DashboardPage
                     break;
             }
 
-            switch (await RoundAsync(page, watch, start, cancellationToken).ConfigureAwait(false))
+            Round round = await RoundAsync(page, watch, start, missed, cancellationToken).ConfigureAwait(false);
+            if (round is Round.Ready)
             {
-                case true:
-                    return (null, false);
-                case null when watch.Stopped || page.IsClosed:
-                    continue;
-                case null:
-                    return (NotReady(shown), false);
-                default:
-                    continue;
+                return (null, false);
+            }
+
+            if (Ended(round, page, watch, shown, missed) is { } answer)
+            {
+                return (answer, false);
             }
         }
+    }
+
+    // The answer a round that did not end ready gives the wait; null when the wait goes on. A
+    // closed page goes on to the close. A bound that passed while the check of the document that
+    // this wait tried and did not get a URL for is still due answers that the document was not
+    // checked; a check the wait never came to (a dashboard that never built) leaves the answer
+    // not ready.
+    private static Answer? Ended(Round round, IPage page, DashboardWatch watch, DashboardIdentity? shown, Missed missed)
+    {
+        if (round is Round.Again || watch.Stopped || page.IsClosed)
+        {
+            return null;
+        }
+
+        bool tried = watch.NeedsCheck(out long navigations) && missed.Navigations == navigations;
+        return round is Round.Unchecked || tried ? NotChecked(shown) : NotReady(shown);
+    }
+
+    // The check of the document a wait tried and did not get a usable URL for: the navigations
+    // the watch had seen when it was due; null while the wait missed none.
+    private sealed class Missed
+    {
+        public long? Navigations { get; set; }
+    }
+
+    // How a round of the rules, or one of its steps, ends.
+    private enum Round
+    {
+        // The dashboard is ready, or the step passed.
+        Ready,
+
+        // A rule failed: the wait starts over at the first.
+        Again,
+
+        // The bound passed.
+        Bound,
+
+        // A check of the document is due and cannot pass: the document has no navigation entry,
+        // or one the layer does not take.
+        Unchecked,
     }
 
     // Where the page stands before a round of the rules.
@@ -326,15 +364,31 @@ internal static class DashboardPage
     /// </summary>
     /// <param name="dashboard">The dashboard; null when the page showed none the layer knew.</param>
     /// <returns>The answer, exit code 4.</returns>
-    public static Answer NotReady(DashboardIdentity? dashboard)
+    public static Answer NotReady(DashboardIdentity? dashboard) => AcuuiLayer.NotReady(NameOf(dashboard));
+
+    /// <summary>
+    /// The answer of a dashboard whose document the layer must check before it trusts its count,
+    /// when that check cannot pass: after a change of the address in place, the document has no
+    /// navigation entry, or one the layer does not take (longer than 4,096 characters, or no
+    /// absolute URL), or the bound passed while a check the wait tried and did not get a URL for
+    /// was still due. The dashboard is named as in
+    /// <see cref="NotReady"/> (<c>screen not ready: DB000031 document not checked: open it again</c>);
+    /// an open loads a new document, which the layer sees begin.
+    /// </summary>
+    /// <param name="dashboard">The dashboard; null when the page showed none the layer knew.</param>
+    /// <returns>The answer, exit code 4.</returns>
+    public static Answer NotChecked(DashboardIdentity? dashboard) =>
+        new(NotReadyHead + NameOf(dashboard) + NotCheckedTail, ExitCode.Timeout);
+
+    // The name of a dashboard in an answer: its screen id when one is known, else its GUID.
+    private static string NameOf(DashboardIdentity? dashboard)
     {
-        string name = dashboard switch
+        return dashboard switch
         {
             { Screen: { } screen } when ScreenAddress.IsScreenId(screen) => screen,
             { } known => "dashboard " + known.Guid.ToString("D", CultureInfo.InvariantCulture),
             null => "dashboard",
         };
-        return AcuuiLayer.NotReady(name);
     }
 
     // Where the page stands. A page that closed since the caller looked clears its identity.
@@ -354,73 +408,105 @@ internal static class DashboardPage
         return onPage ? Standing.Unnamed : Standing.Left;
     }
 
-    // Tells whether the count of the watch may be used: true when it may; false when the wait
-    // starts over; null when the bound passed. A change in place that landed on the page of the
-    // dashboards may be a document the browser restored with no request: the URL the document was
-    // loaded with must name the document the watch saw begin first, and a check that did not
-    // settle is asked again while the bound lasts. A count that may miss requests begun before
+    // Tells whether the count of the watch may be used: ready when it may; again when the wait
+    // starts over; unchecked when a check of the document is due that cannot pass; bound when the
+    // bound passed. A change in place that landed on the page of the dashboards may be a document
+    // the browser restored with no request: the URL the document was loaded with must name the
+    // document the watch saw begin first, and a check that did not settle is asked again while
+    // the bound lasts. A count that may miss requests begun before
     // the watch listened never makes the dashboard ready: the wait goes on until the watch sees a
     // new document, or the bound.
-    private static async Task<bool?> CountUsableAsync(IPage page, DashboardWatch watch, long start, CancellationToken cancellationToken)
+    private static async Task<Round> CountUsableAsync(
+        IPage page,
+        DashboardWatch watch,
+        long start,
+        Missed missed,
+        CancellationToken cancellationToken)
     {
-        if (await DocumentCheckedAsync(page, watch, start, cancellationToken).ConfigureAwait(false) is not true and var document)
+        if (await DocumentCheckedAsync(page, watch, start, missed, cancellationToken).ConfigureAwait(false) is not Round.Ready and var document)
         {
             return document;
         }
 
         if (watch.IsTrusted())
         {
-            return true;
+            return Round.Ready;
         }
 
         if (Left(start) is not { } untrusted)
         {
-            return false;
+            return Round.Again;
         }
 
         await Task.Delay(untrusted < _drainSlice ? untrusted : _drainSlice, TimeProvider.System, cancellationToken)
             .ConfigureAwait(false);
-        return false;
+        return Round.Again;
     }
 
-    // Checks the document the page shows when a check is due (see CountUsableAsync): true when
-    // none is due or it passed; false when it did not settle or found another document; null
-    // when the bound passed.
-    private static async Task<bool?> DocumentCheckedAsync(IPage page, DashboardWatch watch, long start, CancellationToken cancellationToken)
+    // Checks the document the page shows when a check is due (see CountUsableAsync): ready when
+    // none is due or it passed; again when the entry was not read, or the check found another
+    // document, or the watch saw a navigation meanwhile; unchecked when the document has no entry
+    // the layer takes, so the check can never pass; bound when the bound passed. A read that gave
+    // no URL the check takes, read or not, is noted in missed.
+    private static async Task<Round> DocumentCheckedAsync(
+        IPage page,
+        DashboardWatch watch,
+        long start,
+        Missed missed,
+        CancellationToken cancellationToken)
     {
         if (!watch.NeedsCheck(out long seen))
         {
-            return true;
+            return Round.Ready;
         }
 
         if (Left(start) is not { } left)
         {
-            return null;
+            return Round.Bound;
         }
 
-        if (watch.Check(await NavigationUrlAsync(page, left, cancellationToken).ConfigureAwait(false), seen))
+        (Uri? loaded, bool read) = await EntryAsync(page, left, cancellationToken).ConfigureAwait(false);
+        if (watch.Check(loaded, seen))
         {
-            return true;
+            return Round.Ready;
+        }
+
+        if (loaded is null)
+        {
+            missed.Navigations = seen;
+        }
+
+        // The browser answered, and its answer is no URL the check takes: the same document gives
+        // the same answer on every read. A navigation since the read makes the answer stale.
+        if (loaded is null && read && watch.NeedsCheck(out long now) && now == seen)
+        {
+            return Round.Unchecked;
         }
 
         await Task.Delay(AcuuiLayer.ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        return false;
+        return Round.Again;
     }
 
-    // One round of the rules: true when the dashboard is ready, false when a rule failed and the
-    // wait starts over, null when the bound passed. The round ends ready only when the watch
+    // One round of the rules: ready when the dashboard is ready, again when a rule failed and the
+    // wait starts over, bound when the bound passed, unchecked when a check of the document is due
+    // that cannot pass (see DocumentCheckedAsync). The round ends ready only when the watch
     // changed nothing since it began (no navigation of the main frame, recovery, check or
     // forgetting) and still holds a checked, trusted dashboard with no request on its way: a
     // change in the middle of the round (a document restored in place under the quiet reads)
     // starts it over.
-    private static async Task<bool?> RoundAsync(IPage page, DashboardWatch watch, long start, CancellationToken cancellationToken)
+    private static async Task<Round> RoundAsync(
+        IPage page,
+        DashboardWatch watch,
+        long start,
+        Missed missed,
+        CancellationToken cancellationToken)
     {
         long generation = watch.Generation;
 
         // The DOM rule.
         if (Left(start) is not { } left)
         {
-            return null;
+            return Round.Bound;
         }
 
         try
@@ -440,18 +526,18 @@ internal static class DashboardPage
         }
         catch (TimeoutException)
         {
-            return null;
+            return Round.Bound;
         }
         catch (PlaywrightException) when (!page.IsClosed)
         {
             // The page went to another document in the wait, or its script failed: asked again
             // while the bound lasts.
             await Task.Delay(AcuuiLayer.ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-            return false;
+            return Round.Again;
         }
 
         // The count.
-        if (await CountUsableAsync(page, watch, start, cancellationToken).ConfigureAwait(false) is not true and var usable)
+        if (await CountUsableAsync(page, watch, start, missed, cancellationToken).ConfigureAwait(false) is not Round.Ready and var usable)
         {
             return usable;
         }
@@ -461,12 +547,16 @@ internal static class DashboardPage
         if (pending > 0)
         {
             await DrainedAsync(drained, expiry, start, cancellationToken).ConfigureAwait(false);
-            return false;
+            return Round.Again;
         }
 
         // The quiet rule, then the state of the watch as one snapshot.
-        bool? quiet = await QuietAsync(page, watch, start, cancellationToken).ConfigureAwait(false);
-        return quiet is true ? watch.Settled(generation) : quiet;
+        return await QuietAsync(page, watch, start, cancellationToken).ConfigureAwait(false) switch
+        {
+            true => watch.Settled(generation) ? Round.Ready : Round.Again,
+            false => Round.Again,
+            null => Round.Bound,
+        };
     }
 
     // The time left of the bound; null when it passed.
@@ -571,7 +661,8 @@ internal static class DashboardPage
 
     /// <summary>
     /// The URL the document of the page was loaded with, from its navigation entry: it keeps the
-    /// query a page dropped in place afterwards.
+    /// query a page dropped in place afterwards. It is read in a world of its own
+    /// (<see cref="NavigationEntry"/>), where no script of the page redefines what the read calls.
     /// </summary>
     /// <param name="page">The page.</param>
     /// <param name="wait">The time the page may take to answer.</param>
@@ -579,27 +670,34 @@ internal static class DashboardPage
     /// <returns>The URL; null when the page did not answer in time, has no entry, or answered beyond the bound.</returns>
     public static async Task<Uri?> NavigationUrlAsync(IPage page, TimeSpan wait, CancellationToken cancellationToken)
     {
+        (Uri? url, _) = await EntryAsync(page, wait, cancellationToken).ConfigureAwait(false);
+        return url;
+    }
+
+    // The URL of the navigation entry as NavigationUrlAsync reads it, and whether the browser
+    // answered: an answer that is no URL the layer takes (no entry, one beyond the bound, or no
+    // absolute URL) is read; a read that failed or ran out of time is not. One character beyond
+    // the bound is read, so a longer URL is told apart.
+    private static async Task<(Uri? Url, bool Read)> EntryAsync(IPage page, TimeSpan wait, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(page);
+        if (wait <= TimeSpan.Zero)
+        {
+            return (null, false);
+        }
+
         string? url;
         try
         {
-            url = await PageCall
-                .BoundAsync(
-                    page.EvaluateAsync<string?>(
-                        NavigationScript.Replace(
-                            "MAX_URL",
-                            (MaxUrl + 1).ToString(CultureInfo.InvariantCulture),
-                            StringComparison.Ordinal)),
-                    wait,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            url = await NavigationEntry.ReadAsync(page, MaxUrl + 1, wait, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
-            return null;
+            return (null, false);
         }
 
-        return url is { Length: > 0 and <= MaxUrl } && Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed) ? parsed : null;
+        Uri? parsed = url is { Length: > 0 and <= MaxUrl } && Uri.TryCreate(url, UriKind.Absolute, out Uri? absolute) ? absolute : null;
+        return (parsed, true);
     }
 
     /// <summary>

@@ -83,7 +83,8 @@ internal sealed class DashboardWatches
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>Null when the dashboard is ready, or the page is not on the page of the
     /// dashboards; <see cref="NotIdentified"/> (exit 3) as soon as it is and the layer cannot
-    /// tell which dashboard it shows; the not-ready answer otherwise.</returns>
+    /// tell which dashboard it shows; the not-checked answer (<see cref="DashboardPage.NotChecked"/>)
+    /// when its document must be checked and cannot be; the not-ready answer otherwise.</returns>
     /// <remarks>
     /// One bound runs for the whole command: the reads that name the dashboard and the wait share
     /// it. A watch that loses the dashboard during the wait while the page stays on the page of

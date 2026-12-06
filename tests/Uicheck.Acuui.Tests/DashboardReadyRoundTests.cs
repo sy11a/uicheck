@@ -7,8 +7,10 @@ namespace Uicheck.Acuui.Tests;
 // The wait for a dashboard on a page without a browser: the dashboard is built at once and its text holds still, so only
 // the watch decides. A trusted dashboard with nothing on its way is ready; after its query dropped in place the document
 // is checked first. A document the navigation entry names that is not the one the watch saw begin, found before the
-// round or in the middle of its quiet reads, is never ready; a page on the page of the dashboards whose watch names no
-// dashboard answers not identified at once; a closed page fails the command as a closed screen does.
+// round or in the middle of its quiet reads, is never ready; so is a change in place to another dashboard whose entry
+// names that one. A document with no entry the layer takes answers not checked at once. A page on the page of the
+// dashboards whose watch names no dashboard answers not identified at once; a closed page fails the command as a closed
+// screen does.
 public sealed class DashboardReadyRoundTests
 {
     private const string G = "6f9619ff-8b86-d011-b42d-00c04fc964ff";
@@ -98,9 +100,10 @@ public sealed class DashboardReadyRoundTests
         Assert.False(watch.IsTrusted());
     }
 
-    // A navigation entry that cannot be read leaves the check due: the wait never ends ready.
+    // A document with no navigation entry cannot pass the check: the wait answers at once that the document was not
+    // checked, and the check stays due.
     [Fact]
-    public async Task ReadyAsync_AtTheBarePageWithNoEntry_IsNeverReadyAsync()
+    public async Task ReadyAsync_AtTheBarePageWithNoEntry_AnswersNotCheckedAtOnceAsync()
     {
         WatchPage page = WatchPage.Make();
         DashboardWatch watch = Watch(page);
@@ -108,10 +111,11 @@ public sealed class DashboardReadyRoundTests
         page.InPlace(Page);
         page.Entry = null;
 
-        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await ReadyWithinAsync(page, watch, _watched));
+        Answer? answer = await ReadyWithinAsync(page, watch, _readyBound);
 
+        Assert.Equal(DashboardPage.NotChecked(_a), answer);
         Assert.True(watch.NeedsCheck(out _));
-        Assert.True(page.Entries >= 2);
+        Assert.Equal(1, page.Entries);
     }
 
     // A settled, trusted dashboard; in the middle of the quiet reads the page lands on the bare page of the dashboards in
@@ -165,6 +169,70 @@ public sealed class DashboardReadyRoundTests
         Assert.Null(answer);
         Assert.Equal(6, page.Fingerprints);
         Assert.Equal(1, page.Entries);
+    }
+
+    // A settled, trusted dashboard; in the middle of the quiet reads the page names another dashboard in place, while the
+    // navigation entry still names the document the watch saw begin. The round of that change does not end ready: the
+    // document is checked first, after all three reads of that round, and only a fresh round after the check ends ready,
+    // with the other dashboard trusted.
+    [Fact]
+    public async Task ReadyAsync_AnotherDashboardInPlaceDuringTheQuietReads_IsReadyOnlyAfterTheCheckAsync()
+    {
+        WatchPage page = WatchPage.Make();
+        DashboardWatch watch = Watch(page);
+        page.NewDocument(Page + "?id=" + G);
+        page.Entry = Page + "?id=" + G;
+        int fingerprintsAtCheck = -1;
+        page.OnFingerprint = read =>
+        {
+            if (read is not 2)
+            {
+                return;
+            }
+
+            page.InPlace(Page + "?id=" + G2);
+        };
+        page.OnEntry = _ =>
+        {
+            fingerprintsAtCheck = page.Fingerprints;
+            return null;
+        };
+
+        Answer? answer = await ReadyWithinAsync(page, watch, _readyBound);
+
+        Assert.Null(answer);
+        Assert.Equal(1, page.Entries);
+        Assert.Equal(3, fingerprintsAtCheck);
+        Assert.Equal(6, page.Fingerprints);
+        Assert.Same(_b, watch.Identity);
+        Assert.True(watch.IsTrusted());
+        Assert.False(watch.NeedsCheck(out _));
+    }
+
+    // The same change in place to another dashboard, whose navigation entry names that dashboard: a document the watch
+    // did not see begin. The watch takes it untrusted, and the wait never ends ready.
+    [Fact]
+    public async Task ReadyAsync_AnotherDashboardInPlaceWhoseEntryNamesIt_IsNeverReadyAsync()
+    {
+        WatchPage page = WatchPage.Make();
+        DashboardWatch watch = Watch(page);
+        page.NewDocument(Page + "?id=" + G);
+        page.Entry = Page + "?id=" + G2;
+        page.OnFingerprint = read =>
+        {
+            if (read is not 2)
+            {
+                return;
+            }
+
+            page.InPlace(Page + "?id=" + G2);
+        };
+
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await ReadyWithinAsync(page, watch, _watched));
+
+        Assert.True(page.Entries >= 1);
+        Assert.Same(_b, watch.Identity);
+        Assert.False(watch.IsTrusted());
     }
 
     // The watch found another document at the bare page that names no dashboard: it names none, and the wait answers

@@ -76,8 +76,9 @@ internal sealed class DashboardWatch
     private string? _begun;
     private Guid? _begunDashboard;
 
-    // A change within the document landed on the page of the dashboards without naming one since
-    // the document shown was last checked against the one the watch saw begin.
+    // A change within the document landed on the page of the dashboards without naming one, or
+    // named another dashboard than the one shown, since the document shown was last checked
+    // against the one the watch saw begin.
     private bool _unchecked;
 
     // The identity a recovery took up from the one put aside; a forgetting puts it aside again.
@@ -362,8 +363,8 @@ internal sealed class DashboardWatch
 
     /// <summary>
     /// Tells whether the document the page shows must be read before the count is used: a change
-    /// within the document landed on the page of the dashboards without naming one since the last
-    /// check, and the watch trusts its count. A document the browser restores from its
+    /// within the document landed on the page of the dashboards without naming one, or named
+    /// another dashboard than the one shown, since the last check, and the watch trusts its count. A document the browser restores from its
     /// back/forward cache raises no request and looks the same, with the identity of the document
     /// before it.
     /// </summary>
@@ -600,7 +601,8 @@ internal sealed class DashboardWatch
     // identity while the URL stays on the page of the dashboards without naming a dashboard (the
     // query dropped or rewritten in place), puts it aside while the URL is off the page of the
     // dashboards, and starts the count over only when the dashboard changes, since the requests
-    // on their way belong to the one before.
+    // on their way belong to the one before. A change that stays on the page without naming a
+    // dashboard, or names another one, makes the check of the document due.
     private void Apply(string? url, long? navigations)
     {
         Uri? at = Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed) ? parsed : null;
@@ -664,12 +666,21 @@ internal sealed class DashboardWatch
             return Reset();
         }
 
+        return InPlace(at, guid, known);
+    }
+
+    // A change of the history of the page within its document, under the lock: gives back the
+    // drained signal to complete outside the lock when the count starts over.
+    private TaskCompletionSource? InPlace(Uri? at, Guid? guid, DashboardIdentity? known)
+    {
         // A change within the document that leaves it on the page of the dashboards without
-        // naming one keeps its identity, or takes up the one put aside; the document is checked
-        // before the count is used again. One that leaves the page puts the identity aside.
+        // naming one keeps its identity, or takes up the one put aside; one that names another
+        // dashboard than the identity takes that one. Either may be a document the browser
+        // restored with no request, so the document is checked before the count is used again.
+        // One that leaves the page puts the identity aside.
         DashboardIdentity? before = _identity ?? _parked;
         bool onPage = at is not null && _rules.IsPage(at);
-        if (guid is null && onPage)
+        if ((guid is null && onPage) || (guid is { } named && named != before?.Guid))
         {
             _unchecked = true;
         }

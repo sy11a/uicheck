@@ -2,8 +2,9 @@ using Xunit;
 
 namespace Uicheck.Acuui.Tests;
 
-// The document check of a dashboard watch. A change within the document that lands on the bare page of the dashboards
-// looks the same as a document the browser restored from its back/forward cache, which raises no request: before the
+// The document check of a dashboard watch. A change within the document that lands on the bare page of the dashboards,
+// or names another dashboard than the one shown, looks the same as a document the browser restored from its
+// back/forward cache, which raises no request: before the
 // count is used again, the URL the document was loaded with is checked against the document the watch saw begin. The
 // same dashboard passes; another document is taken as it is, untrusted and with the count started over; a URL not read,
 // or read before a later navigation, changes nothing and the check stays due. A watch that does not trust its count
@@ -232,6 +233,123 @@ public sealed class DashboardWatchCheckTests
         Assert.False(watch.NeedsCheck(out long navigations));
         Assert.True(watch.Check(new Uri(Page + "?id=" + G2), navigations));
         Assert.Null(watch.Identity);
+    }
+
+    // ---- a change in place that names another dashboard ----
+
+    // A started watch of a page that opened the document of dashboard G.
+    private static (WatchPage Page, DashboardWatch Watch) Begun()
+    {
+        WatchPage page = WatchPage.Make();
+        DashboardWatch watch = Make(page);
+        watch.Start();
+        page.NewDocument(Page + "?id=" + G);
+        return (page, watch);
+    }
+
+    // The page names another dashboard in place: it may be a document of that dashboard the browser restored with no
+    // request, so the document is checked before the count is used.
+    [Fact]
+    public void NeedsCheck_AfterAChangeInPlaceToAnotherDashboard_IsTrue()
+    {
+        (WatchPage page, DashboardWatch watch) = Begun();
+
+        page.InPlace(Page + "?id=" + G2);
+
+        Assert.True(watch.NeedsCheck(out long navigations));
+        Assert.Equal(watch.Navigations, navigations);
+        Assert.Same(_b, watch.Identity);
+        Assert.True(watch.IsTrusted());
+    }
+
+    // The document was loaded at the dashboard the watch saw begin: the change in place was the page's own, so the
+    // check passes and the other dashboard stays, trusted.
+    [Fact]
+    public void Check_AfterAChangeInPlaceToAnotherDashboard_OfTheDocumentTheWatchSawBegin_PassesAndKeepsTheOther()
+    {
+        (WatchPage page, DashboardWatch watch) = Begun();
+        page.InPlace(Page + "?id=" + G2);
+        _ = watch.NeedsCheck(out long navigations);
+
+        bool same = watch.Check(new Uri(Page + "?id=" + G), navigations);
+
+        Assert.True(same);
+        Assert.False(watch.NeedsCheck(out _));
+        Assert.Same(_b, watch.Identity);
+        Assert.True(watch.IsTrusted());
+    }
+
+    // The document was loaded at the other dashboard: a document the watch did not see begin, taken untrusted.
+    [Fact]
+    public void Check_AfterAChangeInPlaceToAnotherDashboard_OfADocumentOfThatDashboard_TakesItUntrusted()
+    {
+        (WatchPage page, DashboardWatch watch) = Begun();
+        page.InPlace(Page + "?id=" + G2);
+        _ = watch.NeedsCheck(out long navigations);
+        long generation = watch.Generation;
+
+        bool same = watch.Check(new Uri(Page + "?id=" + G2), navigations);
+
+        Assert.False(same);
+        Assert.False(watch.NeedsCheck(out _));
+        Assert.Same(_b, watch.Identity);
+        Assert.False(watch.IsTrusted());
+        Assert.NotEqual(generation, watch.Generation);
+    }
+
+    // A command read a URL that names another dashboard and gave it to the watch as a navigation: the check is due too.
+    [Fact]
+    public void NeedsCheck_AfterACommandSawAnotherDashboard_IsTrue()
+    {
+        (WatchPage _, DashboardWatch watch) = Begun();
+
+        watch.Navigated(Page + "?id=" + G2, watch.Navigations);
+
+        Assert.True(watch.NeedsCheck(out long navigations));
+        Assert.Same(_b, watch.Identity);
+        Assert.True(watch.Check(new Uri(Page + "?id=" + G), navigations));
+        Assert.Same(_b, watch.Identity);
+        Assert.True(watch.IsTrusted());
+    }
+
+    [Fact]
+    public void Check_AfterACommandSawAnotherDashboard_OfADocumentOfThatDashboard_TakesItUntrusted()
+    {
+        (WatchPage _, DashboardWatch watch) = Begun();
+        watch.Navigated(Page + "?id=" + G2, watch.Navigations);
+        _ = watch.NeedsCheck(out long navigations);
+
+        bool same = watch.Check(new Uri(Page + "?id=" + G2), navigations);
+
+        Assert.False(same);
+        Assert.Same(_b, watch.Identity);
+        Assert.False(watch.IsTrusted());
+    }
+
+    // A change in place back to the dashboard put aside names the dashboard the watch knows: nothing to check.
+    [Fact]
+    public void NeedsCheck_AfterAChangeInPlaceBackToTheDashboardPutAside_IsFalse()
+    {
+        (WatchPage page, DashboardWatch watch) = Begun();
+        page.InPlace(Away);
+
+        page.InPlace(Page + "?id=" + G);
+
+        Assert.False(watch.NeedsCheck(out _));
+        Assert.Same(_a, watch.Identity);
+        Assert.True(watch.IsTrusted());
+    }
+
+    // A change in place that keeps the dashboard shown, with another key beside its id: nothing to check.
+    [Fact]
+    public void NeedsCheck_AfterAChangeInPlaceThatKeepsTheDashboard_IsFalse()
+    {
+        (WatchPage page, DashboardWatch watch) = Begun();
+
+        page.InPlace(Page + "?id=" + G + "&tab=1");
+
+        Assert.False(watch.NeedsCheck(out _));
+        Assert.Same(_a, watch.Identity);
     }
 
     // ---- the generation and the settled look of a wait ----
