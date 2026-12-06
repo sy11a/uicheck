@@ -804,8 +804,9 @@ public sealed partial class TabList
 
     // Notes the URL of the main frame of the tab, by the rule of the session: a new document
     // always replaces it; a navigation within the document that drops the query of the last URL
-    // keeps it. An error page of the browser is no URL of the site. The owner hears the URL with
-    // a number taken under the gate, so a later note always has a greater number.
+    // keeps that query with the fragment the page has now. An error page of the browser is no
+    // URL of the site. The owner hears the URL with a number taken under the gate, so a later
+    // note always has a greater number.
     private void Navigated(Tab tab, IFrame frame)
     {
         if (frame != tab.Page.MainFrame
@@ -825,10 +826,7 @@ public sealed partial class TabList
                 return;
             }
 
-            if (newDocument || tab.Url is not { } last || !SiteAddress.QueryDropped(last, url))
-            {
-                tab.Url = url;
-            }
+            tab.Url = !newDocument && tab.Url is { } last ? SiteAddress.QueryKept(last, url) : url;
 
             noted = tab.Url;
             sequence = ++_sequence;

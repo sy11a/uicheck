@@ -57,7 +57,8 @@ public sealed class Tab
     internal int Mark { get; set; }
 
     // The last URL of the main frame of the page, by the rule of the session: a change within
-    // the document that only drops the query keeps the URL the document was loaded with.
+    // the document that only drops the query keeps the query the document was loaded with,
+    // with the fragment the page has now.
     // Guarded by the gate of the list.
     internal Uri? Url { get; set; }
 

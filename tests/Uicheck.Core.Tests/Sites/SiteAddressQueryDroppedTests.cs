@@ -3,13 +3,18 @@ using Xunit;
 
 namespace Uicheck.Core.Tests.Sites;
 
-// A URL is the loaded one with its query dropped only when everything but the query is the same, the loaded URL had a
-// query, and the URL has neither a query nor a fragment.
+// A URL is the loaded one with its query dropped only when everything but the query and the fragment is the same, the
+// loaded URL had a query, and the URL has no query. The fragments are not compared: the URL may keep, change, add or
+// drop one.
 public sealed class SiteAddressQueryDroppedTests
 {
     [Theory]
     [InlineData("http://lab.example/page?id=42", "http://lab.example/page")]
     [InlineData("http://lab.example/page?id=42#top", "http://lab.example/page")]
+    // a fragment kept, changed or added
+    [InlineData("http://lab.example/page?id=42#top", "http://lab.example/page#top")]
+    [InlineData("http://lab.example/page?id=42#a", "http://lab.example/page#b")]
+    [InlineData("http://lab.example/page?id=42", "http://lab.example/page#top")]
     [InlineData("https://lab.example:8443/a/b?x=1&y=2", "https://lab.example:8443/a/b")]
     [InlineData("http://lab.example:80/page?id=42", "http://lab.example/page")]
     [InlineData("http://LAB.example/page?id=42", "http://lab.example/page")]
@@ -26,9 +31,9 @@ public sealed class SiteAddressQueryDroppedTests
     [InlineData("http://lab.example/page?id=42", "http://lab.example/page?id=42")]
     // the URL keeps a query, another one or the same
     [InlineData("http://lab.example/page?id=42", "http://lab.example/page?id=43")]
-    // the URL keeps a fragment
-    [InlineData("http://lab.example/page?id=42", "http://lab.example/page#top")]
-    [InlineData("http://lab.example/page?id=42#top", "http://lab.example/page#top")]
+    [InlineData("http://lab.example/page?id=42", "http://lab.example/page?id=43#top")]
+    // another path with a fragment
+    [InlineData("http://lab.example/page?id=42", "http://lab.example/other#top")]
     // another path
     [InlineData("http://lab.example/page?id=42", "http://lab.example/other")]
     [InlineData("http://lab.example/page?id=42", "http://lab.example/page/")]

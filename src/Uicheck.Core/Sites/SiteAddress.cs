@@ -37,10 +37,11 @@ internal static class SiteAddress
     }
 
     /// <summary>
-    /// Tells whether a URL is the URL a document was loaded with minus its query and its
-    /// fragment: the same scheme, userinfo, host, port and path, and no query and no
-    /// fragment, while the loaded URL has a query. A page that removes its own query in place
-    /// gives such a URL.
+    /// Tells whether a URL is the URL a document was loaded with minus its query: the same
+    /// scheme, userinfo, host, port and path, and no query, while the loaded URL has a query.
+    /// The fragments of both URLs are not compared: a page that removes its own query in place
+    /// gives such a URL whether it keeps, changes, adds or drops its fragment, and so does a
+    /// page that changes its fragment after it removed its query.
     /// </summary>
     /// <param name="loaded">The URL the document was loaded with.</param>
     /// <param name="url">The URL the page has now.</param>
@@ -53,8 +54,7 @@ internal static class SiteAddress
         if (!loaded.IsAbsoluteUri
             || !url.IsAbsoluteUri
             || string.IsNullOrEmpty(loaded.Query)
-            || !string.IsNullOrEmpty(url.Query)
-            || !string.IsNullOrEmpty(url.Fragment))
+            || !string.IsNullOrEmpty(url.Query))
         {
             return false;
         }
@@ -68,6 +68,34 @@ internal static class SiteAddress
             loaded.GetComponents(Place, UriFormat.UriEscaped),
             url.GetComponents(Place, UriFormat.UriEscaped),
             StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The URL a page is reopened on after it changed its URL within its document: when the
+    /// change only dropped the query of the loaded URL (<see cref="QueryDropped"/>), the loaded
+    /// URL up to its query with the fragment the page has now, so a page that routes by its
+    /// fragment comes back on its current view with the query it was loaded with; any other
+    /// change gives the URL the page has now.
+    /// </summary>
+    /// <param name="loaded">The URL the document was loaded with.</param>
+    /// <param name="url">The URL the page has now.</param>
+    /// <returns>The URL a reopen of the page goes to.</returns>
+    internal static Uri QueryKept(Uri loaded, Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(loaded);
+        ArgumentNullException.ThrowIfNull(url);
+
+        if (!QueryDropped(loaded, url))
+        {
+            return url;
+        }
+
+        // Both parts are escaped already: the fragment of the page follows the query of the
+        // loaded URL as it is. A URL that cannot be made of them keeps the loaded URL, which
+        // still holds its query.
+        return Uri.TryCreate(loaded.GetLeftPart(UriPartial.Query) + url.Fragment, UriKind.Absolute, out Uri? kept)
+            ? kept
+            : loaded;
     }
 
     /// <summary>

@@ -139,9 +139,11 @@ public sealed class HostSession
 
     /// <summary>
     /// Notes the URL of the main frame after a navigation of the page. A new document always
-    /// replaces the last URL. A change within the document that only drops the query and the
-    /// fragment of the last URL keeps the last URL: the page removed its own query in place,
-    /// and a reopen of the page needs the URL the document was loaded with. The last URL is
+    /// replaces the last URL. A change within the document that only drops the query of the
+    /// last URL, whatever it does with the fragment, keeps the query of the last URL with the
+    /// fragment of the page (<see cref="SiteAddress.QueryKept"/>): the page removed its own
+    /// query in place, and a reopen of the page needs the query the document was loaded with.
+    /// The last URL is
     /// read and written under the gate in one step, so a write of another thread never comes
     /// between the read and the write.
     /// </summary>
@@ -153,12 +155,7 @@ public sealed class HostSession
 
         lock (_gate)
         {
-            if (!newDocument && Url is { } last && SiteAddress.QueryDropped(last, url))
-            {
-                return;
-            }
-
-            Url = url;
+            Url = !newDocument && Url is { } last ? SiteAddress.QueryKept(last, url) : url;
         }
     }
 

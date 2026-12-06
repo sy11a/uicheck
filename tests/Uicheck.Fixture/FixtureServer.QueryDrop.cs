@@ -9,10 +9,17 @@ public sealed partial class FixtureServer
 {
     /// <summary>
     /// The path of the page that removes its own query in place (history.replaceState to its path) as it loads. It shows
-    /// "with query" in #served when it was requested with a query and "bare" otherwise; #bare is a link to its bare
-    /// path, #other a link to OtherQueryDropPath. RequestLog holds the query each request came with.
+    /// "with query" in #served when it was requested with a query and "bare" otherwise, followed by the fragment it was
+    /// loaded with, if any ("with query #x"); #bare is a link to its bare path, #other a link to OtherQueryDropPath,
+    /// #hash a link to the fragment #x of the page. RequestLog holds the query each request came with.
     /// </summary>
     public const string QueryDropPath = "/__dropquery";
+
+    /// <summary>
+    /// A page like the one at QueryDropPath that removes its own query in place for its path with the fragment #top
+    /// (history.replaceState to its path and #top) as it loads; #served and #hash as there.
+    /// </summary>
+    public const string QueryDropFragmentPath = "/__dropquery/fragment";
 
     /// <summary>
     /// A plain page next to the query drop page: #served shows "other".
@@ -24,16 +31,28 @@ public sealed partial class FixtureServer
         "<!doctype html><html><head><title>query drop lab</title></head><body><h1>query drop lab</h1>" +
         "<p id=\"served\"></p>" +
         "<a id=\"bare\" href=\"" + QueryDropPath + "\">Bare</a> " +
-        "<a id=\"other\" href=\"" + OtherQueryDropPath + "\">Other</a>" +
-        "<script>document.getElementById('served').textContent=location.search?'with query':'bare';" +
+        "<a id=\"other\" href=\"" + OtherQueryDropPath + "\">Other</a> " +
+        "<a id=\"hash\" href=\"#x\">Hash</a>" +
+        "<script>document.getElementById('served').textContent=(location.search?'with query':'bare')+" +
+        "(location.hash?' '+location.hash:'');" +
         "if(location.search){history.replaceState(null,'',location.pathname);}</script>" +
+        "</body></html>";
+
+    // The page at QueryDropPath, but the URL it leaves has the fragment #top.
+    private const string QueryDropFragmentPage =
+        "<!doctype html><html><head><title>query drop fragment</title></head><body><h1>query drop fragment</h1>" +
+        "<p id=\"served\"></p>" +
+        "<a id=\"hash\" href=\"#x\">Hash</a>" +
+        "<script>document.getElementById('served').textContent=(location.search?'with query':'bare')+" +
+        "(location.hash?' '+location.hash:'');" +
+        "if(location.search){history.replaceState(null,'',location.pathname+'#top');}</script>" +
         "</body></html>";
 
     private const string OtherQueryDropPage =
         "<!doctype html><html><head><title>query drop other</title></head><body><h1>query drop other</h1>" +
         "<p id=\"served\">other</p></body></html>";
 
-    // The two pages of the query drop lab, and true; false for any other request.
+    // The pages of the query drop lab, and true; false for any other request.
     private static async Task<bool> HandleQueryDropAsync(HttpContext context)
     {
         if (!HttpMethods.IsGet(context.Request.Method))
@@ -45,6 +64,7 @@ public sealed partial class FixtureServer
         {
             QueryDropPath => QueryDropPage,
             OtherQueryDropPath => OtherQueryDropPage,
+            QueryDropFragmentPath => QueryDropFragmentPage,
             _ => null,
         };
         if (page is null)
