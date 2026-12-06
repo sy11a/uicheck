@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
 using System.Runtime.Versioning;
-using Microsoft.Playwright;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Xunit;
@@ -133,10 +132,12 @@ public sealed class HostChannelTests
     // A host that stops while every connection is busy and more clients wait to be taken leaves in time, with exit
     // 0, and the socket file goes. No client is left hanging once the host left: the connections it served and the
     // ones that waited to be taken all end, with or without a reply, within the limit of the way out (3 s) and a slack
-    // of a loaded machine after the stop. A request the host read (one that ran, or waited its turn) may have run, so
-    // it is never told that the host leaves. Which one gets a reply otherwise is not pinned. On Linux no socket of the
-    // host stays open once it left. The look at the clients is made once the run of the host ended, before the test
-    // disposes the host.
+    // of a loaded machine after the stop. A request the host read is told that the host leaves only when its command
+    // did not run, so running it again never runs it twice: the running command heeds the stop and gives its turn back
+    // only once the stop is there, so no command waiting its turn runs after it (one run in all), and at most the
+    // requests that did not run are told that the host leaves. Which of them ends with that reply, and which without
+    // one, is not pinned. On Linux no socket of the host stays open once it left. The look at the clients is made once
+    // the run of the host ended, before the test disposes the host.
     [Fact]
     [UnsupportedOSPlatform("windows")]
     public async Task Stop_WhileClientsWait_TheHostLeavesCleanly_AndNoClientHangsAsync()
@@ -183,13 +184,16 @@ public sealed class HostChannelTests
         Assert.Equal(Connections + WaitingClients, ended.Length);
         Assert.Equal(0, ended.Count(client => !client.Ended));
         Assert.All(endedAfter, took => Assert.True(took < _closeLimit + _stopSlack, took.ToString()));
-        Assert.DoesNotContain(ended.Take(Connections), client => IsLeaving(client.Reply));
+        Assert.Equal(1, hold.Runs);
+        Assert.InRange(ended.Take(Connections).Count(client => IsLeaving(client.Reply)), 0, Connections - hold.Runs);
     }
 
     // A command that does not heed the stop holds its connection: the way out of the host waits for it the limit
     // (3 s), then closes its connection, and its client ends without a reply instead of waiting on a host that left.
-    // The requests that waited their turn end at the stop, without "host leaving" (the host had read them). On Linux no
-    // socket of the host stays open once it left.
+    // The requests that waited their turn end at the stop without a reply: their commands did not run, but the stop
+    // ended their wait before a turn came (the running command keeps the turn), and a request the host read is told
+    // that the host leaves only when its turn came after the stop. On Linux no socket of the host stays open once it
+    // left.
     [Fact]
     [UnsupportedOSPlatform("windows")]
     public async Task Stop_ACommandThatDoesNotHeedTheStop_ItsConnectionIsClosedAfterTheLimitAsync()
@@ -590,58 +594,4 @@ public sealed class HostChannelTests
 
     // The ends of the clients of the waves.
     private sealed record WaveCount(int Answered, int AnsweredNotOk, int Dropped, int NotConnected);
-
-    // A command named "hold" that waits until the test frees one turn, then answers "held"; the test's started
-    // completes when the first one runs, and StopSeen when the host stops a run. The runs are counted. With heedStop false the wait does not heed the stop of the host: the command
-    // holds its connection until the test frees it.
-    private sealed class HoldCommand(TaskCompletionSource started, bool heedStop = true) : IHostCommand, IDisposable
-    {
-        private readonly SemaphoreSlim _turns = new(0);
-        private int _runs;
-
-        public string Name => "hold";
-
-        // The runs of the command so far.
-        public int Runs => Volatile.Read(ref _runs);
-
-        // The context of the host, as the first run of the command saw it.
-        public HostContext? Context { get; private set; }
-
-        // Done when the host stops a run of the command (whether it heeds the stop or not).
-        public TaskCompletionSource StopSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public void ReleaseOne() => _ = _turns.Release();
-
-        public async Task<Answer> RunAsync(HostSession session, string[] args, CancellationToken cancellationToken)
-        {
-            _ = Interlocked.Increment(ref _runs);
-            Context ??= session.Context;
-            await using CancellationTokenRegistration seen = cancellationToken.Register(() => StopSeen.TrySetResult());
-            _ = started.TrySetResult();
-            await _turns.WaitAsync(heedStop ? cancellationToken : CancellationToken.None);
-
-            return new Answer("held", ExitCode.Ok);
-        }
-
-        public void Dispose() => _turns.Dispose();
-    }
-
-    // A browser that never launches: the host only needs it to take the command of the test.
-    private sealed class NoBrowser : IHostBrowser
-    {
-        public int Generation => 0;
-
-        public bool IsAlive => false;
-
-        public Task<bool> EnsureAsync(CancellationToken cancellationToken) => Task.FromResult(false);
-
-        public Task<bool> RestartAsync(CancellationToken cancellationToken) => Task.FromResult(false);
-
-        public Task<IBrowserContext> NewContextAsync(BrowserNewContextOptions options) =>
-            throw new InvalidOperationException("no browser in this test");
-
-        public void Dispose()
-        {
-        }
-    }
 }

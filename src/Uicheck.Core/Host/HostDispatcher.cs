@@ -121,11 +121,6 @@ internal sealed class HostDispatcher
 
             await AnswerAsync(pipe, request, cancellationToken).ConfigureAwait(false);
             answered = true;
-
-            if (_context.StopRequested)
-            {
-                await _shutdown.CancelAsync().ConfigureAwait(false);
-            }
         }
         catch (IOException)
         {
@@ -155,8 +150,23 @@ internal sealed class HostDispatcher
         }
         finally
         {
-            await pipe.DisposeAsync().ConfigureAwait(false);
+            await EndServedAsync(pipe).ConfigureAwait(false);
         }
+    }
+
+    // Closes the connection of a request that was served, and stops the host when a stop was
+    // asked for: a stop leaves the host whether or not its answer reached its client, as the
+    // host takes no request after a stop and no later request would end it. The token of the
+    // stop lives as long as any connection is served.
+    private async Task EndServedAsync(NamedPipeServerStream pipe)
+    {
+        await pipe.DisposeAsync().ConfigureAwait(false);
+        if (!_context.StopRequested)
+        {
+            return;
+        }
+
+        await _shutdown.CancelAsync().ConfigureAwait(false);
     }
 
     // Runs a decoded request and writes its answer back to the client. The request counts as
@@ -239,6 +249,12 @@ internal sealed class HostDispatcher
                 command,
                 async () =>
                 {
+                    // Nothing runs once the host stops: the client is told that it leaves.
+                    if (Stopping())
+                    {
+                        return new Answer(HostProtocol.Leaving, ExitCode.Unavailable);
+                    }
+
                     // A session the end command took out while this request waited for the
                     // queue is never used again: the request takes the session of its name
                     // anew, or is refused as one session too many.
@@ -284,6 +300,12 @@ internal sealed class HostDispatcher
 
         return (answer, session);
     }
+
+    // Whether the host stops, for a command that took its turn: a stop command that ran before it,
+    // or a cancel of the stop of the host (a dispose) that has not reached the token of the queue
+    // yet. The stop command gives the turn back before the host cancels the waits, and the token
+    // of the queue follows the stop of the host only through its link.
+    private bool Stopping() => _context.StopRequested || _shutdown.IsCancellationRequested;
 
     // The answer of a request whose session is refused: a session name that breaks the
     // rule, or one session more than the host holds. A fixed line, and no session is made.

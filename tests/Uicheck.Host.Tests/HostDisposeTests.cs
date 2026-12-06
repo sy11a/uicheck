@@ -129,6 +129,47 @@ public sealed class HostDisposeTests
         Assert.Equal(1, browser.Closes);
     }
 
+    // A command that does not heed the stop holds the queue when the host is disposed: the way out of the run waits for
+    // it its limit (3 s), closes its connection and ends in time, and the dispose returns without a failure. The command
+    // still runs past the run, so the queue stays with it: once the test frees it, it ends and gives its turn back to the
+    // queue without a throw of a queue already let go of, and the host counts no request any more.
+    [Fact]
+    public async Task Dispose_WhileACommandThatDoesNotHeedTheStopHoldsTheQueue_TheQueueStaysUntilTheCommandEndedAsync()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TempState state = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HoldCommand hold = new(started, heedStop: false);
+        using QueueDisposedWatch watch = new();
+        await using ChannelClients clients = new(TimeSpan.FromSeconds(90));
+        HostServer server = HoldingServer(state, hold);
+        HostOutcome outcome;
+        bool commandEnded;
+        try
+        {
+            Task<HostOutcome> run = Task.Run(async () => await server.RunAsync(CancellationToken.None), ct);
+            _ = await Wire.AskAsync(state.Paths, "default", 15_000, "ping");
+            _ = await clients.SendAsync(state.Paths, "hold");
+            await started.Task.WaitAsync(_replyLimit, TimeProvider.System, ct);
+
+            await Task.Run(() => server.Dispose(), ct).WaitAsync(_runEnd + _slack, TimeProvider.System, ct);
+            outcome = await run.WaitAsync(_replyLimit, TimeProvider.System, ct);
+
+            hold.ReleaseOne();
+            commandEnded = SpinWait.SpinUntil(() => server.RequestsTaken is 0, _replyLimit);
+        }
+        finally
+        {
+            hold.ReleaseOne();
+            server.Dispose();
+        }
+
+        Assert.Equal((0, string.Empty), (outcome.Code, outcome.Message));
+        Assert.True(commandEnded, "the held command did not end once it was freed");
+        Assert.Equal(1, hold.Runs);
+        Assert.Equal(0, watch.Count);
+    }
+
     // A second run of the host while the first one goes fails as one run too many; the first one goes on and stops as
     // it would. A run after one that ended starts.
     [Fact]
@@ -157,5 +198,16 @@ public sealed class HostDisposeTests
         Assert.Equal(0, thirdUp.Code);
         Assert.Equal((0, string.Empty), (thirdOutcome.Code, thirdOutcome.Message));
         Assert.False(File.Exists(state.Paths.SocketPath));
+    }
+
+    // A host whose "hold" command waits until the test frees it; a command waits its turn far longer than the test runs.
+    private static HostServer HoldingServer(TempState state, HoldCommand hold)
+    {
+        HostOptions options = new()
+        {
+            BusyWait = TimeSpan.FromMinutes(10),
+            BrowserFactory = _ => (new NoBrowser(), [hold]),
+        };
+        return new HostServer(state.Paths, options, Environment.ProcessId);
     }
 }

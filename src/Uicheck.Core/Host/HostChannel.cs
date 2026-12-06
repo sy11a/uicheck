@@ -61,6 +61,12 @@ internal sealed class HostChannel : IDisposable
     // Whether the listening instance holds a connection already: it keeps it when it breaks.
     private bool _slotHeld;
 
+    // The end of the tasks that serve the connections the channel took: set by the way out, once
+    // the accept loop ended and no task is added any more. A task past the limit of the way out
+    // may still use the queue and the stop of the host after the run returned; the host keeps
+    // those until this ends.
+    public Task Served { get; private set; } = Task.CompletedTask;
+
     // Starts the channel of a host.
     public HostChannel(HostPaths paths, HostDispatcher dispatcher, HostLog log)
     {
@@ -218,6 +224,7 @@ internal sealed class HostChannel : IDisposable
     private async Task CloseServedAsync()
     {
         Task served = Task.WhenAll(_serving);
+        Served = served;
         Task first = await Task
             .WhenAny(served, Task.Delay(_closeLimit, TimeProvider.System, CancellationToken.None))
             .ConfigureAwait(false);
@@ -251,8 +258,8 @@ internal sealed class HostChannel : IDisposable
         List<Task> told = [];
         try
         {
-            // The instance of the accept loop goes once the fresh one is open (or the pipe gave
-            // none): a cancelled wait for a client is never waited on again.
+            // The instance of the accept loop is let go of once the fresh one is open (or the pipe
+            // gave none).
             NamedPipeServerStream? old = _listener;
             _listener = null;
             try
@@ -263,7 +270,7 @@ internal sealed class HostChannel : IDisposable
             {
                 if (old is not null)
                 {
-                    await ClosePipeAsync(old).ConfigureAwait(false);
+                    await LetGoAsync(old, told, cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -301,6 +308,54 @@ internal sealed class HostChannel : IDisposable
         }
 
         await WaitToldAsync(told).ConfigureAwait(false);
+    }
+
+    // Lets go of the instance of the accept loop on the way out. On Unix it closes: the instances
+    // share one listening socket, and a cancelled wait took no client from it. On Windows each
+    // instance is a pipe of its own that a client may still connect to after its wait was
+    // cancelled (an instance takes a connect without a wait, and the next wait finds the client
+    // there): the way out takes it over and tells such a client that the host leaves, rather than
+    // close the pipe under it; the answer joins the ones the way out waits for.
+    private static async Task LetGoAsync(
+        NamedPipeServerStream old,
+        List<Task> told,
+        CancellationToken cancellationToken)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            await ClosePipeAsync(old).ConfigureAwait(false);
+            return;
+        }
+
+        told.Add(Task.Run(
+            async () => await TakeOverAsync(old, cancellationToken).ConfigureAwait(false),
+            CancellationToken.None));
+    }
+
+    // The instance of the accept loop, taken over by the way out (Windows): a client that is
+    // connected to it already, or that connects while the host leaves, is told that the host
+    // leaves; the instance closes when the token stops the way out. It never throws.
+    private static async Task TakeOverAsync(NamedPipeServerStream instance, CancellationToken cancellationToken)
+    {
+        bool connected;
+        try
+        {
+            connected = await WaitForClientAsync(instance, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (IsChannelFailure(exception) || exception is InvalidOperationException)
+        {
+            // The instance is broken, or the pipe holds it in a state that takes no client.
+            connected = false;
+        }
+
+        if (connected)
+        {
+            // The answer closes the instance.
+            await HostDispatcher.LeavingAsync(instance, readRequest: true).ConfigureAwait(false);
+            return;
+        }
+
+        await ClosePipeAsync(instance).ConfigureAwait(false);
     }
 
     // Waits for the clients the way out told that the host leaves: they end within their own

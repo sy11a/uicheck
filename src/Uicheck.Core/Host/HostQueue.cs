@@ -21,7 +21,9 @@ internal sealed class HostQueue : IDisposable
         _time = time;
     }
 
-    // Runs a command in the queue.
+    // Runs a command in the queue. A command whose turn comes once its token is cancelled does not
+    // run: its answer is the line of a host that leaves. A stop the token does not tell yet is for
+    // the action to look at.
     public async Task<Answer> RunAsync(string command, Func<Task<Answer>> action, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(action);
@@ -32,6 +34,14 @@ internal sealed class HostQueue : IDisposable
         if (!await _gate.WaitAsync(_wait, cancellationToken).ConfigureAwait(false))
         {
             return new Answer(Busy(), ExitCode.Timeout);
+        }
+
+        // The wait may end with the turn although the token was cancelled meanwhile: the holder
+        // gave the turn before the cancel reached the wait. The turn goes back, and nothing runs.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            _ = _gate.Release();
+            return new Answer(HostProtocol.Leaving, ExitCode.Unavailable);
         }
 
         RunningCommand mine = new(command, _time.GetLocalNow());

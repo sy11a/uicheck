@@ -44,6 +44,11 @@ public sealed class HostServer : IDisposable
     private Task? _running;
     private bool _disposed;
 
+    // The end of the tasks that serve the connections of every run so far, under the gate: a task
+    // that outlived the limit of the way out of its run may still use the queue and the token of
+    // the stop after the run returned, so the dispose lets go of those only once this ended.
+    private Task _served = Task.CompletedTask;
+
     /// <summary>
     /// Starts the host of a site.
     /// </summary>
@@ -88,7 +93,10 @@ public sealed class HostServer : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
 
             // One run at a time: the dispose stops the run that goes, and a second run would
-            // hide the first one from it. A run after one that ended may start.
+            // hide the first one from it. A run after one that ended may start. After a run that
+            // ended on a stop command or an idle leave the host stays leaving and its stop stays
+            // cancelled, so a later run ends at once and serves nothing; after a run that ended
+            // otherwise, a later run serves.
             if (_running is { IsCompleted: false })
             {
                 throw new InvalidOperationException("the host runs already");
@@ -178,7 +186,10 @@ public sealed class HostServer : IDisposable
     /// connections it serves, closes the browser and frees the lock, and the dispose waits for
     /// it on the thread of the caller, 20 s at most. A run whose way out does not end in time
     /// keeps what it still uses (the token of the stop and the queue are left to it), and the
-    /// browser is closed under it. A run never starts on a disposed host.
+    /// browser is closed under it. A connection the way out closed after its limit may still be
+    /// served by a command that did not heed the stop, also after its run returned: the token of
+    /// the stop and the queue go once every such command ended, and stay with one that never
+    /// ends; the dispose does not wait for them. A run never starts on a disposed host.
     /// </remarks>
     public void Dispose()
     {
@@ -201,8 +212,45 @@ public sealed class HostServer : IDisposable
         }
 
         CloseBrowser();
+
+        // The run ended, so the tasks of its connections are all in here: no run starts any more.
+        Task served;
+        lock (_gate)
+        {
+            served = _served;
+        }
+
+        if (!served.IsCompleted)
+        {
+            // A command that did not heed the stop still holds a connection: the token of the stop
+            // and the queue go when the last such command ended, on its thread.
+            _ = served.ContinueWith(
+                done =>
+                {
+                    _ = done.Exception;
+                    _shutdown.Dispose();
+                    _queue.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            return;
+        }
+
+        // A failure of a task that served a connection is read here.
+        _ = served.Exception;
         _shutdown.Dispose();
         _queue.Dispose();
+    }
+
+    // Keeps the end of the tasks that serve the connections of a run, along with those of the runs
+    // before it.
+    private void KeepServed(Task served)
+    {
+        lock (_gate)
+        {
+            _served = Task.WhenAll(_served, served);
+        }
     }
 
     // Stops the run that still goes and waits for its way out within the bound, on the thread of
@@ -370,7 +418,16 @@ public sealed class HostServer : IDisposable
             // The browser closes inside the way out of the channel, while the channel still
             // tells the clients that come that the host leaves: the socket stays until the
             // browser is gone, and no client starts a host that loses the lock to this one.
-            await channel.CloseAsync(() => CloseBrowser()).ConfigureAwait(false);
+            try
+            {
+                await channel.CloseAsync(() => CloseBrowser()).ConfigureAwait(false);
+            }
+            finally
+            {
+                // The connections of the run may outlive it: the dispose lets go of what they use
+                // only once they ended.
+                KeepServed(channel.Served);
+            }
         }
     }
 
@@ -389,7 +446,8 @@ public sealed class HostServer : IDisposable
                 return;
             }
 
-            if (_context.LeaveIfIdle(_options.IdleTimeout))
+            // A stop whose connection did not end the run (its client went away) ends it here.
+            if (_context.StopRequested || _context.LeaveIfIdle(_options.IdleTimeout))
             {
                 await _shutdown.CancelAsync().ConfigureAwait(false);
                 return;

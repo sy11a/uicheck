@@ -169,7 +169,7 @@ public sealed class HostContext
 
     // Notes that a connection began to be served: the host does not leave on its idle
     // timer while a request is read, queued or run. False when the host already decided
-    // to leave: the connection is dropped.
+    // to leave, on its idle timer or on a stop: the client is told that the host leaves.
     internal bool BeginRequest()
     {
         lock (_requestGate)
@@ -222,9 +222,19 @@ public sealed class HostContext
     }
 
     /// <summary>
-    /// Asks the host to stop after the answer of the running command is written.
+    /// Asks the host to stop after the answer of the running command is written. From here on no
+    /// request begins: a connection that comes is told that the host leaves, as after an idle
+    /// leave, and a command that waits for its turn does not run.
     /// </summary>
-    public void RequestStop() => Interlocked.Exchange(ref _stopRequested, 1);
+    public void RequestStop()
+    {
+        // Under the gate of the requests: a request that begins and the stop never cross.
+        lock (_requestGate)
+        {
+            _leaving = true;
+            _ = Interlocked.Exchange(ref _stopRequested, 1);
+        }
+    }
 
     // The session of that name, with the writer of its answers.
     private static HostSession Make(string name, HostContext context) =>
