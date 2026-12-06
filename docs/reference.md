@@ -943,6 +943,12 @@ its URL says:
   sent with `Content-Security-Policy: sandbox`), also on a URL of the page's origin or with `srcdoc`;
 - a frame of another origin that went to `about:blank`: the URL is blank, the origin is still the other one.
 
+The question runs in the frame's isolated world, where the page's own script cannot change its answer. A frame its
+address already refuses (its URL is on another origin, or unreadable) is answered at once, before any wait for its
+document. A browser driver that does not take uicheck's check of a frame (its selector engine is not registered with
+the driver) answers every command in a frame `command failed: <name>` (exit 3) at once and reads nothing; no command
+again changes that.
+
 `frame #<id>` does not find a frame element inside such a frame (`no frame #<id>`), and `frames` shows no id and no
 name below it. A frame at the top of the page costs nothing: only a command in a frame asks, twice per level, and
 within the time a page call may take. A frame with `sandbox="allow-same-origin"` on the page's origin is read.
