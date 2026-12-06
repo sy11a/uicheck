@@ -73,6 +73,11 @@ No element: `login expired: run uicheck login <site>` (exit 3). A page that does
 probe succeeds, and saves the browser's storage state into `<state>`. No password is stored.
 `uicheck login <site> --check` tests the saved login.
 
+Every call of the login and of its probe to the browser driver has a time bound, and a stop ends it at once. A
+driver that does not answer in time ends the command with `timeout: login` (exit 4) instead of hanging it: the
+browser driver, not the site, did not answer, so it is never read as an expired login. The probe's own page that
+does not come in time still answers `site timeout: <origin>`.
+
 ### `build`
 
 All four keys are optional strings; any other key is refused.
