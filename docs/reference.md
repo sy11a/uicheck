@@ -759,9 +759,10 @@ A page uicheck makes for itself is never a tab:
 - Pages the page of the login probe opens, and pages those open, are kept aside until the probe ends and then
   closed; none becomes a tab or a note. One the browser reports only after its opener was closed can still come as
   a tab.
-- A `tab new` whose page did not come in time, or that was stopped, lets its page go: the page is closed when it
-  comes and is never a tab. Pages of the site that come in the next 3 s are named one answer later, and until the late
-  page has come or 30 s more have passed, a page that tells no opener is held and comes as a tab after that.
+- A `tab new` whose page did not come in time, or that was stopped, lets its page go: the page is closed whenever it
+  comes, however late, and is never a tab. Pages of the site that come in the next 3 s are named one answer later.
+  Until the late page has come, a page that tells no opener may be it: it is held 30 s at most from when it came, and
+  comes as a tab after that. When the browser never ends making the late page, this holds for the rest of the session.
 
 ### Answer notes
 
