@@ -410,16 +410,16 @@ public sealed partial class HostLifecycleTests
         Assert.True(lockFree);
     }
 
-    [GeneratedRegex(@"^busy: ping since \d\d:\d\d:\d\d$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^busy: ping since \d\d:\d\d:\d\d$", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex BusyLine { get; }
 
-    [GeneratedRegex(@"\d{2}:\d{2}:\d{2}", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\d{2}:\d{2}:\d{2}", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Clock { get; }
 
-    [GeneratedRegex(@"\b0\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\b0\b", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex CodeZero { get; }
 
-    [GeneratedRegex(@"\b2\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\b2\b", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex CodeTwo { get; }
 
     // Reads until the host closes the connection: the number of bytes it sent, zero when it sent none.

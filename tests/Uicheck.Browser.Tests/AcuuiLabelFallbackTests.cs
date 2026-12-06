@@ -10,7 +10,7 @@ public sealed partial class AcuuiLabelFallbackTests(LoggedInAcuuiLab fixture) : 
 {
     private readonly LabHost _lab = fixture.Lab;
 
-    [GeneratedRegex("spilled (?<path>[^;]+);", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("spilled (?<path>[^;]+);", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Spilled { get; }
 
     [Fact]

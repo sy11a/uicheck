@@ -53,7 +53,7 @@ public sealed partial class CheckRunCutSaveFlowTests(CutSaveRun run) : IClassFix
         _ = Assert.Single(Attempts(verdict));
     }
 
-    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex VerdictTail { get; }
 
     private static JsonElement[] Attempts(JsonDocument verdict) => [.. verdict.RootElement.GetProperty("attempts").EnumerateArray()];

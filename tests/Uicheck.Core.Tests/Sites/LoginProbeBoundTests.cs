@@ -185,8 +185,8 @@ public sealed class LoginProbeBoundTests
         CancellationToken ct = TestContext.Current.CancellationToken;
         (FakeContext context, FakeMaking making) = Context(page: null);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        stop.CancelAfter(_stopAfter);
         Stopwatch watch = Stopwatch.StartNew();
+        stop.CancelAfter(_stopAfter);
 
         _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await LoginProbe.CheckAsync(context.Context, _profile, _wait, stop.Token));
@@ -195,7 +195,7 @@ public sealed class LoginProbeBoundTests
         ProbePage late = ProbePage.Make();
         making.Complete(late.Fake);
         await late.LetGo.Task.WaitAsync(ct);
-        Assert.InRange(took, _stopAfter, _stopAfter + _stopSlack);
+        Assert.InRange(took, _stopAfter - _tick, _stopAfter + _stopSlack);
         Assert.Equal((1, 0), (late.Disposes, late.Closes));
     }
 

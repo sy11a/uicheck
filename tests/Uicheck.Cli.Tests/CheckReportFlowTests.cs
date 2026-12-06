@@ -236,7 +236,7 @@ public sealed partial class CheckReportFlowTests : IAsyncLifetime
         Assert.Contains("journal-missing s2 attempt=1", lines, StringComparer.Ordinal);
     }
 
-    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex VerdictTail { get; }
 
     // The signature of a PNG file.

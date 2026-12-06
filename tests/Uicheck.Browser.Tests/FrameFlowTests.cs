@@ -25,7 +25,7 @@ public sealed partial class FrameFlowTests(LoggedInLab fixture) : IClassFixture<
     // The other origin of the lab as an answer shows it: the same server under the name localhost, quoted.
     private string Far => "p\"http://localhost:" + _lab.Fixture.BaseAddress.Port.ToString(CultureInfo.InvariantCulture) + "\"";
 
-    [GeneratedRegex(@"^\S+\.png (?<w>\d+)x(?<h>\d+) tokens=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^\S+\.png (?<w>\d+)x(?<h>\d+) tokens=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ShotLine { get; }
 
     private string Doc(string name) => Origin(_lab) + FixtureServer.FramesDocPath + name;

@@ -11,7 +11,7 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
 {
     private readonly LabHost _lab = fixture.Lab;
 
-    [GeneratedRegex(@"\(spilled (?<path>[^;]+); uicheck more (?<seq>\d+)\)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\(spilled (?<path>[^;]+); uicheck more (?<seq>\d+)\)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Spill { get; }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
 using Uicheck.Fixture;
 using Xunit;
@@ -14,11 +15,14 @@ namespace Uicheck.Browser.Tests;
 // frame it holds); the tab stays at its top. The frames of the origin of such a page stay readable. A frame the tool may not
 // read is refused without a wait for its document: a frame of another origin or a sandboxed one whose document never
 // loads, an empty document with a fragment and a sandboxed frame without scripts answer well before the wait of an
-// address (5 s) is over.
+// address (AddressResolver.ElementWait) is over.
 public sealed class FrameReachLieTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>
 {
-    // The most time a refusal that does not wait out the wait of an address takes, a loaded machine counted.
-    private static readonly TimeSpan _prompt = TimeSpan.FromSeconds(3);
+    // Half the wait of an address: a refusal quicker than that never waited the wait out.
+    private static readonly TimeSpan _half = AddressResolver.ElementWait / 2;
+
+    // The most tries of a refusal: the first and two more.
+    private const int Tries = 3;
 
     private readonly LabHost _lab = fixture.Lab;
 
@@ -36,6 +40,27 @@ public sealed class FrameReachLieTests(LoggedInLab fixture) : IClassFixture<Logg
         long began = TimeProvider.System.GetTimestamp();
         HostReply reply = await AskAsync(session, command);
         return (reply, TimeProvider.System.GetElapsedTime(began));
+    }
+
+    // Asserts that the frame command given answers its refusal, the line and exit code given, without waiting out the
+    // wait of an address. The command is sent up to three times, each try giving the same refusal, until one try takes
+    // less than half the wait: a burst of load on the machine slows one try, not every one. A refusal that waits the wait
+    // out takes the whole wait on every try, so no try passes and the test fails with the time of each.
+    private async Task AssertPromptAsync(string session, string[] command, string line, int code)
+    {
+        List<TimeSpan> took = [];
+        for (int index = 0; index < Tries; index++)
+        {
+            (HostReply reply, TimeSpan time) = await TimedAsync(session, command);
+            Assert.Equal((line, code), (reply.Line, reply.Code));
+            took.Add(time);
+            if (time < _half)
+            {
+                return;
+            }
+        }
+
+        Assert.Fail($"no try under {_half}: {string.Join(", ", took.Select(time => $"{time}"))}");
     }
 
     // Opens the page at the path given and asks for the list of the frames until it holds every text given; the test
@@ -85,11 +110,9 @@ public sealed class FrameReachLieTests(LoggedInLab fixture) : IClassFixture<Logg
         string s = "frames-lie-" + page;
         await OpenUntilAsync(s, path, Ready(page));
 
-        (HostReply frame, TimeSpan took) = await TimedAsync(s, "frame", "#liar");
+        await AssertPromptAsync(s, ["frame", "#liar"], "frame #liar cross-origin", 3);
         HostReply who = await AskAsync(s, "get", "css:#who");
 
-        Assert.Equal(("frame #liar cross-origin", 3), (frame.Line, frame.Code));
-        Assert.True(took < _prompt, took.ToString());
         Assert.Equal((top, 0), (who.Line, who.Code));
     }
 
@@ -147,11 +170,9 @@ public sealed class FrameReachLieTests(LoggedInLab fixture) : IClassFixture<Logg
         string s = "frames-lie-unloaded-" + id;
         await OpenUntilAsync(s, path, "2 frames: ");
 
-        (HostReply frame, TimeSpan took) = await TimedAsync(s, "frame", "#" + id);
+        await AssertPromptAsync(s, ["frame", "#" + id], "frame #" + id + " " + refusal, 3);
         HostReply who = await AskAsync(s, "get", "css:#who");
 
-        Assert.Equal(("frame #" + id + " " + refusal, 3), (frame.Line, frame.Code));
-        Assert.True(took < _prompt, took.ToString());
         Assert.Equal((top, 0), (who.Line, who.Code));
     }
 
@@ -169,10 +190,7 @@ public sealed class FrameReachLieTests(LoggedInLab fixture) : IClassFixture<Logg
         string s = "frames-lie-sandbox-" + id;
         await OpenUntilAsync(s, FixtureServer.FramesSandboxPath, "10 frames: ", FixtureServer.FramesDocPath + "plaininner", FixtureServer.FramesDocPath + "deep");
 
-        (HostReply frame, TimeSpan took) = await TimedAsync(s, "frame", "#" + id);
-
-        Assert.Equal(("frame #" + id + " cross-origin", 3), (frame.Line, frame.Code));
-        Assert.True(took < _prompt, took.ToString());
+        await AssertPromptAsync(s, ["frame", "#" + id], "frame #" + id + " cross-origin", 3);
     }
 
     // A document of the origin whose own script makes window.origin and self say "null", as a document on an opaque

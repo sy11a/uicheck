@@ -23,17 +23,17 @@ public sealed partial class RunExitTests(LoggedInAcuuiLab fixture, ITestOutputHe
 
     private readonly LabHost _lab = fixture.Lab;
 
-    [GeneratedRegex("^1 tests: 1 passed 0 failed 0 skipped screens=1 fresh=yes [0-9]+s: PASS SO301000 LabCheck [0-9]+\\.[0-9]s$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("^1 tests: 1 passed 0 failed 0 skipped screens=1 fresh=yes [0-9]+s: PASS SO301000 LabCheck [0-9]+\\.[0-9]s$", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex HealthyLine { get; }
 
-    [GeneratedRegex("^1 tests: [01] passed [01] failed 0 skipped screens=1 fresh=yes [0-9]+s: (?:PASS|FAIL) SO301000 LabCheck [0-9]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("^1 tests: [01] passed [01] failed 0 skipped screens=1 fresh=yes [0-9]+s: (?:PASS|FAIL) SO301000 LabCheck [0-9]", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex OneResultLine { get; }
 
-    [GeneratedRegex("^1 tests: 0 passed 1 failed 0 skipped screens=1 fresh=yes [0-9]+s: FAIL SO301000 LabCheck [0-9]+\\.[0-9]s p\"[^\\n]*\" trace=(?<trace>[^ ]+)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("^1 tests: 0 passed 1 failed 0 skipped screens=1 fresh=yes [0-9]+s: FAIL SO301000 LabCheck [0-9]+\\.[0-9]s p\"[^\\n]*\" trace=(?<trace>[^ ]+)$", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex BrokenLine { get; }
 
     // A signal stops the run: the stopped line with the time so far, and "; killed" since its waiting test was killed.
-    [GeneratedRegex("^stopped: run after [0-9]+s, [0-9]+ of [0-9]+ tests done; killed$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("^stopped: run after [0-9]+s, [0-9]+ of [0-9]+ tests done; killed$", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex StoppedLine { get; }
 
     [Fact]

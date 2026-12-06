@@ -31,25 +31,25 @@ public sealed partial class LargeScreenTests : IAsyncLifetime
         await _server.DisposeAsync();
     }
 
-    [GeneratedRegex("""src="/Scripts/Screens/SO301500\.(?<hash>[0-9a-f]+)\.bundle\.js" """ + "defer", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("""src="/Scripts/Screens/SO301500\.(?<hash>[0-9a-f]+)\.bundle\.js" """ + "defer", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex BundleSrc { get; }
 
-    [GeneratedRegex(""" id="(?<id>[^"]+)"[ >]""", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(""" id="(?<id>[^"]+)"[ >]""", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex IdAttribute { get; }
 
-    [GeneratedRegex("""<th data-field="[^"]+" hidden>""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("""<th data-field="[^"]+" hidden>""", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex HiddenHeader { get; }
 
-    [GeneratedRegex("""<qp-panel [^>]* hidden>""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("""<qp-panel [^>]* hidden>""", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ClosedPanel { get; }
 
-    [GeneratedRegex("""<field [^>]* hidden>""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("""<field [^>]* hidden>""", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex HiddenField { get; }
 
-    [GeneratedRegex("""<li><a href="#ws[0-9]+" aria-expanded="false" """, RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("""<li><a href="#ws[0-9]+" aria-expanded="false" """, RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex MenuTop { get; }
 
-    [GeneratedRegex("""_InventoryID_editor">(?<v>[^<]+)</td>""", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("""_InventoryID_editor">(?<v>[^<]+)</td>""", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ItemCell { get; }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

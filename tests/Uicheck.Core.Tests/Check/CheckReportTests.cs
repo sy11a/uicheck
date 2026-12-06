@@ -365,19 +365,19 @@ public sealed partial class CheckReportTests : IDisposable
         Assert.Equal((0, "lint clean"), (report.Exit, report.Lines[^1]));
     }
 
-    [GeneratedRegex("[0-9a-f]{64}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("[0-9a-f]{64}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Hash { get; }
 
-    [GeneratedRegex(@"[0-9]{8}-[0-9]{9}-[a-z0-9]{6}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"[0-9]{8}-[0-9]{9}-[a-z0-9]{6}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Stamp { get; }
 
-    [GeneratedRegex(@"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Time { get; }
 
-    [GeneratedRegex(@"nonce=[a-z0-9]{6}\b", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"nonce=[a-z0-9]{6}\b", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Nonce { get; }
 
-    [GeneratedRegex(@"^  fact index: first (?<first>\S+) lines (?<lines>[0-9]+), ", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^  fact index: first (?<first>\S+) lines (?<lines>[0-9]+), ", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex IndexAge { get; }
 
     // The titles of the sections, in their order (the claim's title carries the claim).

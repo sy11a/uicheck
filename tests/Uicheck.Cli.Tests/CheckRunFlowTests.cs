@@ -277,10 +277,10 @@ public sealed partial class CheckRunFlowTests : IAsyncLifetime
         Assert.False(Directory.Exists(Path.Combine(_sandbox.StateOf("lab"), "checks")));
     }
 
-    [GeneratedRegex(@" \d+\.\ds$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" \d+\.\ds$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex TimeTail { get; }
 
-    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex VerdictTail { get; }
 
     // A check document of the site lab with the claim and the premise p1 around the plan.

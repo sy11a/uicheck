@@ -19,19 +19,19 @@ public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
 
     public ElementCommandTests(LoggedInLab fixture) => _lab = fixture.Lab;
 
-    [GeneratedRegex(@"^(?<n>\d+) match(es)?", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^(?<n>\d+) match(es)?", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Count { get; }
 
-    [GeneratedRegex(@"^(?<path>\S+) (?<w>\d+)x(?<h>\d+) tokens=(?<t>\d+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^(?<path>\S+) (?<w>\d+)x(?<h>\d+) tokens=(?<t>\d+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ShotLine { get; }
 
-    [GeneratedRegex(@"\[e\d+\]", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\[e\d+\]", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Ref { get; }
 
-    [GeneratedRegex(@"\be\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\be\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex FindRef { get; }
 
-    [GeneratedRegex(@"(?:row|cell) p""", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?:row|cell) p""", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex GridCell { get; }
 
     private async Task<string> OpenAsync(string session)

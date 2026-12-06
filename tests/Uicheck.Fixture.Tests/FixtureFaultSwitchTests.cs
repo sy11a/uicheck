@@ -34,19 +34,19 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
         await _server.DisposeAsync();
     }
 
-    [GeneratedRegex("<qp-tab id=\"(?<id>[^\"]+)\"[^>]*>(?<body>.*?)</qp-tab>", RegexOptions.Singleline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("<qp-tab id=\"(?<id>[^\"]+)\"[^>]*>(?<body>.*?)</qp-tab>", RegexOptions.Singleline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex QpTab { get; }
 
-    [GeneratedRegex("var routes=(?<map>\\{[^}]*\\});", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("var routes=(?<map>\\{[^}]*\\});", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex RouteMap { get; }
 
-    [GeneratedRegex("aria-label=\"External Ref\" value=\"(?<v>[^\"]*)\"", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("aria-label=\"External Ref\" value=\"(?<v>[^\"]*)\"", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ExternalRefValue { get; }
 
-    [GeneratedRegex("id=\"edCurrentDocument-CustomerOrder\"><label[^>]*>[^<]*</label><input type=\"text\" value=\"(?<v>[^\"]*)\"", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("id=\"edCurrentDocument-CustomerOrder\"><label[^>]*>[^<]*</label><input type=\"text\" value=\"(?<v>[^\"]*)\"", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex CustomerOrderValue { get; }
 
-    [GeneratedRegex("id=\"edShipping-ShipVia\"", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("id=\"edShipping-ShipVia\"", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ShipViaId { get; }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -117,7 +117,7 @@ public sealed partial class FixtureFaultSwitchTests : IAsyncLifetime
 
     private static string FieldValue(string html, string id)
     {
-        Match value = Regex.Match(html, "id=\"" + Regex.Escape(id) + "\" type=\"text\" value=\"(?<v>[^\"]*)\"", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
+        Match value = Regex.Match(html, "id=\"" + Regex.Escape(id) + "\" type=\"text\" value=\"(?<v>[^\"]*)\"", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(10));
         Assert.True(value.Success, "no input " + id);
         return value.Groups["v"].Value;
     }

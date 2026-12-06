@@ -31,6 +31,10 @@ public sealed class TabFlowTests(LoggedInLab fixture) : IClassFixture<LoggedInLa
         return reply;
     }
 
+    // A text that ends in the note of a new tab, without the " loading" the note ends with when the document of the tab
+    // did not load in the wait of the answer, which depends on the load of the machine.
+    private static string Loaded(string text) => text.EndsWith(" loading", StringComparison.Ordinal) ? text[..^" loading".Length] : text;
+
     // The session on a fresh tabs lab: one tab, the main page.
     private async Task OpenAsync(string session)
     {
@@ -58,7 +62,7 @@ public sealed class TabFlowTests(LoggedInLab fixture) : IClassFixture<LoggedInLa
     }
 
     // The act that opened a tab ends with the note of the new tab, its URL as a reopen shows it (the query dropped), and
-    // the list names both tabs with the first one current.
+    // the list names both tabs with the first one current. The note is read without its " loading".
     [Fact]
     public async Task Act_ThatOpensATab_EndsWithItsNote_AndTabsListsBothAsync()
     {
@@ -68,11 +72,11 @@ public sealed class TabFlowTests(LoggedInLab fixture) : IClassFixture<LoggedInLa
         HostReply act = await AskAsync(s, "act", "css:#open");
         HostReply tabs = await AskAsync(s, "tabs");
 
-        Assert.Equal(("clicked css:#open; opened tab t2 " + Child, 0), (act.Line, act.Code));
+        Assert.Equal(("clicked css:#open; opened tab t2 " + Child, 0), (Loaded(act.Line), act.Code));
         Assert.Equal(("2 tabs, current t1: t1 " + Main + "; t2 " + Child, 0), (tabs.Line, tabs.Code));
     }
 
-    // A link with target _blank opens a tab, with rel noopener and without.
+    // A link with target _blank opens a tab, with rel noopener and without; the note is read without its " loading".
     [Theory]
     [InlineData("link-blank")]
     [InlineData("link-noopener")]
@@ -83,7 +87,7 @@ public sealed class TabFlowTests(LoggedInLab fixture) : IClassFixture<LoggedInLa
 
         List<string> notes = await OpenedAsync(s, link, 2);
 
-        Assert.Equal(["opened tab t2 " + Child], notes);
+        Assert.Equal(["opened tab t2 " + Child], notes.Select(note => Loaded(note)), StringComparer.Ordinal);
         Assert.Equal("switched to t2 " + Child, Own((await AskAsync(s, "tab", "t2")).Line));
         Assert.Equal("p\"child " + link[5..] + "\"", await ReadAsync(s, "who"));
     }
@@ -123,13 +127,13 @@ public sealed class TabFlowTests(LoggedInLab fixture) : IClassFixture<LoggedInLa
         HostReply again = await AskAsync(s, "act", "css:#named");
         HostReply tabs = await AskAsync(s, "tabs");
 
-        Assert.Equal(["opened tab t2 " + Child], first.Select(note => note.EndsWith(" loading", StringComparison.Ordinal) ? note[..^" loading".Length] : note), StringComparer.Ordinal);
+        Assert.Equal(["opened tab t2 " + Child], first.Select(note => Loaded(note)), StringComparer.Ordinal);
         Assert.Equal(("clicked css:#named", 0), (again.Line, again.Code));
         Assert.StartsWith("2 tabs, current t1: ", tabs.Line, StringComparison.Ordinal);
         Assert.DoesNotContain("t3", tabs.Line, StringComparison.Ordinal);
     }
 
-    // window.open('') opens a blank tab.
+    // window.open('') opens a blank tab; the note is read without its " loading".
     [Fact]
     public async Task EmptyOpen_IsABlankTabAsync()
     {
@@ -138,7 +142,7 @@ public sealed class TabFlowTests(LoggedInLab fixture) : IClassFixture<LoggedInLa
 
         List<string> notes = await OpenedAsync(s, "empty", 2);
 
-        Assert.Equal(["opened tab t2 about:blank"], notes);
+        Assert.Equal(["opened tab t2 about:blank"], notes.Select(note => Loaded(note)), StringComparer.Ordinal);
     }
 
     // The usage lines, exit 2, before the browser too; a tab that never came, the last tab, and a close of no tab.

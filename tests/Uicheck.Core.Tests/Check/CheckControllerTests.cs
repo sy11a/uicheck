@@ -735,7 +735,7 @@ public sealed partial class CheckControllerTests : IDisposable
     [GeneratedRegex(
         @"^check (?<id>\S+): (?<verdict>\S+)(?: (?<step>(?!reason=)(?!attempts=)\S+) (?<kind>(?!reason=)(?!attempts=)\S+))?(?: reason=(?<reason>\S+))? attempts=(?<n>\d+) next=(?<next>\S+) verdict \S+$",
         RegexOptions.ExplicitCapture,
-        matchTimeoutMilliseconds: 1000)]
+        matchTimeoutMilliseconds: 10000)]
     private static partial Regex LineOne { get; }
 
     // A plan with an open and a read of Order.Status that wants Open, every session answering it Open.

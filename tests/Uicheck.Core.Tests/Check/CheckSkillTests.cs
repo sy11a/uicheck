@@ -26,10 +26,10 @@ public sealed partial class CheckSkillTests
     // The section with its line breaks as spaces and its continuation indents folded: a rule may wrap anywhere.
     private static string OneLine() => Indent.Replace(CheckSkill.OrchestratorSection, " ");
 
-    [GeneratedRegex(@"\n\s*", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\n\s*", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Indent { get; }
 
-    [GeneratedRegex("Open an evidence picture only on (?<words>[^;]+);", RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("Open an evidence picture only on (?<words>[^;]+);", RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 10000)]
     private static partial Regex EvidenceRule { get; }
 
     [Fact]

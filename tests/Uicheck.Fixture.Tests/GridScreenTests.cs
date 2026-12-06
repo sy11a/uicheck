@@ -30,7 +30,7 @@ public sealed partial class GridScreenTests : IAsyncLifetime
 
     private static Uri Rel(string path) => new(path, UriKind.Relative);
 
-    [GeneratedRegex("<th class=\"col-header\" key=\"(?<k>[^\"]+)\"", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("<th class=\"col-header\" key=\"(?<k>[^\"]+)\"", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex HeaderKey { get; }
 
     // The header of RgLines: from its own header table up to the end of its header.

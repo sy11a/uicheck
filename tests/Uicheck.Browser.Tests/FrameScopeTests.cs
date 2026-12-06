@@ -29,7 +29,7 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
 
     private readonly LabHost _lab = fixture.Lab;
 
-    [GeneratedRegex(@"^(?<path>\S+) (?<w>\d+)x(?<h>\d+) tokens=(?<t>\d+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^(?<path>\S+) (?<w>\d+)x(?<h>\d+) tokens=(?<t>\d+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ShotLine { get; }
 
     // The other origin of the lab as an answer shows it: the same server under the name localhost, quoted.
@@ -47,6 +47,28 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
     private async Task ExpectAsync(string session, string line, params string[] command)
     {
         HostReply reply = await AskAsync(session, command);
+        Assert.Equal((line, 0), (reply.Line, reply.Code));
+    }
+
+    // A step that sets a test up and answers exit 0 with the line given. A step that answers a timeout (exit 4) is asked
+    // again until the settle time is over: a frame lookup or a click that waited out its wait on a loaded machine changed
+    // nothing, and the step is not what the test checks. Any other answer fails the test at once.
+    private async Task SetUpAsync(string session, string line, params string[] command)
+    {
+        long began = TimeProvider.System.GetTimestamp();
+        HostReply reply;
+        while (true)
+        {
+            reply = await AskAsync(session, command);
+            if (reply.Code is not 4 || !reply.Line.StartsWith("timeout: ", StringComparison.Ordinal)
+                || TimeProvider.System.GetElapsedTime(began) > SettleBound)
+            {
+                break;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, TestContext.Current.CancellationToken);
+        }
+
         Assert.Equal((line, 0), (reply.Line, reply.Code));
     }
 
@@ -243,8 +265,8 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
     private async Task MovingAsync(string session)
     {
         Assert.Equal(0, (await AskAsync(session, "open", FixtureServer.FramesMovePath)).Code);
-        await ExpectAsync(session, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
-        await ExpectAsync(session, "clicked css:#later", "act", "css:#later");
+        await SetUpAsync(session, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
+        await SetUpAsync(session, "clicked css:#later", "act", "css:#later");
     }
 
     // A command waits for an element only the document of the other origin has: the frame moves meanwhile, and the
@@ -277,11 +299,11 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
     {
         const string s = "frames-move-shot-file";
         Assert.Equal(0, (await AskAsync(s, "open", FixtureServer.FramesMovePath)).Code);
-        await ExpectAsync(s, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
+        await SetUpAsync(s, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
         string pictures = Path.Combine(_lab.StatePath, "out", s);
         HostReply first = await AskAsync(s, "shot", "css:#who");
         int before = Pictures(pictures);
-        await ExpectAsync(s, "clicked css:#later", "act", "css:#later");
+        await SetUpAsync(s, "clicked css:#later", "act", "css:#later");
 
         HostReply shot = await AskAsync(s, "shot", "css:#there");
 
@@ -298,7 +320,7 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
     {
         const string s = "frames-move-shot-late";
         Assert.Equal(0, (await AskAsync(s, "open", FixtureServer.FramesMovePath)).Code);
-        await ExpectAsync(s, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
+        await SetUpAsync(s, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
         string pictures = Path.Combine(_lab.StatePath, "out", s);
         _lab.Probe = async (session, cancellationToken) =>
         {
@@ -351,7 +373,7 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
     {
         const string s = "frames-shot-other-current";
         Assert.Equal(0, (await AskAsync(s, "open", FixtureServer.FramesNestPath)).Code);
-        await ExpectAsync(s, "frame #outer " + Origin(_lab) + FixtureServer.FramesOuterPath, "frame", "#outer");
+        await SetUpAsync(s, "frame #outer " + Origin(_lab) + FixtureServer.FramesOuterPath, "frame", "#outer");
         string pictures = Path.Combine(_lab.StatePath, "out", s);
         _lab.Probe = async (session, cancellationToken) =>
         {
@@ -388,7 +410,7 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
     {
         const string s = "frames-move-shot-top";
         Assert.Equal(0, (await AskAsync(s, "open", FixtureServer.FramesMovePath)).Code);
-        await ExpectAsync(s, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
+        await SetUpAsync(s, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
         string pictures = Path.Combine(_lab.StatePath, "out", s);
         _lab.Probe = async (session, cancellationToken) =>
         {
@@ -422,7 +444,7 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
     {
         Assert.Equal(0, (await AskAsync(session, "open", FixtureServer.FramesBusyPath)).Code);
         _ = await FramesUntilAsync(session, "/doc/inb");
-        await ExpectAsync(session, "frame #b " + Origin(_lab) + FixtureServer.FramesBusyDocPath, "frame", "#b");
+        await SetUpAsync(session, "frame #b " + Origin(_lab) + FixtureServer.FramesBusyDocPath, "frame", "#b");
         await ExpectAsync(session, "clicked css:#" + button, "act", "css:#" + button);
     }
 

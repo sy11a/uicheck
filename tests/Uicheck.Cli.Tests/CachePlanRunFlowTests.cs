@@ -127,7 +127,7 @@ public sealed partial class CachePlanRunFlowTests : IAsyncLifetime
         Assert.Equal("s1 cache fail stale: want \"stale=" + stale + "\" got " + NoPageBuild, TimeTail.Replace(lines[1], string.Empty));
     }
 
-    [GeneratedRegex(@" \d+\.\ds$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" \d+\.\ds$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex TimeTail { get; }
 
     private static string SummaryOf(string id, string middle) => "^plan " + id + ": " + middle + CliSandbox.ResultTailPattern("lab", id);

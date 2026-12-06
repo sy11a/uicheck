@@ -7,13 +7,13 @@ namespace Uicheck.Browser.Tests;
 // cache on a screen of the layer: the bundle hash of the page against the one of the server.
 public sealed partial class AcuuiCacheTests
 {
-    [GeneratedRegex(@"^build=p""(?<server>[0-9a-f]{8})"" page=p""(?<page>[0-9a-f]{8})"" stale=(?<stale>no|yes) from_cache=\S+ transfer=\d+ delivery=\S+", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^build=p""(?<server>[0-9a-f]{8})"" page=p""(?<page>[0-9a-f]{8})"" stale=(?<stale>no|yes) from_cache=\S+ transfer=\d+ delivery=\S+", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ScreenLine { get; }
 
-    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=(yes|no) transfer=\d+ delivery=\S+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=(yes|no) transfer=\d+ delivery=\S+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex CoreFresh { get; }
 
-    [GeneratedRegex("build=p\"[0-9a-f]+\"", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("build=p\"[0-9a-f]+\"", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Build { get; }
 
     [Fact]

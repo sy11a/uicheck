@@ -15,7 +15,7 @@ public sealed partial class AcuuiSiteMapFlowTests
     private const string SiteMapPath = "/" + DashboardLab.SiteMapPath;
     private const string Unknown = "DBNONE01";
 
-    [GeneratedRegex("^opened SO301000 build=p\"[0-9a-f]{8}\"$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("^opened SO301000 build=p\"[0-9a-f]{8}\"$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex OpenedForm { get; }
 
     private static async Task<(LabHost Lab, ManualTime Time)> StartAsync()

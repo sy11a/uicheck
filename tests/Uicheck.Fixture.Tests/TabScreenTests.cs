@@ -30,7 +30,7 @@ public sealed partial class TabScreenTests : IAsyncLifetime
 
     private static Uri Rel(string path) => new(path, UriKind.Relative);
 
-    [GeneratedRegex("<qp-grid id=\"grid-Transactions\".*?</qp-grid>", RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("<qp-grid id=\"grid-Transactions\".*?</qp-grid>", RegexOptions.Singleline, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Transactions { get; }
 
     // The headers name their tab in tabid and are no ARIA tabs; the closed tabs are hidden.
@@ -54,7 +54,7 @@ public sealed partial class TabScreenTests : IAsyncLifetime
         string grid = Transactions.Match(html).Value;
 
         Assert.Contains("<table class=\"grid-content-table\">", grid, StringComparison.Ordinal);
-        Assert.Equal(10, Regex.Count(grid, "<tr class=\"grid-row\" data-index=", RegexOptions.None, TimeSpan.FromSeconds(1)));
+        Assert.Equal(10, Regex.Count(grid, "<tr class=\"grid-row\" data-index=", RegexOptions.None, TimeSpan.FromSeconds(10)));
         Assert.Contains("class=\"new-row\"", grid, StringComparison.Ordinal);
         Assert.Contains("class=\"row-template\"", grid, StringComparison.Ordinal);
         Assert.Contains("class=\"grid-footer-table\"", grid, StringComparison.Ordinal);

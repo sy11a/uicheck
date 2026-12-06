@@ -15,13 +15,13 @@ public sealed partial class CacheClearTests
     private const string Open = "open";
     private const string Bundle = "/static/app.";
 
-    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=yes transfer=0 delivery=cache$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=yes transfer=0 delivery=cache$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex FromCache { get; }
 
-    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=no transfer=[1-9]\d* delivery=network$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=no transfer=[1-9]\d* delivery=network$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Refetched { get; }
 
-    [GeneratedRegex(@"^busy: cache since \d\d:\d\d:\d\d$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^busy: cache since \d\d:\d\d:\d\d$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex BusyOnClear { get; }
 
     private static string Origin(LabHost lab) => lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority);

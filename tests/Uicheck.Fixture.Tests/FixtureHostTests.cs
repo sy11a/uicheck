@@ -29,7 +29,7 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
     private Uri _site = null!;
     private Uri _control = null!;
 
-    [GeneratedRegex(@"^fixture site=(?<site>http://127\.0\.0\.1:[0-9]+/) control=(?<control>http://127\.0\.0\.1:[0-9]+/)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^fixture site=(?<site>http://127\.0\.0\.1:[0-9]+/) control=(?<control>http://127\.0\.0\.1:[0-9]+/)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex StartLine { get; }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

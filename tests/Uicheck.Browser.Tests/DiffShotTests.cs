@@ -12,7 +12,7 @@ public sealed partial class DiffShotTests : IClassFixture<LoggedInLab>
 
     public DiffShotTests(LoggedInLab fixture) => _lab = fixture.Lab;
 
-    [GeneratedRegex(@"^(?<path>\S+) (?<w>\d+)x(?<h>\d+) tokens=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^(?<path>\S+) (?<w>\d+)x(?<h>\d+) tokens=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ShotLine { get; }
 
     private async Task<(string Path, string Size)> ShotAsync(string session, string address)

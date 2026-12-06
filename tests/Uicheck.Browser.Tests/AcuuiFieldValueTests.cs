@@ -12,7 +12,7 @@ public sealed partial class AcuuiFieldValueTests(LoggedInAcuuiLab fixture) : ICl
 {
     private readonly LabHost _lab = fixture.Lab;
 
-    [GeneratedRegex(@"^\S+ (?<w>\d+)x(?<h>\d+) tokens=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^\S+ (?<w>\d+)x(?<h>\d+) tokens=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ShotLine { get; }
 
     private async Task OpenAsync(string session)

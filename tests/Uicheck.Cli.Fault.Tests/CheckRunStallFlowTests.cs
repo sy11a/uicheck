@@ -116,7 +116,7 @@ public sealed partial class CheckRunStallFlowTests : IAsyncLifetime
         Assert.Equal("site-timeout", run.RootElement.GetProperty("steps")[0].GetProperty("why").GetString());
     }
 
-    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex VerdictTail { get; }
 
     private static string Stall(string id) => "{\"id\":\"" + id + "\",\"cmd\":\"open\",\"addr\":\"/__stall\"}";

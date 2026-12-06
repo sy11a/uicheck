@@ -399,10 +399,10 @@ public sealed partial class FixtureServer : IAsyncDisposable
         await _app.DisposeAsync().ConfigureAwait(false);
     }
 
-    [GeneratedRegex(@"^/Scripts/Screens/(?<id>[A-Z0-9]+)\.(?<hash>[0-9a-f]+)\.bundle\.js$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^/Scripts/Screens/(?<id>[A-Z0-9]+)\.(?<hash>[0-9a-f]+)\.bundle\.js$", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex BundlePath { get; }
 
-    [GeneratedRegex(@"^/Scripts/Screens/(?<id>[A-Z0-9]+)\.html$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^/Scripts/Screens/(?<id>[A-Z0-9]+)\.html$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ScreenPage { get; }
 
     // The page of a screen at the root, /Scripts/Screens/<id>.html, goes on as /screen/<id>, the route of every screen
@@ -423,7 +423,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         context.Request.Path = "/screen/" + page.Groups["id"].Value;
     }
 
-    [GeneratedRegex(@"^/__big/(?<kind>length|chunked)/(?<bytes>[0-9]{2,8})$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^/__big/(?<kind>length|chunked)/(?<bytes>[0-9]{2,8})$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex BigBodyPath { get; }
 
     // The pages of the parked helpers: /__bigpage fetches a JSON body just over or just under 8 MB, with a

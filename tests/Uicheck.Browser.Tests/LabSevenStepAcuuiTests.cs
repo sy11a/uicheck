@@ -15,7 +15,7 @@ public sealed partial class LabSevenStepAcuuiTests(LoggedInAcuuiLab fixture, ITe
 
     private readonly LabHost _lab = fixture.Lab;
 
-    [GeneratedRegex("status=p\"Saved\"", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("status=p\"Saved\"", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Saved { get; }
 
     [Fact]

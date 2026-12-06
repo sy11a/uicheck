@@ -28,7 +28,7 @@ public sealed partial class FixtureServerTests : IAsyncLifetime
         await _server.DisposeAsync();
     }
 
-    [GeneratedRegex("""src="/Scripts/Screens/(?<id>[A-Z0-9]+)\.(?<hash>[0-9a-f]+)\.bundle\.js""" + "\"", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("""src="/Scripts/Screens/(?<id>[A-Z0-9]+)\.(?<hash>[0-9a-f]+)\.bundle\.js""" + "\"", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex BundleSrc { get; }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

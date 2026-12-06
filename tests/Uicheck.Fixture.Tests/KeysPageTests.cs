@@ -26,7 +26,7 @@ public sealed partial class KeysPageTests : IAsyncLifetime
         await _server.DisposeAsync();
     }
 
-    [GeneratedRegex("<button id=\"hostile\" type=\"button\" aria-label=\"(?<label>[^\"]*)\">", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("<button id=\"hostile\" type=\"button\" aria-label=\"(?<label>[^\"]*)\">", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex HostileLabel { get; }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

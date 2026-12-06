@@ -34,7 +34,7 @@ internal static partial class CheckRunKit
     [GeneratedRegex(
         @"^check (?<id>\S+): (?<verdict>[a-z-]+)(?: \((?<after>[^)]*)\))?(?: (?<step>(?!reason=)(?!attempts=)\S+) (?<kind>(?!reason=)(?!attempts=)\S+))?(?: reason=(?<reason>\S+))? attempts=(?<n>\d+) next=(?<next>\S+)(?: flags=(?<flags>\S+))? verdict (?<path>\S+)$",
         RegexOptions.ExplicitCapture,
-        matchTimeoutMilliseconds: 1000)]
+        matchTimeoutMilliseconds: 10000)]
     private static partial Regex LineOne { get; }
 
     // The plain green hosts: the open, and Order.Status Open on every route.

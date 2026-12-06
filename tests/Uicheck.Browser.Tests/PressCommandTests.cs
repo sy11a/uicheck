@@ -20,7 +20,7 @@ public sealed partial class PressCommandTests(LoggedInLab fixture) : IClassFixtu
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [GeneratedRegex(@"\be\d+\b", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\be\d+\b", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex RefNumber { get; }
 
     private async Task<HostReply> AskAsync(string session, params string[] command)

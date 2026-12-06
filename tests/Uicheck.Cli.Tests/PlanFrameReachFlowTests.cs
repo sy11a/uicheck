@@ -54,7 +54,7 @@ public sealed partial class PlanFrameReachFlowTests : IAsyncLifetime
 
         Assert.Equal(3, code);
         Assert.Equal(2, lines.Length);
-        Assert.True(Regex.IsMatch(lines[0], SummaryOf(ValueId, @"0/2 pass 0 fail \(s1 site\) 1 error 1 skip \d+\.\ds exit 3"), RegexOptions.None, TimeSpan.FromSeconds(1)), lines[0]);
+        Assert.True(Regex.IsMatch(lines[0], SummaryOf(ValueId, @"0/2 pass 0 fail \(s1 site\) 1 error 1 skip \d+\.\ds exit 3"), RegexOptions.None, TimeSpan.FromSeconds(10)), lines[0]);
         Assert.Equal("s1 frame #sbsame error site: frame #sbsame cross-origin", TimeTail.Replace(lines[1], string.Empty));
     }
 
@@ -67,12 +67,12 @@ public sealed partial class PlanFrameReachFlowTests : IAsyncLifetime
 
         Assert.Equal(3, code);
         Assert.Equal(2, lines.Length);
-        Assert.True(Regex.IsMatch(lines[0], SummaryOf(MissId, @"2/3 pass 0 fail \(s3 site\) 1 error 0 skip \d+\.\ds exit 3"), RegexOptions.None, TimeSpan.FromSeconds(1)), lines[0]);
+        Assert.True(Regex.IsMatch(lines[0], SummaryOf(MissId, @"2/3 pass 0 fail \(s3 site\) 1 error 0 skip \d+\.\ds exit 3"), RegexOptions.None, TimeSpan.FromSeconds(10)), lines[0]);
         Assert.Equal("s3 get css:#nothere error site: frame cross-origin: css:#nothere", TimeTail.Replace(lines[1], string.Empty));
     }
 
     // The time a line of a step ends with.
-    [GeneratedRegex(@" \d+\.\ds$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" \d+\.\ds$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex TimeTail { get; }
 
     private static string SummaryOf(string id, string middle) => "^plan " + id + ": " + middle + CliSandbox.ResultTailPattern("lab", id);

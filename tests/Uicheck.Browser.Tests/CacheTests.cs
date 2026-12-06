@@ -7,7 +7,7 @@ namespace Uicheck.Browser.Tests;
 // cache: the build of the page against the build of the server.
 public sealed partial class CacheTests
 {
-    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=(yes|no) transfer=\d+ delivery=\S+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^build=p""b1"" page=p""b1"" stale=no from_cache=(yes|no) transfer=\d+ delivery=\S+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Fresh { get; }
 
     [Fact]

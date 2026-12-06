@@ -34,10 +34,10 @@ public sealed partial class SkillQuotingTests
 
     private static readonly string[] _addressPrefixes = ["role:", "css:", "testid:"];
 
-    [GeneratedRegex("`(?<span>[^`]+)`", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("`(?<span>[^`]+)`", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex CodeSpan { get; }
 
-    [GeneratedRegex("""(?<=\s)\[[^\]'"]*\]""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("""(?<=\s)\[[^\]'"]*\]""", RegexOptions.None, matchTimeoutMilliseconds: 10000)]
     private static partial Regex OptionalPart { get; }
 
     public static TheoryData<string, string> Examples()

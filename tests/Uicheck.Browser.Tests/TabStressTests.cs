@@ -7,19 +7,24 @@ using static Uicheck.Browser.Tests.TabKit;
 namespace Uicheck.Browser.Tests;
 
 // The page opens and closes popups on its own timers (24 of them, one every 150 ms, each closed by itself or by the
-// page shortly after) while commands run in a loop for a few seconds: no command hangs, the current tab is read every
-// time, no answer names a tab that the list contradicts once the churn is over, and the host is still alive. Without
-// the tabs the popups are never seen; with a list that is not guarded, the events of the pages beside the commands
-// break it.
+// page shortly after) while commands run in a loop. The loop starts as soon as the click that starts the churn is
+// answered and runs at least two whole rounds of its commands, and on until the page says the churn is done: the
+// commands run beside the popups from the start of the churn to its end, however slow the machine is. No command
+// hangs, the current tab is read every time, no answer names a tab that the list contradicts once the churn is over,
+// and the host is still alive. Without the tabs the popups are never seen; with a list that is not guarded, the events
+// of the pages beside the commands break it.
 public sealed partial class TabStressTests
 {
     // The longest one command may take under the churn: a command never waits on the events of the pages.
     private static readonly TimeSpan _oneCommand = TimeSpan.FromSeconds(15);
 
-    [GeneratedRegex(@"^(opened|closed) tab t(?<n>\d+)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    // The least count of whole rounds of the commands the loop runs.
+    private const int Rounds = 2;
+
+    [GeneratedRegex(@"^(opened|closed) tab t(?<n>\d+)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex NoteOfATab { get; }
 
-    [GeneratedRegex(@"\bt(?<n>\d+) ", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\bt(?<n>\d+) ", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ListedTab { get; }
 
     [Fact]
@@ -36,7 +41,7 @@ public sealed partial class TabStressTests
         long start = TimeProvider.System.GetTimestamp();
         int asked = 0;
         string churned = string.Empty;
-        while (TimeProvider.System.GetElapsedTime(start) < TimeSpan.FromSeconds(6) || churned is not "p\"done\"")
+        while (asked < Rounds * rounds.Length || churned is not "p\"done\"")
         {
             Assert.True(TimeProvider.System.GetElapsedTime(start) < TimeSpan.FromSeconds(45), "the churn did not end");
             string[] command = rounds[asked % rounds.Length];
@@ -62,7 +67,6 @@ public sealed partial class TabStressTests
         notes.AddRange(settled);
         HostReply ping = await lab.AskAsync("default", "ping");
 
-        Assert.True(asked > rounds.Length, asked.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal("1 tab, current t1: t1 " + Origin(lab) + FixtureServer.TabsPath, Own(tabs.Line));
         Assert.Equal(0, ping.Code);
 

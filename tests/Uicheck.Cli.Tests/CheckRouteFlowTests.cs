@@ -293,15 +293,15 @@ public sealed partial class CheckRouteFlowTests : IAsyncLifetime
             Assert.Equal(codes[i], verdict.RootElement.GetProperty("exit").GetInt32());
             bool honest = codes[i] switch
             {
-                0 => Regex.IsMatch(first, "^check " + ids[i] + @": verified-pass attempts=[1-3] next=done verdict \S+$", RegexOptions.None, TimeSpan.FromSeconds(1)),
-                4 => Regex.IsMatch(first, "^check " + ids[i] + @": unverified (\S+ \S+ )?reason=\S+ attempts=[1-3] next=wait verdict \S+$", RegexOptions.None, TimeSpan.FromSeconds(1)),
+                0 => Regex.IsMatch(first, "^check " + ids[i] + @": verified-pass attempts=[1-3] next=done verdict \S+$", RegexOptions.None, TimeSpan.FromSeconds(10)),
+                4 => Regex.IsMatch(first, "^check " + ids[i] + @": unverified (\S+ \S+ )?reason=\S+ attempts=[1-3] next=wait verdict \S+$", RegexOptions.None, TimeSpan.FromSeconds(10)),
                 _ => false,
             };
             Assert.True(honest, shown);
         }
     }
 
-    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex VerdictTail { get; }
 
     private static string Verify(string routes) => "\"verify\":[" + routes + "]";

@@ -15,7 +15,7 @@ public sealed partial class ParkedTemplateScriptTests : IDisposable
     private readonly string _repository = ParkedTemplate.FindRepositoryRoot();
 
     // An element that runs or brings in code at build time, or a project reference (<TargetFramework> is not one).
-    [GeneratedRegex("<\\s*(Import|Target|Exec|UsingTask|ProjectReference)\\b", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("<\\s*(Import|Target|Exec|UsingTask|ProjectReference)\\b", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex BuildTimeElement { get; }
 
     public void Dispose()

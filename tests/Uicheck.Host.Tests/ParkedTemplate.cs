@@ -37,7 +37,7 @@ internal static class ParkedTemplate
         Regex line = new(
             "^ *<PackageVersion Include=\"" + Regex.Escape(id) + "\" Version=\"(\\[[^\"]*\\])\" */>",
             RegexOptions.None,
-            TimeSpan.FromSeconds(1));
+            TimeSpan.FromSeconds(10));
         foreach (string text in File.ReadLines(Path.Combine(repositoryRoot, "Directory.Packages.props")))
         {
             Match match = line.Match(text);

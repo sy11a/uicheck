@@ -25,7 +25,7 @@ public sealed partial class DesktopShotProbeTests(LoggedInAcuuiLab fixture, ITes
 
     private readonly LabHost _lab = fixture.Lab;
 
-    [GeneratedRegex(@"^(?<path>\S+) \d+x\d+ tokens=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^(?<path>\S+) \d+x\d+ tokens=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex ShotLine { get; }
 
     [Fact]

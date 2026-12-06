@@ -321,6 +321,6 @@ public sealed partial class HostProtocolTests
         Assert.False(File.Exists(host.Paths.SocketPath));
     }
 
-    [GeneratedRegex(@"^host pid=(?<pid>\d+) up=\d+s sessions=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^host pid=(?<pid>\d+) up=\d+s sessions=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex PingLine { get; }
 }

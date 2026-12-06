@@ -13,7 +13,7 @@ public sealed partial class OpenMarkJournalTests : IClassFixture<LoggedInLab>
 
     public OpenMarkJournalTests(LoggedInLab fixture) => _lab = fixture.Lab;
 
-    [GeneratedRegex(@"^opened http://127\.0\.0\.1:\d+/ build=p""b1""$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^opened http://127\.0\.0\.1:\d+/ build=p""b1""$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex OpenedRoot { get; }
 
     [Fact]

@@ -16,7 +16,7 @@ public sealed partial class AcuuiScreenUrlTests(LoggedInAcuuiLab fixture) : ICla
 
     private readonly LabHost _lab = fixture.Lab;
 
-    [GeneratedRegex("^opened SO301000 build=p\"[0-9a-f]{8}\"$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("^opened SO301000 build=p\"[0-9a-f]{8}\"$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Opened { get; }
 
     [Fact]

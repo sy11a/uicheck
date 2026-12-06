@@ -118,6 +118,6 @@ internal sealed partial class SignedInLab : IAsyncDisposable
         Assert.Equal(0, ping.Code);
     }
 
-    [GeneratedRegex(@"\bsessions=(?<count>\d+)\b", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\bsessions=(?<count>\d+)\b", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex SessionCount { get; }
 }

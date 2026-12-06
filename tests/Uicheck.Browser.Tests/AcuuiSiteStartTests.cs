@@ -11,7 +11,7 @@ public sealed partial class AcuuiSiteStartTests
 {
     private const string Wrappers = "/ui/wrappers/";
 
-    [GeneratedRegex("^build=p\"[0-9a-f]{8}\" page=p\"[0-9a-f]{8}\" stale=no ", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex("^build=p\"[0-9a-f]{8}\" page=p\"[0-9a-f]{8}\" stale=no ", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex LayerCache { get; }
 
     private static bool IsWrapper(string path) => path.StartsWith(Wrappers, StringComparison.Ordinal);

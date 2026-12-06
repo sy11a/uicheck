@@ -32,7 +32,7 @@ internal static partial class LoadingScreen
     private const string WrapperPrefix = "/ui/wrappers/";
     private const string ScreenPrefix = "/screen/";
 
-    [GeneratedRegex(@"^/AcuDemo(/\(W\([0-9]{1,3}\)\))?/Scripts/Screens/(?<id>[A-Z0-9]+)\.html$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^/AcuDemo(/\(W\([0-9]{1,3}\)\))?/Scripts/Screens/(?<id>[A-Z0-9]+)\.html$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex VirtualPagePath { get; }
 
     // The page or the wrapper of a path: the body and its content type, or null when the path is not one of these

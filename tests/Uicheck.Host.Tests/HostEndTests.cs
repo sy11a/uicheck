@@ -241,10 +241,10 @@ public sealed partial class HostEndTests
         Assert.True(proven, "no round kept the order end, mark, end");
     }
 
-    [GeneratedRegex(@"^(?<who>who \d+) browser=(?<browser>yes|no)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^(?<who>who \d+) browser=(?<browser>yes|no)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex Probe { get; }
 
-    [GeneratedRegex(@"\bsessions=(?<count>\d+)\b", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\bsessions=(?<count>\d+)\b", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex SessionCount { get; }
 
     // Starts a host with the commands of the test; it is up.

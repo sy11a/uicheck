@@ -262,7 +262,7 @@ public sealed partial class CheckRunFaultFlowTests : IAsyncLifetime
         Assert.False(s2.GetProperty("ranOut").GetBoolean());
     }
 
-    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@" verdict (?<path>\S+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex VerdictTail { get; }
 
     // An open of FV301000 and a read of Customer Order that wants PO-77 within the seconds given.

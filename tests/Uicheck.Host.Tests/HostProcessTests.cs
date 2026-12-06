@@ -577,7 +577,7 @@ public sealed partial class HostProcessTests
     private static string Ms(TimeSpan elapsed) =>
         ((long)elapsed.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + " ms";
 
-    [GeneratedRegex(@"^host pid=(?<pid>\d+) up=\d+s sessions=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^host pid=(?<pid>\d+) up=\d+s sessions=\d+$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex PingLine { get; }
 
     // A short state directory and the process helpers of the tests; on dispose it kills a host
