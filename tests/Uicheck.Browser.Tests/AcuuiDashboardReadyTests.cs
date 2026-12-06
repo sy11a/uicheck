@@ -417,7 +417,8 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     }
 
     // A link to the bare page of the dashboards, with no query: the layer cannot tell which dashboard the page shows, so
-    // every command that waits for it answers not identified at once, a widget address as well as a read and a find.
+    // every command that waits for it answers not identified at once, a widget address as well as a read and a find:
+    // each answers under half the ready wait of the layer, which a command held for the dashboard would wait out.
     // An open names the dashboard again.
     [Fact]
     public async Task LinkToTheBarePage_EveryWaitingCommandAnswersNotIdentifiedAsync()
@@ -428,10 +429,8 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
 
         HostReply link = await _lab.AskAsync("r-bare", "act", "css:#to-bare");
         HostReply get = await UntilAsync("r-bare", "css:#query-state", notIdentified);
-        long start = TimeProvider.System.GetTimestamp();
-        HostReply find = await _lab.AskAsync("r-bare", "find", "dashboard lab");
-        HostReply widget = await _lab.AskAsync("r-bare", "get", "Widget['Revenue']");
-        TimeSpan took = TimeProvider.System.GetElapsedTime(start);
+        HostReply find = await AcuuiReadyWait.ReadAsync(_lab, "r-bare", "find", "dashboard lab");
+        HostReply widget = await AcuuiReadyWait.ReadAsync(_lab, "r-bare", "get", "Widget['Revenue']");
         HostReply open = await _lab.AskAsync("r-bare", "open", DashboardLab.CustomerViewId);
         HostReply revenue = await _lab.AskAsync("r-bare", "get", "css:#revenue");
 
@@ -439,7 +438,6 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
         Assert.Equal(notIdentified, get);
         Assert.Equal(notIdentified, find);
         Assert.Equal(notIdentified, widget);
-        Assert.True(took < TimeSpan.FromSeconds(10), "the not-identified answers took " + took.ToString());
         Assert.Contains(
             _lab.Fixture.RequestLog,
             request => request.Navigation && request.Path is "/" + DashboardLab.PagePath && request.Query.Length is 0);

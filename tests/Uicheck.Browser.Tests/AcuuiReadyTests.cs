@@ -48,16 +48,15 @@ public sealed class AcuuiReadyTests(LoggedInAcuuiLab fixture) : IClassFixture<Lo
         Assert.Equal(1, splash.Code);
     }
 
+    // Its splash never goes: a command held for it would take the whole ready wait of the layer, so each command
+    // answers under half of it. The open is sent once; each read, which changes nothing, up to three times.
     [Fact]
     public async Task Open_APageThatIsNotAScriptApplication_IsNotHeldAsync()
     {
-        Stopwatch watch = Stopwatch.StartNew();
-
-        HostReply open = await _lab.AskAsync("r-plain", "open", "LD303000");
-        HostReply find = await _lab.AskAsync("r-plain", "find", "Customer Name");
-        HostReply get = await _lab.AskAsync("r-plain", "get", "Order.CustomerName");
-        HostReply splash = await _lab.AskAsync("r-plain", "find", "Screen is loading");
-        TimeSpan took = watch.Elapsed;
+        HostReply open = await AcuuiReadyWait.OnceAsync(_lab, "r-plain", "open", "LD303000");
+        HostReply find = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", "find", "Customer Name");
+        HostReply get = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", "get", "Order.CustomerName");
+        HostReply splash = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", "find", "Screen is loading");
 
         Assert.Equal(0, open.Code);
         Assert.Equal("opened LD303000", open.Line);
@@ -65,8 +64,5 @@ public sealed class AcuuiReadyTests(LoggedInAcuuiLab fixture) : IClassFixture<Lo
         Assert.Equal(0, get.Code);
         Assert.Equal("p\"Northwind Components\"", get.Line);
         Assert.Equal(0, splash.Code);
-
-        // Its splash never goes: a wait for it would end at the bound of 20 s.
-        Assert.True(took < TimeSpan.FromSeconds(10), "the commands took " + took.TotalMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
     }
 }
