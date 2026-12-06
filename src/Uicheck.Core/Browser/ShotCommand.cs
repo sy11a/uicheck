@@ -70,8 +70,15 @@ public sealed class ShotCommand : ElementCommand
         int height = box is null ? 0 : (int)Math.Round(box.Height, MidpointRounding.AwayFromZero);
         long tokens = (long)Math.Ceiling(width * (double)height / PixelsPerToken);
 
-        // A picture taken while the frame went, or moved to another origin, is never written.
-        if (session.Frame is not { } frame)
+        if (_workDone is not null)
+        {
+            await _workDone(cancellationToken).ConfigureAwait(false);
+        }
+
+        // A picture taken while the frame went, or moved to another origin, is never written. The
+        // frame judged is the one the command addressed at its start, the frame the picture was
+        // taken in, not the current frame of the session, which may have changed meanwhile.
+        if (StartFrame() is not { } frame)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
@@ -91,11 +98,6 @@ public sealed class ShotCommand : ElementCommand
         string line = string.Create(
             CultureInfo.InvariantCulture,
             $"{path} {width}x{height} tokens={tokens}");
-        if (_workDone is not null)
-        {
-            await _workDone(cancellationToken).ConfigureAwait(false);
-        }
-
         return new Answer(line, ExitCode.Ok);
     }
 

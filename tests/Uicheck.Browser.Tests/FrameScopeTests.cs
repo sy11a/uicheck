@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
@@ -14,15 +15,22 @@ namespace Uicheck.Browser.Tests;
 // of the frames shows no id or name for it. A blob of the page takes the origin of the page: it is made current and read;
 // an empty document with a fragment does not: it is refused as unreadable, and never read. A current frame that moves to
 // another origin while a command waits for its element, or after a shot took its picture, answers frame cross-origin
-// (exit 3) and gives nothing it read there: a shot leaves no picture.
-public sealed class FrameScopeTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>
+// (exit 3) and gives nothing it read there: a shot leaves no picture. The shot judges the frame it took its picture in,
+// never the frame current when it answers: another current frame changes nothing in its answer.
+public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture<LoggedInLab>
 {
     // The words of the commands the shot probe runs.
     private static readonly string[] _who = ["css:#who"];
     private static readonly string[] _later = ["css:#later"];
     private static readonly string[] _none = [];
+    private static readonly string[] _inner = ["#inner"];
+    private static readonly string[] _away = ["css:#away"];
+    private static readonly string[] _top = ["top"];
 
     private readonly LabHost _lab = fixture.Lab;
+
+    [GeneratedRegex(@"^(?<path>\S+) (?<w>\d+)x(?<h>\d+) tokens=(?<t>\d+)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ShotLine { get; }
 
     // The other origin of the lab as an answer shows it: the same server under the name localhost, quoted.
     private string Far => "p\"http://localhost:" + _lab.Fixture.BaseAddress.Port.ToString(CultureInfo.InvariantCulture) + "\"";
@@ -310,13 +318,20 @@ public sealed class FrameScopeTests(LoggedInLab fixture) : IClassFixture<LoggedI
     {
         Answer clicked = await new ActCommand(_lab.Browser).RunAsync(session, _later, cancellationToken);
         Assert.Equal(("clicked css:#later", ExitCode.Ok), (clicked.Line, clicked.Code));
+        await ListUntilAsync(session, FixtureServer.FramesElsewherePath, cancellationToken);
+    }
+
+    // Asks for the list of the frames, with the commands of the host run inside the shot, until it holds the text given;
+    // the test fails when it does not in time.
+    private async Task ListUntilAsync(HostSession session, string text, CancellationToken cancellationToken)
+    {
         FramesCommand frames = new(_lab.Browser);
         long began = TimeProvider.System.GetTimestamp();
         Answer list;
         while (true)
         {
             list = await frames.RunAsync(session, _none, cancellationToken);
-            if (list.Line.Contains(FixtureServer.FramesElsewherePath, StringComparison.Ordinal) || TimeProvider.System.GetElapsedTime(began) > SettleBound)
+            if (list.Line.Contains(text, StringComparison.Ordinal) || TimeProvider.System.GetElapsedTime(began) > SettleBound)
             {
                 break;
             }
@@ -324,7 +339,76 @@ public sealed class FrameScopeTests(LoggedInLab fixture) : IClassFixture<LoggedI
             await Task.Delay(TimeSpan.FromMilliseconds(50), TimeProvider.System, cancellationToken);
         }
 
-        Assert.Contains(FixtureServer.FramesElsewherePath, list.Line, StringComparison.Ordinal);
+        Assert.Contains(text, list.Line, StringComparison.Ordinal);
+    }
+
+    // The current frame of the session is no longer the frame of the shot when the shot answers: iframe#inner is made
+    // current and moves to another origin after the picture of #who was taken in iframe#outer. The frame of the picture
+    // is still on the origin of the page: the shot answers its picture, exit 0, and writes it once to the out folder of
+    // the session.
+    [Fact]
+    public async Task CrossOrigin_AnotherFrameCurrentAndMovedAfterThePicture_WritesThePictureAsync()
+    {
+        const string s = "frames-shot-other-current";
+        Assert.Equal(0, (await AskAsync(s, "open", FixtureServer.FramesNestPath)).Code);
+        await ExpectAsync(s, "frame #outer " + Origin(_lab) + FixtureServer.FramesOuterPath, "frame", "#outer");
+        string pictures = Path.Combine(_lab.StatePath, "out", s);
+        _lab.Probe = async (session, cancellationToken) =>
+        {
+            ShotCommand shot = new(_lab.Browser, async token => await InnerAwayAsync(session, token));
+            return await shot.RunAsync(session, _who, cancellationToken);
+        };
+
+        HostReply reply = await AskAsync(s, "__probe");
+
+        Assert.True(reply.Code is 0, reply.Line);
+        Match match = ShotLine.Match(reply.Line);
+        Assert.True(match.Success, reply.Line);
+        Assert.StartsWith(pictures, match.Groups["path"].Value, StringComparison.Ordinal);
+        Assert.True(File.Exists(match.Groups["path"].Value), reply.Line);
+        Assert.Equal(1, Pictures(pictures));
+    }
+
+    // Makes iframe#inner current and sends it to the document "away" on the other origin, with the commands of the host
+    // run inside the shot, and waits until the list of the frames shows it there.
+    private async Task InnerAwayAsync(HostSession session, CancellationToken cancellationToken)
+    {
+        Answer inner = await new FrameCommand(_lab.Browser).RunAsync(session, _inner, cancellationToken);
+        Assert.Equal(("frame #inner " + Doc("deep"), ExitCode.Ok), (inner.Line, inner.Code));
+        Answer clicked = await new ActCommand(_lab.Browser).RunAsync(session, _away, cancellationToken);
+        Assert.Equal(("clicked css:#away", ExitCode.Ok), (clicked.Line, clicked.Code));
+        await ListUntilAsync(session, FixtureServer.FramesDocPath + "away", cancellationToken);
+    }
+
+    // The frame of the shot moves to another origin after the picture was taken, and the current frame of the session
+    // goes back to the top of the page before the shot answers: the frame of the picture decides, so the answer is frame
+    // cross-origin, exit 3, and the picture is never written to the out folder of the session.
+    [Fact]
+    public async Task CrossOrigin_TheFrameMovesAndTheTopIsCurrentAfterThePicture_WritesNoPictureAsync()
+    {
+        const string s = "frames-move-shot-top";
+        Assert.Equal(0, (await AskAsync(s, "open", FixtureServer.FramesMovePath)).Code);
+        await ExpectAsync(s, "frame #m " + Origin(_lab) + FixtureServer.FramesMoverPath, "frame", "#m");
+        string pictures = Path.Combine(_lab.StatePath, "out", s);
+        _lab.Probe = async (session, cancellationToken) =>
+        {
+            ShotCommand shot = new(_lab.Browser, async token => await MoveAndTopAsync(session, token));
+            return await shot.RunAsync(session, _who, cancellationToken);
+        };
+
+        HostReply reply = await AskAsync(s, "__probe");
+
+        Assert.Equal(("frame cross-origin: css:#who", 3), (reply.Line, reply.Code));
+        Assert.Equal(0, Pictures(pictures));
+    }
+
+    // Moves the current frame to the other origin (MoveAsync), then makes the top of the page current, with the commands
+    // of the host run inside the shot.
+    private async Task MoveAndTopAsync(HostSession session, CancellationToken cancellationToken)
+    {
+        await MoveAsync(session, cancellationToken);
+        Answer top = await new FrameCommand(_lab.Browser).RunAsync(session, _top, cancellationToken);
+        Assert.True(top.Code is ExitCode.Ok && top.Line.StartsWith("frame top ", StringComparison.Ordinal), top.Line);
     }
 
     private static int Pictures(string directory) =>

@@ -13,6 +13,7 @@ public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
     // The words of the commands the shot probe runs.
     private static readonly string[] _header = ["css:#hdr"];
     private static readonly string[] _closeT2 = ["close", "t2"];
+    private static readonly string[] _t1 = ["t1"];
 
     private readonly LabHost _lab;
 
@@ -455,6 +456,39 @@ public sealed partial class ElementCommandTests : IClassFixture<LoggedInLab>
         Assert.StartsWith("tab t2 closed: ", reply.Line, StringComparison.Ordinal);
         Assert.Equal(3, reply.Code);
         Assert.Equal(0, Directory.Exists(pictures) ? Directory.GetFiles(pictures, "*.png", SearchOption.AllDirectories).Length : 0);
+    }
+
+    // Tab t1 is made current and tab t2, the tab of the shot, closes after the shot took its picture there, before the
+    // shot answers: the tab of the picture decides, never the tab current when the shot answers. The answer is that
+    // tab t2 closed, and the picture is never written to the out folder of the session.
+    [Fact]
+    public async Task Shot_AnotherTabCurrentAndTheShotTabClosedAfterThePicture_WritesNoPictureAsync()
+    {
+        string s = await OpenAsync("shot-tab-switched");
+        HostReply opened = await _lab.AskAsync(s, "tab", "new", "/");
+        Assert.True(opened.Code is 0, opened.Line);
+        string pictures = Path.Combine(_lab.StatePath, "out", s);
+        _lab.Probe = async (session, cancellationToken) =>
+        {
+            ShotCommand shot = new(_lab.Browser, async token => await SwitchToT1AndCloseT2Async(session, token));
+            return await shot.RunAsync(session, _header, cancellationToken);
+        };
+
+        HostReply reply = await _lab.AskAsync(s, "__probe");
+
+        Assert.StartsWith("tab t2 closed: ", reply.Line, StringComparison.Ordinal);
+        Assert.Equal(3, reply.Code);
+        Assert.Equal(0, Directory.Exists(pictures) ? Directory.GetFiles(pictures, "*.png", SearchOption.AllDirectories).Length : 0);
+    }
+
+    // Makes tab t1 current, then closes tab t2, with the tab command of the host run inside the shot.
+    private async Task SwitchToT1AndCloseT2Async(HostSession session, CancellationToken cancellationToken)
+    {
+        TabCommand tab = new(_lab.Browser);
+        Answer switched = await tab.RunAsync(session, _t1, cancellationToken);
+        Assert.True(switched.Code is ExitCode.Ok, switched.Line);
+        Answer closed = await tab.RunAsync(session, _closeT2, cancellationToken);
+        Assert.True(closed.Code is ExitCode.Ok, closed.Line);
     }
 
     // Closes tab t2, the current tab, with the tab command of the host run inside the shot.

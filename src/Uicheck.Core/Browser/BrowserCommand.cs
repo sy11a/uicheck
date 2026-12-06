@@ -622,6 +622,15 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     }
 
     /// <summary>
+    /// The frame the running command addressed when it started (<see cref="AddressedFrame"/>):
+    /// the same frame for the whole command, even when the current tab or frame of the session
+    /// changes meanwhile. Null when the running command addressed none.
+    /// </summary>
+    /// <returns>The frame, or null.</returns>
+    [CLSCompliant(false)]
+    protected static IFrame? StartFrame() => _addressed.Value?.Value;
+
+    /// <summary>
     /// Leaves work for the settled answer of the running command: it runs once, with the answer
     /// the command gives after every check of the page and of its tab, and never when the
     /// command fails. A failure of the work is the failure of the command. Work left later
