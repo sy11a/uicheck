@@ -77,6 +77,62 @@ public sealed class TabMaking : IDisposable
         _list.EndMaking();
     }
 
+    /// <summary>
+    /// Lets go of a page whose making nobody waits for any more, and owns the window from now on.
+    /// The context may have reported the page already, so it is held in the window: the window
+    /// stays open until the making ends and the page is let go (claimed and closed), so it never
+    /// becomes a tab. The window stays open the close timeout at most; the pages of the site held
+    /// in it become tabs when it ends. From then on the making is abandoned: a page that comes
+    /// without an opener may be its page and is held, never a tab, until the making ends or the
+    /// time of a reopen is up; a page that comes later still is let go when it comes.
+    /// </summary>
+    /// <param name="made">The making of the page.</param>
+    internal void LetGo(Task<IPage> made) => HandOver.Observe(LetGoAsync(made));
+
+    // The let-go of a page whose making nobody waits for any more (see LetGo).
+    private async Task LetGoAsync(Task<IPage> made)
+    {
+        try
+        {
+            _list.Discard(await made
+                .WaitAsync(BrowserCommand.CloseTimeout, TimeProvider.System, CancellationToken.None)
+                .ConfigureAwait(false));
+            return;
+        }
+        catch (TimeoutException)
+        {
+            // The making goes on alone: it is abandoned before the window ends.
+            _list.Abandon();
+        }
+        finally
+        {
+            Dispose();
+        }
+
+        IPage? late = null;
+        try
+        {
+            late = await made
+                .WaitAsync(BrowserCommand.ReopenTimeout, TimeProvider.System, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The making goes on past the time of a reopen: its page is let go when it comes.
+        }
+        finally
+        {
+            _list.Abandoned(late);
+        }
+
+        if (late is not null)
+        {
+            return;
+        }
+
+        _list.Discard(await made.WaitAsync(CancellationToken.None).ConfigureAwait(false));
+    }
+
     // Follows the popups of a page of the core's own (see ClaimWithPopups). The handler runs on the
     // thread of the events of the browser and never throws: the claim and the let-go touch the
     // list under its gate, and a close goes on alone.

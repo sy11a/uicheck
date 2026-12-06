@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.ExceptionServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Uicheck.Fixture;
@@ -14,6 +15,10 @@ namespace Uicheck.Cli.Tests;
 [Collection("console")]
 public sealed class LoginTests : IAsyncLifetime
 {
+    // The longest one run of the command may take: a command that never returns fails its test instead of holding the
+    // run of the tests.
+    private static readonly TimeSpan _runLimit = TimeSpan.FromSeconds(120);
+
     private FixtureServer _server = null!;
 
     public async ValueTask InitializeAsync() =>
@@ -29,7 +34,7 @@ public sealed class LoginTests : IAsyncLifetime
         using CliSandbox sandbox = new() { AllowHeadless = true };
         sandbox.WriteSites(Sites(_server.BaseAddress));
 
-        (int exitCode, string output, string error) = sandbox.Run("login", "lab", "--headless");
+        (int exitCode, string output, string error) = Run(sandbox, "login", "lab", "--headless");
 
         Assert.Equal(0, exitCode);
         Assert.Equal("login saved: lab", output.Trim());
@@ -54,14 +59,14 @@ public sealed class LoginTests : IAsyncLifetime
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions");
         using CliSandbox sandbox = new() { AllowHeadless = true };
         sandbox.WriteSites(Sites(_server.BaseAddress));
-        (int savedCode, string _, string _) = sandbox.Run("login", "lab", "--headless");
+        (int savedCode, string _, string _) = Run(sandbox, "login", "lab", "--headless");
         Assert.Equal(0, savedCode);
         string file = Path.Combine(sandbox.StateOf("lab"), "storage-state.json");
         string[] cookies = CookieValues(file);
 
-        (int okCode, string okOutput, string okError) = sandbox.Run("login", "lab", "--check");
+        (int okCode, string okOutput, string okError) = Run(sandbox, "login", "lab", "--check");
         _server.InvalidateLoginSessions();
-        (int expiredCode, string expiredOutput, string expiredError) = sandbox.Run("login", "lab", "--check");
+        (int expiredCode, string expiredOutput, string expiredError) = Run(sandbox, "login", "lab", "--check");
 
         Assert.Equal(0, okCode);
         Assert.Equal("login ok: lab", okOutput.Trim());
@@ -83,7 +88,7 @@ public sealed class LoginTests : IAsyncLifetime
         using CliSandbox sandbox = new();
         sandbox.WriteSites(Sites(_server.BaseAddress));
 
-        (int exitCode, string output, string error) = sandbox.Run("login", "lab", "--check");
+        (int exitCode, string output, string error) = Run(sandbox, "login", "lab", "--check");
 
         Assert.Equal(3, exitCode);
         Assert.Equal("login expired: run uicheck login lab", output.Trim());
@@ -102,7 +107,7 @@ public sealed class LoginTests : IAsyncLifetime
         File.WriteAllText(file, "{\"cookies\":[],\"origins\":[]}");
         File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
 
-        (int exitCode, string output, string _) = sandbox.Run("login", "lab", "--check");
+        (int exitCode, string output, string _) = Run(sandbox, "login", "lab", "--check");
 
         Assert.Equal(3, exitCode);
         Assert.Equal("storage state is not owner-only: " + file, output.Trim());
@@ -116,7 +121,7 @@ public sealed class LoginTests : IAsyncLifetime
         Uri down = new("http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/");
         sandbox.WriteSites(Sites(down));
 
-        (int exitCode, string output, string error) = sandbox.Run("login", "lab", "--headless");
+        (int exitCode, string output, string error) = Run(sandbox, "login", "lab", "--headless");
 
         Assert.Equal(3, exitCode);
         Assert.Equal("site unavailable: http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture), output.Trim());
@@ -131,11 +136,11 @@ public sealed class LoginTests : IAsyncLifetime
     {
         using CliSandbox sandbox = new() { AllowHeadless = true };
         sandbox.WriteSites(Sites(_server.BaseAddress));
-        (int savedCode, string _, string _) = sandbox.Run("login", "lab", "--headless");
+        (int savedCode, string _, string _) = Run(sandbox, "login", "lab", "--headless");
         Assert.Equal(0, savedCode);
         sandbox.WriteSites(Sites(_server.BaseAddress, "/__hold?token=secret", "#signed-in"));
 
-        (int exitCode, string output, string error) = sandbox.Run("login", "lab", "--check");
+        (int exitCode, string output, string error) = Run(sandbox, "login", "lab", "--check");
 
         Assert.Equal(4, exitCode);
         Assert.Equal("site timeout: " + Origin(_server.BaseAddress), output.Trim());
@@ -150,12 +155,12 @@ public sealed class LoginTests : IAsyncLifetime
     {
         using CliSandbox sandbox = new() { AllowHeadless = true };
         sandbox.WriteSites(Sites(_server.BaseAddress));
-        (int savedCode, string _, string _) = sandbox.Run("login", "lab", "--headless");
+        (int savedCode, string _, string _) = Run(sandbox, "login", "lab", "--headless");
         Assert.Equal(0, savedCode);
         sandbox.WriteSites(Sites(_server.BaseAddress, "/__flaky?token=secret", "#up"));
         _server.FlakyDrops = int.MaxValue;
 
-        (int exitCode, string output, string error) = sandbox.Run("login", "lab", "--check");
+        (int exitCode, string output, string error) = Run(sandbox, "login", "lab", "--check");
 
         Assert.Equal(3, exitCode);
         Assert.Equal("site unavailable: " + Origin(_server.BaseAddress), output.Trim());
@@ -171,7 +176,7 @@ public sealed class LoginTests : IAsyncLifetime
         using CliSandbox sandbox = new();
         sandbox.WriteSites(Sites(_server.BaseAddress));
 
-        (int exitCode, string output, string error) = sandbox.Run("login", "lab", "--headless");
+        (int exitCode, string output, string error) = Run(sandbox, "login", "lab", "--headless");
 
         Assert.Equal(2, exitCode);
         Assert.Contains("--headless is for tests only", output + error, StringComparison.Ordinal);
@@ -183,11 +188,36 @@ public sealed class LoginTests : IAsyncLifetime
     {
         using CliSandbox sandbox = new();
 
-        (int exitCode, string output, string error) = sandbox.Run("login", "a\u001b[31m", "--check");
+        (int exitCode, string output, string error) = Run(sandbox, "login", "a\u001b[31m", "--check");
 
         Assert.Equal(2, exitCode);
         Assert.Contains("bad site name", output + error, StringComparison.Ordinal);
         Assert.DoesNotContain('\u001b', output + error);
+    }
+
+    // Runs the entry point in the sandbox, on a thread of its own: a run that has not returned within the limit fails the
+    // test, and every later run of the entry point in this process (see CliSandbox.Abandon). A failure of the run is the
+    // failure of the test.
+    private static (int ExitCode, string Out, string Error) Run(CliSandbox sandbox, params string[] arguments)
+    {
+        (int ExitCode, string Out, string Error) result = default;
+        Task run = Task.Factory.StartNew(
+            () => result = sandbox.Run(arguments),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        if (!((IAsyncResult)run).AsyncWaitHandle.WaitOne(_runLimit))
+        {
+            string test = TestContext.Current.Test?.TestDisplayName ?? "a login test";
+            CliSandbox.Abandon(test);
+            Assert.Fail("uicheck " + string.Join(' ', arguments) + " did not return within " + _runLimit.TotalSeconds.ToString(CultureInfo.InvariantCulture) + " s");
+        }
+        if (run.Exception?.InnerException is { } failure)
+        {
+            ExceptionDispatchInfo.Throw(failure);
+        }
+
+        return result;
     }
 
     // The sites.json of the lab: the login URL signs in by itself, the probe is #signed-in.

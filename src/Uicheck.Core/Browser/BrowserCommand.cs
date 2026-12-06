@@ -481,11 +481,39 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         }
 
         // The page of the probe is the core's own: it is claimed in the window of its making,
-        // and never becomes a tab; nor does a page it opens, which is closed as it comes.
-        using TabMaking? window = (browser as SessionBrowser)?.Tabs.BeginMaking();
-        Answer? expired = await LoginProbe
-            .CheckAsync(browser.Context!, profile, _probeTimeout, cancellationToken, page => window?.ClaimWithPopups(page))
-            .ConfigureAwait(false);
+        // and never becomes a tab; nor does a page it opens, which is closed as it comes. A page
+        // whose making the probe stopped waiting for is let go when it comes: the window of its
+        // making goes with it. A page whose close the probe gave up stays claimed. Without tabs
+        // the probe closes such a page itself.
+        TabMaking? window = (browser as SessionBrowser)?.Tabs.BeginMaking();
+        Action<Task<IPage>>? abandoned = null;
+        if (window is { } open)
+        {
+            abandoned = making =>
+            {
+                open.LetGo(making);
+                window = null;
+            };
+        }
+
+        Answer? expired;
+        try
+        {
+            expired = await LoginProbe
+                .CheckAsync(
+                    browser.Context!,
+                    profile,
+                    _probeTimeout,
+                    page => window?.ClaimWithPopups(page),
+                    abandoned,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            window?.Dispose();
+        }
+
         if (expired is not null)
         {
             return expired;

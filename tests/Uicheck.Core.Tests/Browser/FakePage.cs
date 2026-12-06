@@ -5,12 +5,15 @@ namespace Uicheck.Core.Tests.Browser;
 
 // A page of a browser without a browser: the members the tabs read (its URL, whether it is closed, its close, the
 // wait for its document and, once a test gives them, its opener and its frames) and its events, which a test raises. Its close raises its Close event, as the browser does.
-// Any other member fails the test. A proxy made at run time derives from this class, so it is not sealed.
+// A test may give more members, or answer one of these otherwise (On). Any other member fails the test. A proxy made at run time derives from this class, so it is not sealed.
 internal class FakePage : DispatchProxy
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, List<Delegate>> _handlers = [with(StringComparer.Ordinal)];
     private readonly List<Action> _onClose = [];
+
+    // The members a test gave (On): they answer before the page's own.
+    private readonly Dictionary<string, Func<object?>> _given = [with(StringComparer.Ordinal)];
     private int _closes;
 
     // The answer of OpenerAsync once a test gave one (Opener, OpenerUntold); until then the page has no such member.
@@ -100,6 +103,18 @@ internal class FakePage : DispatchProxy
     // The page crashed: its Crash event comes; it is not closed by itself.
     public void Crash() => Raise("Crash", Page);
 
+    // Sets a method, every overload of its name, to what a function gives on each call (it may throw); the arguments
+    // are not read. It answers before the page's own member of the name (a close that never ends, for one).
+    public FakePage On(string method, Func<object?> answer)
+    {
+        lock (_gate)
+        {
+            _given[method] = answer;
+        }
+
+        return this;
+    }
+
     // The number of handlers of an event.
     public int Handlers(string name)
     {
@@ -132,6 +147,17 @@ internal class FakePage : DispatchProxy
         }
 
         string name = targetMethod.Name;
+        Func<object?>? given;
+        lock (_gate)
+        {
+            given = _given.GetValueOrDefault(name);
+        }
+
+        if (given is not null)
+        {
+            return given();
+        }
+
         if (name.StartsWith("add_", StringComparison.Ordinal) || name.StartsWith("remove_", StringComparison.Ordinal))
         {
             Subscribe(name, (Delegate)args![0]!);
