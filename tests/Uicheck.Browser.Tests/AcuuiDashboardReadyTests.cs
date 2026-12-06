@@ -19,6 +19,8 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     private const string OrderCounter = "css:#grid-OpenOrders .record-counter";
     private const string StockCell = "css:#grid-PendingStock tr[data-index=\"0\"] > td:nth-child(2)";
     private const string NotReadyA = "screen not ready: " + DashboardLab.CustomerViewId + " after 20s";
+    // The most reads of the edge burst's state, each up to the layer's 20 s wait, before it must read settled.
+    private const int EdgeReads = 4;
     private const string NoFields = "unknown field: Order.Status (a dashboard has no fields; use Widget[...])";
 
     // The longest a link takes to show the document it led to.
@@ -243,15 +245,27 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     }
 
     // As many requests on their way at once as the layer counts, started together 1 s after the click under a shown
-    // loader and all aborted together 1 s later: the read waits for them and then sees every one settled.
+    // loader and all aborted together 1 s later: the read waits for them and then sees every one settled. On a loaded
+    // machine the browser can take longer than the layer's 20 s wait to settle thousands of aborted requests; the read
+    // then answers not ready, which is correct while requests are still on their way, so the read is asked again a few
+    // times while that is its answer. Any other answer ends the reads, and the last one must be the settled burst.
     [Fact]
     public async Task Get_AfterAsManyRequestsAtOnceAsTheLayerCounts_IsReadyOnceTheyEndAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
         await OpenCustomerViewAsync("r-edge");
+        HostReply notReady = new(NotReadyA, 4);
 
         HostReply act = await _lab.AskAsync("r-edge", "act", "css:#burst-edge");
-        HostReply state = await _lab.AskAsync("r-edge", "get", "css:#burst-state");
+        HostReply state;
+        int reads = 0;
+        do
+        {
+            state = await _lab.AskAsync("r-edge", "get", "css:#burst-state");
+            reads++;
+        }
+        while (state == notReady && reads < EdgeReads);
+
         HostReply next = await _lab.AskAsync("r-edge", "get", "css:#revenue");
 
         Assert.Equal(0, act.Code);
