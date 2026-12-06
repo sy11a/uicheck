@@ -244,8 +244,9 @@ reason word (`why`); see [Reason words](#4-reason-words-and-exit-codes).
 
 1. **Main phases**: `pre`, then `steps`, in order. With `limits.on_fail` `stop` (default) the first non-pass ends
    them and the remaining steps are `skipped` with why `stopped`. With `continue`, a non-pass in `steps` lets the
-   run go on, except after 3 errors, an exit 3, a browser restart after a `mark` (why `restart`), or a step whose
-   answer could not be judged (why `judge`). `pre` always stops on a non-pass.
+   run go on, except after 3 errors, an exit 3, a browser restart after a `mark` (why `restart`) or, in a check whose
+   `pre` or `steps` have a `tab` or `frame` step, a restart at any step (why `restart`), or a step whose answer could
+   not be judged (why `judge`). `pre` always stops on a non-pass.
 2. **Waits**: only `within_s` retries; nothing else does. A read is not retried after exit 3. `open`, `set`, `act`,
    `press`, `tab new` and `tab close` are never retried: a write that timed out may still have landed, so add a `get`
    after it when it matters.
@@ -255,7 +256,11 @@ reason word (`why`); see [Reason words](#4-reason-words-and-exit-codes).
    exit. Evidence runs within what is left of `run_s`; cleanup has its own 60 s. Both are skipped (why `stopped`)
    after an exit 3 or an interrupt. Cleanup is also skipped (why `no-pass`) when no step of `pre`/`steps` passed and
    no write step (`set`, `act`, `press`, `tab new`, `tab close`) was sent.
-5. A browser that restarted before any `mark` of the run is only a warning (`restarted at <step>`).
+5. A browser that restarted before any `mark` of the run is only a warning (`restarted at <step>`), except in a check
+   whose `pre` or `steps` have a `tab` or `frame` step: a restart renumbers the tabs from `t1` and puts every tab at
+   its top, so a read may no longer be where the check placed it. There a restart at any step is the error `restart`,
+   the attempt cannot pass and is run again; with the attempts used up the verdict is `unverified reason=restart
+   next=wait` (exit 4).
 6. **The frame**: a run from its first step, and its evidence and its cleanup phase, each start with every open
    tab at its top frame (see [Frames](#7-frames)); a run resumed with `--from` keeps the frame for its `steps`.
    When the host cannot do that (it is busy, for example), nothing of the phase is sent: its first step is an
@@ -537,7 +542,7 @@ step records, then route lines, are cut first and `truncated` says so).
 | `cap` | `{"reason": "no-before", "step": ...}` or `null`. |
 | `flags`, `expectChangedAfter` | Fact-index flags; see below. |
 | `indexFirst`, `indexLines`, `indexSkipped`, `indexError` | The age and state of the fact index before this run. |
-| `attempts` | Per attempt: `n`, `session`, `run`, `result` (path), `resultSha256`, `exit`, `reason`, `failure`, `started`, `waitMs`, `ended`, `wrote`, `cleanupPassed`, and journal offsets. |
+| `attempts` | Per attempt: `n`, `session`, `run`, `result` (path), `resultSha256`, `exit`, `reason`, `failure`, `started`, `waitMs`, `ended`, `wrote`, `cleanupPassed`, and journal offsets. An attempt's `reason` is `busy` when its session could not be started or a busy host kept one of its routes from being read, else the reason of its first non-pass (`null` when all passed). |
 | `leftovers` | Sessions of an earlier run of this id that could not be ended. |
 | `steps` | Per judged or non-passing main step of every attempt: `id`, `attempt`, `phase`, `cmd`, `status`, `why`, `premise`, `basis`, `expect`, `want`, `got` (answer line, page text quoted), `ms`, `polls`, `waitedMs`, `ranOut`, `src`. |
 | `routes` | Per route: `for`, `kind`, `steps`, `sameResponse`, `ran`, `attempt`, `session`, `note` (`agree`, `differ`, `miss`, `not run`), `line`, `ended`, `reads`. |
@@ -548,7 +553,8 @@ step records, then route lines, are cut first and `truncated` says so).
 ### Fact index
 
 `<state>/checks/facts.jsonl` is an append-only log of every judged fact, keyed by (screen, `cmd`, address text as
-written in the plan, scope). The scope is where the step reads, the tab and the current frame of that tab as in the
+written in the plan, scope). The screen is the address of the last `open` that ran in the read's own tab before it
+(empty for a tab with no `open` of its own). The scope is where the step reads, the tab and the current frame of that tab as in the
 before-read rule (`"scope": "t2 top"`, `"t1 #panel"`; the tab alone for a `net`). A line has no `scope` for a read
 in `t1` at top, where every run starts. A frame named by a placeholder keeps its placeholder, and a part the steps
 cannot tell is the check's own (its id goes before it), so it never meets the fact of another check. It exists to make revisions visible, not to block them: it refuses nothing, and deleting it
@@ -608,7 +614,7 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `site-timeout` | env-transient | The site did not answer a navigation or the login probe in time (exit 4). |
 | `site-refused` | env-transient | The connection was refused, dropped or reset after the second try (exit 3). |
 | `site-error` | env-transient | check: `open` answered `status=` 500-599 and the step did not expect a status. |
-| `restart` | env-transient | The browser restarted after a `mark`; the marks are lost. |
+| `restart` | env-transient | The browser restarted after a `mark` (the marks are lost), or at any step of a check with a `tab` or `frame` step. |
 | `run-time` | env-transient | The plan's `run_s` (or cleanup's 60 s) ran out before the step. |
 | `login` | env-terminal | check: the login expired or the saved login was refused. Also covers a session limit or a probe selector that no longer matches. |
 | `setup` | env-terminal | check: no profile for the site, or the browser is not installed. |
