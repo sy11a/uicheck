@@ -106,7 +106,9 @@ public sealed class CallsPageTests : IAsyncLifetime
         Assert.Equal(body, text);
     }
 
-    // The late answer gives its head at once and its body, with its length, only after the wait of the lab.
+    // The late answer gives its head at once and its body, with its length, only after the wait of the lab. The server
+    // gets the request only after the clock starts and waits CallsLateBody before the body, so a head read sooner than
+    // CallsLateBody after the start came before the body was sent, however slowly a loaded machine runs.
     [Fact]
     public async Task Late_GivesItsHeadAtOnceAndItsBodyLaterAsync()
     {
@@ -125,7 +127,7 @@ public sealed class CallsPageTests : IAsyncLifetime
         Assert.Equal("application/json", response.Content.Headers.ContentType!.MediaType);
         Assert.Equal(body.Length, response.Content.Headers.ContentLength);
         Assert.Equal(body, text);
-        Assert.True(head < TimeSpan.FromSeconds(1.5), "the head came after " + head.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture) + " ms");
+        Assert.True(head < FixtureServer.CallsLateBody, "the head came after " + head.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture) + " ms");
         Assert.True(whole >= FixtureServer.CallsLateBody - TimeSpan.FromMilliseconds(100), "the body came after " + whole.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture) + " ms");
     }
 }

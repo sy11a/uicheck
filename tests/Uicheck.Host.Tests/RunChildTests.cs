@@ -38,8 +38,9 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
             await GlobalJsonAsync(scene);
             TimeSpan pace = await ThreeCategoriesAsync(scene);
             output.WriteLine(RunScene.PaceLine(pace));
-            await TimeoutAndBusyAsync(scene, pace);
+            string killed = await TimeoutAndBusyAsync(scene, pace);
             await HangEndedByThePlatformAsync(scene, pace);
+            AssertSweptByTheNextRun(killed);
             await UndiscoveredAsync(scene);
         }
         finally
@@ -230,12 +231,21 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
 
     // The copy, the temporary folder, the live trace (its cookies must not outlive the run) and the private home are
     // gone, the log and traces/ stay, and 2 s after the end no process of this user holds the run directory (any found
-    // is killed, so the test leaves none behind).
+    // is killed, so the test leaves none behind). With tmpLeftToTheSweep a tmp/ that is still there is reported and
+    // left to the caller, which proves the next run sweeps it.
     [SupportedOSPlatform("linux")]
-    private static async Task AssertNothingLeftAsync(string run, string label)
+    private async Task AssertNothingLeftAsync(string run, string label, bool tmpLeftToTheSweep = false)
     {
         Assert.False(Directory.Exists(Path.Combine(run, RunExecution.CopyName)), "build/ outlived " + label);
-        Assert.False(Directory.Exists(RunEnvironment.TempDirectory(run)), "tmp/ outlived " + label);
+        if (tmpLeftToTheSweep && Directory.Exists(RunEnvironment.TempDirectory(run)))
+        {
+            output.WriteLine("tmp/ outlived " + label + ": the next run sweeps it");
+        }
+        else
+        {
+            Assert.False(Directory.Exists(RunEnvironment.TempDirectory(run)), "tmp/ outlived " + label);
+        }
+
         Assert.False(Directory.Exists(RunDirectory.LiveDirectory(run)), "live/ outlived " + label);
         Assert.False(Directory.Exists(RunEnvironment.HomeDirectory(run)), "home/ outlived " + label);
         Assert.True(File.Exists(Path.Combine(run, RunExecution.LogName)), "no log after " + label);
@@ -277,9 +287,9 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
     // A test that waits for ever under a small budget: the timeout line, exit 4, and no process of the run directory
     // left afterwards. While it runs, a second run of the same state answers busy at once. dotnet is the one
     // DOTNET_HOST_PATH names when the outer run sets it. The budget follows the pace of the machine (RunScene): the
-    // waiting test is reached inside it on a loaded machine too.
+    // waiting test is reached inside it on a loaded machine too. Returns the run directory of the killed run.
     [SupportedOSPlatform("linux")]
-    private async Task TimeoutAndBusyAsync(RunScene scene, TimeSpan pace)
+    private async Task<string> TimeoutAndBusyAsync(RunScene scene, TimeSpan pace)
     {
         int budget = RunScene.TimeoutBudget(pace);
         HashSet<string> before = [with(StringComparer.Ordinal), .. Directory.EnumerateDirectories(RunDirectory.RunsDirectory(_lab.StatePath))];
@@ -303,9 +313,17 @@ public sealed class RunChildTests(LoggedInAcuuiLab fixture, ITestOutputHelper ou
         string lockText = await File.ReadAllTextAsync(Path.Combine(_lab.StatePath, RunLock.FileName), TestContext.Current.CancellationToken);
         Assert.DoesNotContain('\n', lockText);
 
-        // The live trace of the waiting test was there while it waited ("ok" above), and the kill did not leave it.
-        await AssertNothingLeftAsync(run, "the kill");
+        // The live trace of the waiting test was there while it waited ("ok" above), and the kill did not leave it. A
+        // stopping run tries each delete once, and a child still dying can write into tmp/ while it is deleted, so that
+        // delete fails: a tmp/ left here is the next run's to sweep (AssertSweptByTheNextRun).
+        await AssertNothingLeftAsync(run, "the kill", tmpLeftToTheSweep: true);
+        return run;
     }
+
+    // The tmp/ of the killed run is gone once the next run of the same state has run: its sweep deletes what a failed
+    // delete of an earlier run left, so a tmp/ the kill could not delete never stays.
+    private static void AssertSweptByTheNextRun(string killed) =>
+        Assert.False(Directory.Exists(RunEnvironment.TempDirectory(killed)), "tmp/ of the kill outlived the next run");
 
     // The hang limit of the child itself (--blame-hang-timeout, no dump): the test that waits for ever, under a hang
     // limit far below the budget, is ended by the test platform, not by uicheck. The child exits on its own (not

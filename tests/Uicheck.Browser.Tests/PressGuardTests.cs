@@ -105,9 +105,11 @@ public sealed class PressGuardTests(LoggedInLab fixture) : IClassFixture<LoggedI
     // Fails when the guard restarts the page on any press without an answer, or counts the key as sent before the focus:
     // the focus of #slowfocus holds the main thread 12 s, so the focus step runs out of the 10 s of the press before
     // any key is sent. The press answers the timeout, and the next command reads the same page (no restart prefix, the
-    // key log still at zero). The page is free again at most about 2 s after the timeout, as the hang is a fixed 12 s
-    // from the focus and the press gives up at 10 s (11 s at most), well within the 5 s the next read waits for its
-    // element: the read waits for the page, it never races it.
+    // key log still at zero). The hang is a fixed 12 s from the moment the renderer runs the focus, while the press
+    // counts its 10 s from the moment the host sends the call, so how long the page stays busy after the timeout
+    // depends on how late the renderer starts: about 2 s on an idle machine, more on a loaded one. A read of the busy
+    // page answers its own timeout and leaves the page as it is, so the count is read again while it answers
+    // "timeout: get", a bounded number of times; the first other answer must be the count of the same page.
     [Fact]
     public async Task Press_WhoseFocusTimesOutBeforeItsKey_LeavesThePageAsync()
     {
@@ -115,7 +117,20 @@ public sealed class PressGuardTests(LoggedInLab fixture) : IClassFixture<LoggedI
         await OpenAsync(s, FixtureServer.KeysPath);
 
         HostReply press = await AskAsync(s, "press", "n", "css:#slowfocus");
+
+        // Each read waits 5 s for its element: six of them give the page about 30 s after the timeout, more than twice
+        // the whole 12 s hang. A read is no action on the page: it is polled until it answers other than its timeout.
         HostReply count = await AskAsync(s, "get", "css:#count");
+        for (int read = 1; read < 6; read++)
+        {
+            if (count is not { Code: 4, Line: "timeout: get" })
+            {
+                break;
+            }
+
+            count = await AskAsync(s, "get", "css:#count");
+        }
+
         HostReply last = await AskAsync(s, "get", "css:#last");
 
         Assert.Equal(("timeout: press", 4), (press.Line, press.Code));

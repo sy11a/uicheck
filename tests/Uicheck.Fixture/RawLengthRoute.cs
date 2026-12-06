@@ -63,7 +63,8 @@ internal sealed class RawLengthRoute : IDisposable
     }
 
     /// <summary>
-    /// Serves /__hugepage: a button that fetches the huge length from the raw route and reads the body.
+    /// Serves /__hugepage: buttons that fetch from the raw route and read the body, then ask
+    /// FixtureServer.BigBodyCamePath of the fixture.
     /// </summary>
     /// <param name="context">The request.</param>
     /// <returns>Whether the request was the page.</returns>
@@ -75,11 +76,12 @@ internal sealed class RawLengthRoute : IDisposable
         }
 
         string page = "<!doctype html><html><head><title>huge lab</title></head><body><h1>huge lab</h1>" +
-            "<button id=\"huge-length\" onclick=\"fetch('" + Address + "__huge/length').then(function(r){return r.arrayBuffer();})\">" +
+            "<script>function came(){fetch('" + FixtureServer.BigBodyCamePath + "');}</script>" +
+            "<button id=\"huge-length\" onclick=\"fetch('" + Address + "__huge/length').then(function(r){return r.arrayBuffer();}).then(came,came)\">" +
             "Huge length</button>" +
-            "<button id=\"small-length\" onclick=\"fetch('" + Address + "__huge/small').then(function(r){return r.arrayBuffer();})\">" +
+            "<button id=\"small-length\" onclick=\"fetch('" + Address + "__huge/small').then(function(r){return r.arrayBuffer();}).then(came,came)\">" +
             "Small length</button>" +
-            "<button id=\"tiny-chunked\" onclick=\"fetch('" + Address + "__huge/tiny').then(function(r){return r.arrayBuffer();})\">" +
+            "<button id=\"tiny-chunked\" onclick=\"fetch('" + Address + "__huge/tiny').then(function(r){return r.arrayBuffer();}).then(came,came)\">" +
             "Tiny chunked</button></body></html>";
         context.Response.StatusCode = 200;
         context.Response.ContentType = "text/html; charset=utf-8";

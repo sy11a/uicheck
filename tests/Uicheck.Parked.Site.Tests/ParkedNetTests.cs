@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
+using Uicheck.Fixture;
 using Uicheck.Testing;
 using Xunit;
 
@@ -263,6 +265,31 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         await run.Test.ExpectNetAsync("*save*", NoPath, 1, new NetExpect("POST", 200));
     }
 
+    // The longest the browser of the helper may take to bring the whole of a big body: far over the time on an idle
+    // machine, so a loaded one still has it.
+    private static readonly TimeSpan _bodyBound = TimeSpan.FromSeconds(60);
+
+    // The times the pages of the big bodies said that their fetch has the whole body (or gave it up).
+    private int BodiesCame() => _world.Lab.Fixture.RequestedPaths.Count(seen => seen == FixtureServer.BigBodyCamePath);
+
+    // Clicks the button and waits until the page says that its fetch has read the whole body or given it up: from then
+    // on the browser has the whole answer, and the step of the helper that follows reads a body that has come. A big
+    // body can take longer than the helper's own wait for a body on a loaded machine, and one still on its way reads
+    // pending, which is right for what the helper saw but is not what these tests prove. The wait polls the requests
+    // the fixture saw; it never repeats a step.
+    private async Task ActUntilTheBodyCameAsync(ParkedRun run, string button)
+    {
+        int before = BodiesCame();
+        await run.Test.ActAsync("css:#" + button);
+        long started = TimeProvider.System.GetTimestamp();
+        while (BodiesCame() <= before && TimeProvider.System.GetElapsedTime(started) < _bodyBound)
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(BodiesCame() > before, "the page never said that the body of #" + button + " came");
+    }
+
     // ---- the cap of a body ----
 
     // The fixture serves the bodies as the names say: a Content-Length, or chunked without one.
@@ -301,7 +328,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         string host = await HostBigTokenAsync("net-cap-" + button, button);
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
         await run.Test.OpenAsync("/__bigpage");
-        await run.Test.ActAsync("css:#" + button);
+        await ActUntilTheBodyCameAsync(run, button);
 
         await run.Test.ExpectNetAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "not-json"));
         string read = await ParkedAssert.FailureAsync(
@@ -319,7 +346,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         string host = await HostBigTokenAsync("net-cap-" + button, button);
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
         await run.Test.OpenAsync("/__bigpage");
-        await run.Test.ActAsync("css:#" + button);
+        await ActUntilTheBodyCameAsync(run, button);
 
         await run.Test.ExpectNetAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "p\"Big\""));
 
@@ -335,7 +362,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         string host = await HostBigTokenAsync("net-cap-huge", "huge-length", "/__hugepage", "*__huge/*");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
         await run.Test.OpenAsync("/__hugepage");
-        await run.Test.ActAsync("css:#huge-length");
+        await ActUntilTheBodyCameAsync(run, "huge-length");
 
         await run.Test.ExpectNetAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "not-json"));
         string read = await ParkedAssert.FailureAsync(
@@ -354,7 +381,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         string host = await HostBigTokenAsync("net-cap-small", "small-length", "/__hugepage", "*__huge/*");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
         await run.Test.OpenAsync("/__hugepage");
-        await run.Test.ActAsync("css:#small-length");
+        await ActUntilTheBodyCameAsync(run, "small-length");
 
         await run.Test.ExpectNetAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "p\"Huge\""));
 
@@ -417,7 +444,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         string host = await HostBigTokenAsync("net-cap-twice-chunked", "twice-chunked");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
         await run.Test.OpenAsync("/__bigpage");
-        await run.Test.ActAsync("css:#twice-chunked");
+        await ActUntilTheBodyCameAsync(run, "twice-chunked");
 
         await run.Test.ExpectNetAsync("*__big/*", "status", 1, new NetExpect("GET", 200, "not-json"));
         string read = await ParkedAssert.FailureAsync(
@@ -438,7 +465,7 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
         string host = await HostBigTokenAsync("net-cap-tiny-chunked", "tiny-chunked", "/__hugepage", "*__huge/*");
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
         await run.Test.OpenAsync("/__hugepage");
-        await run.Test.ActAsync("css:#tiny-chunked");
+        await ActUntilTheBodyCameAsync(run, "tiny-chunked");
 
         await run.Test.ExpectNetAsync("*__huge/*", "status", 1, new NetExpect("GET", 200, "not-json"));
         string read = await ParkedAssert.FailureAsync(
@@ -495,13 +522,15 @@ public sealed partial class ParkedNetTests(ParkedCoreLab fixture) : IClassFixtur
             HostReply net = await _world.Lab.AskAsync(session, "net", glob, "status");
             Assert.Equal(0, net.Code);
             Match match = StatusToken.Match(net.Line);
-            if (match.Success)
+
+            // A body still on its way reads pending: the host is asked again until the body has come.
+            if (match.Success && !string.Equals(match.Groups["token"].Value, NetCommand.PendingValue, StringComparison.Ordinal))
             {
                 return match.Groups["token"].Value;
             }
         }
 
-        Assert.Fail("the host never answered the big body with a status");
+        Assert.Fail("the host never answered the big body with a status of a body that came");
         return string.Empty;
     }
 }

@@ -30,9 +30,15 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private const string LoginPrefix = "/__login/";
     private const string LoginCookie = "lab_session";
 
+    /// <summary>
+    /// The path a page of the big bodies (/__bigpage, /__hugepage) asks, with a 204 answer, once its fetch has read the
+    /// whole body or given it up: from then on the browser has the whole answer. A test counts it in RequestedPaths.
+    /// </summary>
+    public const string BigBodyCamePath = "/__big-came";
+
     // The buttons of /__bigpage: 8 MiB + 1 is over the cap of a body, 8 MiB - 1 just under it, 17 000 000 over twice
     // the cap (the memory guard of a body without a length). The page reads the whole body, or the browser stops
-    // the download of a body nobody reads and the request never ends.
+    // the download of a body nobody reads and the request never ends; then it asks BigBodyCamePath.
     private const string BigPage =
         "<!doctype html><html><head><title>big lab</title></head><body><h1>big lab</h1>" +
         "<button id=\"over-length\" onclick=\"big('length/8388609')\">Over length</button>" +
@@ -40,7 +46,8 @@ public sealed partial class FixtureServer : IAsyncDisposable
         "<button id=\"twice-chunked\" onclick=\"big('chunked/17000000')\">Twice chunked</button>" +
         "<button id=\"under-length\" onclick=\"big('length/8388607')\">Under length</button>" +
         "<button id=\"under-chunked\" onclick=\"big('chunked/8388607')\">Under chunked</button>" +
-        "<script>function big(p){fetch('/__big/'+p).then(function(r){return r.arrayBuffer();});}</script>" +
+        "<script>function came(){fetch('" + BigBodyCamePath + "');}" +
+        "function big(p){fetch('/__big/'+p).then(function(r){return r.arrayBuffer();}).then(came,came);}</script>" +
         "</body></html>";
 
     // The region of /__settle: idle until the click, then a new text every 25 ms for two seconds, then settled.
@@ -405,8 +412,9 @@ public sealed partial class FixtureServer : IAsyncDisposable
     private static partial Regex BigBodyPath { get; }
 
     // The pages of the parked helpers: /__bigpage fetches a JSON body just over or just under 8 MB, with a
-    // Content-Length or chunked; /__big/<length|chunked>/<bytes> serves it; /__settle ticks a region for two
-    // seconds after a click and then stops on "settled"; /__bigtree holds a region of more than 1 MB of text.
+    // Content-Length or chunked; /__big/<length|chunked>/<bytes> serves it; BigBodyCamePath answers 204; /__settle
+    // ticks a region for two seconds after a click and then stops on "settled"; /__bigtree holds a region of more than
+    // 1 MB of text.
     private static async Task<bool> HandleParkedPagesAsync(HttpContext context, string path)
     {
         string? page = path switch
@@ -420,6 +428,12 @@ public sealed partial class FixtureServer : IAsyncDisposable
         if (page is not null)
         {
             await Respond(context, 200, "text/html; charset=utf-8", "no-store").WriteAsync(page, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+            return true;
+        }
+
+        if (path is BigBodyCamePath)
+        {
+            context.Response.StatusCode = 204;
             return true;
         }
 
