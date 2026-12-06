@@ -1129,6 +1129,7 @@ opened DB000031 dashboard=p"Controller" guid=00000000-0000-0000-0000-00000004998
 | `dashboard url refused: <id>` | 3 | `site` |
 | `site map holds <n> dashboards for <id>` | 3 | `site` |
 | `opened ...; screen not ready: <id> after 20s` | 4 | `timeout` |
+| `opened ...; screen not ready: <id> document not checked: open it again` | 4 | `timeout` |
 
 ### When a dashboard is ready
 
@@ -1138,9 +1139,11 @@ layer follows every page of the session from its start: a navigation of the main
 `id` names the dashboard, and the page dropping its query in place keeps it. A change of the address in place that
 leaves the dashboard page sets the dashboard aside and keeps counting its requests; a change in place back to the
 dashboard page takes it up again. Any other navigation clears it. A page the layer did not see navigate is named by the
-URL its document was loaded with. After a change in place to the dashboard page with no `id`, the wait first reads the
-URL the document was loaded with: when it names another dashboard, the layer follows that one and its count is not
-trusted, so the page is not ready until it loads a new document. The dashboard is ready when all three rules hold, in
+URL its document was loaded with. After a change in place to the dashboard page with no `id`, or with the `id` of
+another dashboard than the one the layer follows (or has set aside), the wait first reads the URL the document was
+loaded with, outside the page's own scripts, so a script of the page cannot change what the layer reads. When that URL
+is the one of the document the layer saw begin, the count stays trusted; when it names another dashboard, the layer
+follows that one and its count is not trusted, so the page is not ready until it loads a new document. The dashboard is ready when all three rules hold, in
 this order, and nothing of the page changed meanwhile; when one fails, the wait starts over at the first:
 
 1. **The page.** A `qp-dashboard-container` is there, `#dashboard-container` holds at least one
@@ -1162,6 +1165,12 @@ fails closed in two cases, which both end so:
   Such a page is never ready until it loads a new document: open the dashboard again.
 - More than 4,096 requests of the dashboard are on their way at once. The count is never trusted again until the page
   shows another dashboard.
+
+When the URL the document was loaded with cannot be used (the document has none, it is longer than 4,096 characters,
+or it is not an absolute URL), the answer is `screen not ready: <id> document not checked: open it again`, or
+`screen not ready: dashboard <GUID> document not checked: open it again`, at once and with the same exit and why. When
+the read fails or gives no usable URL until the 20 s pass, the answer at the bound is the same line; a page whose
+dashboard never built before the 20 s, so that the read was never tried, answers `after 20s` as above.
 
 On a page on the dashboard page whose dashboard the layer cannot name, every command that waits answers
 `dashboard not identified: open it again` (exit 3) at once, also when the name is lost during the wait. A page that
