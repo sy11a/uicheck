@@ -955,7 +955,8 @@ its URL says:
 
 - a sandboxed frame (the `sandbox` attribute without `allow-same-origin`, a frame inside such a frame, a document
   sent with `Content-Security-Policy: sandbox`), also on a URL of the page's origin or with `srcdoc`;
-- a frame of another origin that went to `about:blank`: the URL is blank, the origin is still the other one.
+- a frame of another origin that went to `about:blank`: the URL is blank, the origin is still the other one;
+- a fenced frame, and every frame inside one (the headless Chromium of the pinned Playwright loads none).
 
 The question runs in the frame's isolated world, where the page's own script cannot change its answer. A frame its
 address already refuses (its URL is on another origin, or unreadable) is answered at once, before any wait for its
@@ -964,11 +965,13 @@ the driver) answers every command in a frame `command failed: <name>` (exit 3) a
 again changes that.
 
 `frame #<id>` does not find a frame element inside such a frame (`no frame #<id>`), and `frames` shows no id and no
-name below it. A frame at the top of the page costs nothing: only a command in a frame asks, twice per level, and
-within the time a page call may take. A frame with `sandbox="allow-same-origin"` on the page's origin is read.
+name below it. A frame at the top of the page costs nothing: only a command in a frame asks, twice per level (up to three
+times at the frame itself), and within the time a page call may take. A frame with `sandbox="allow-same-origin"` on the page's origin is read.
 
 The origin is checked before a command and again after its wait and its read: a frame that moved to another origin
-meanwhile answers `frame cross-origin: <addr>` (exit 3) and no value. A `shot` judges the frame it took its picture
+meanwhile answers `frame cross-origin: <addr>` (exit 3) and no value. So does a frame that loaded another document
+between the checks of a command, even one back on the page's origin or a reload of the same URL: the read is bound to
+the document that was checked. A navigation while the command still waits for its element is not such a change. A `shot` judges the frame it took its picture
 in, whatever frame is current by then, and writes its picture only when its answer is exit 0: a shot refused there,
 or whose tab closed meanwhile, leaves no file.
 
