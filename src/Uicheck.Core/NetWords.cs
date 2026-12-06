@@ -1,3 +1,5 @@
+using Uicheck.Core.Output;
+
 namespace Uicheck.Core;
 
 /// <summary>
@@ -33,4 +35,26 @@ public static class NetWords
     /// <param name="text">The text.</param>
     /// <returns>True for one of the words.</returns>
     public static bool IsWord(string? text) => text is Missing or NotJson or Pending;
+
+    // The mark that ends a number of a body the command cut to its cap.
+    internal const char NumberCut = '…';
+
+    // The start of a quote of page text.
+    private const string QuoteStart = "p\"";
+
+    /// <summary>
+    /// Tells whether the command cut a value token to its cap: a quote of page text that ends
+    /// with the mark of a cut (<see cref="PageText.IsCut"/>), or a bare number that ends with
+    /// <c>…</c>. A cut value shows the start of the value only, so no expectation is read from
+    /// it and none passes on it.
+    /// </summary>
+    /// <param name="token">The value token as the answer printed it.</param>
+    /// <returns>True when the token was cut.</returns>
+    public static bool IsCut(string token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        return token.StartsWith(QuoteStart, StringComparison.Ordinal)
+            ? PageText.IsCut(token)
+            : token.EndsWith(NumberCut);
+    }
 }

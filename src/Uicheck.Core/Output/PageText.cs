@@ -12,6 +12,9 @@ public static class PageText
     // The marker that says the text comes from the page.
     private const string Marker = "p";
 
+    // The start of the mark of a cut quote, …(+N): the count of the dropped characters follows.
+    private const string CutMark = "…(+";
+
     /// <summary>
     /// Shows the path of a page as it may reach an answer: the path holds no query and no
     /// fragment, the matrix parameters after the first <c>;</c> are dropped, it is cut to
@@ -102,6 +105,26 @@ public static class PageText
         return Escaped(text, max);
     }
 
+    /// <summary>
+    /// Tells whether a quote that <see cref="Quote"/> or <see cref="QuoteOwn"/> wrote was cut:
+    /// it ends with the mark of the cut, <c>…(+N)</c> before the closing quote. A text that
+    /// itself ends with such a mark reads as cut too.
+    /// </summary>
+    /// <param name="quote">The quote, with or without the marker of page content.</param>
+    /// <returns>True when the quote ends with the mark of a cut.</returns>
+    public static bool IsCut(string quote)
+    {
+        ArgumentNullException.ThrowIfNull(quote);
+        int open = quote.LastIndexOf(CutMark, StringComparison.Ordinal);
+        if (open < 0 || !quote.EndsWith(")\"", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> digits = quote.AsSpan(open + CutMark.Length, quote.Length - open - CutMark.Length - 2);
+        return digits.Length > 0 && !digits.ContainsAnyExceptInRange('0', '9');
+    }
+
     // The text escaped and cut, in its quotes. The cut keeps the text elements that fit in the
     // limit: the text element that does not fit is dropped whole. The escaped text is built
     // only up to the limit, the rest of the text is counted.
@@ -139,7 +162,7 @@ public static class PageText
         // The count of the dropped characters counts the characters of the escaped text
         // the cut did not keep: they are counted, not built.
         int dropped = Length(text, index, text.Length);
-        return "\"" + body + "…(+" + dropped.ToString(CultureInfo.InvariantCulture) + ")\"";
+        return "\"" + body + CutMark + dropped.ToString(CultureInfo.InvariantCulture) + ")\"";
     }
 
     // The number of characters of the escaped text of a part of the text.

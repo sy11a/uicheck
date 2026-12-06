@@ -50,7 +50,7 @@ internal static class AnswerReading
         }
 
         string json = quote[1..];
-        cut = IsCut(json);
+        cut = PageText.IsCut(json);
         try
         {
             using JsonDocument document = JsonDocument.Parse(json);
@@ -141,7 +141,7 @@ internal static class AnswerReading
                 && string.Equals(text, value, StringComparison.Ordinal);
         }
 
-        return !token.EndsWith('…') && string.Equals(token, value, StringComparison.Ordinal);
+        return !NetWords.IsCut(token) && string.Equals(token, value, StringComparison.Ordinal);
     }
 
     // The why of an answer that missed its address: miss, hidden, or null; the rows
@@ -164,18 +164,5 @@ internal static class AnswerReading
 
         AnswerScanner scanner = new(line[(at + " build=".Length)..]);
         return scanner.Quote();
-    }
-
-    // Tells whether the JSON string of a quote ends with the mark of a cut, …(+N).
-    private static bool IsCut(string json)
-    {
-        int open = json.LastIndexOf("…(+", StringComparison.Ordinal);
-        if (open < 0 || !json.EndsWith(")\"", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        ReadOnlySpan<char> digits = json.AsSpan(open + 3, json.Length - open - 5);
-        return digits.Length > 0 && !digits.ContainsAnyExceptInRange('0', '9');
     }
 }

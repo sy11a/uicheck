@@ -618,23 +618,49 @@ public sealed partial class ParkedTestWriterTests
         Assert.Contains("new NetExpect(\"GET\", 200))", noPath, StringComparison.Ordinal);
     }
 
-    // Old code refused a cut value token; the token is now carried verbatim. Fails on 571393e (refused).
+    // A value the answer cut shows its start only: like a pending request it is no answer to assert, so a step whose
+    // answer cut the value of any listed match is refused, a quote (…(+N) before its closing quote) or a number (… at
+    // its end). A value that was not cut is still parked.
+    [Theory]
+    [InlineData("1 match: GET /a 200 1 B n=p\"a…(+3)\"")]
+    [InlineData("1 match: GET /a 200 1 B n=abc…")]
+    [InlineData("2 matches: GET /a 200 1 B n=p\"x\"; GET /b 200 1 B n=p\"a…(+3)\"")]
+    [InlineData("2 matches: GET /a 200 1 B n=12; GET /b 200 1 B n=1234…")]
+    [InlineData("2 matches: GET /a 200 1 B n=p\"a…(+3)\"; GET /b 200 1 B n=12")]
+    public void Write_Net_AnAnswerThatCutAValue_RefusesTheStep(string answer)
+    {
+        ParkResult result = Write([Step(1, "net", ["*", "n"], answer)]);
+
+        Assert.False(result.IsWritten);
+        Assert.Equal("step 1 has an answer park cannot read", result.Error);
+    }
+
     [Fact]
-    public void Write_Net_ACutValueToken_IsCarriedVerbatim()
+    public void Write_Net_AQuoteThePageTextCut_RefusesTheStep()
     {
         string cut = PageText.Quote(new string('a', 100));
 
+        ParkResult result = Write([Step(1, "net", ["*", "n"], "1 match: GET /a 200 1 B n=" + cut)]);
+
+        Assert.False(result.IsWritten);
+        Assert.Equal("step 1 has an answer park cannot read", result.Error);
+    }
+
+    [Fact]
+    public void Write_Net_ValuesThatWereNotCut_AreStillParked()
+    {
+        string quote = PageText.Quote(new string('a', 80));
+
         Assert.Equal(
-            "await ExpectNetAsync(\"*\", \"n\", 1, new NetExpect(\"GET\", 200, " + CSharpLiteral.Of(cut) + ")); // step 1 net",
-            One(Step(1, "net", ["*", "n"], "1 match: GET /a 200 1 B n=" + cut)));
+            "await ExpectNetAsync(\"*\", \"n\", 1, new NetExpect(\"GET\", 200, " + CSharpLiteral.Of(quote) + ")); // step 1 net",
+            One(Step(1, "net", ["*", "n"], "1 match: GET /a 200 1 B n=" + quote)));
         Assert.Contains(
-            "new NetExpect(\"GET\", 200, \"p\\u0022a\\u2026(+3)\\u0022\")",
-            One(Step(1, "net", ["*", "n"], "1 match: GET /a 200 1 B n=p\"a…(+3)\"")),
+            "new NetExpect(\"GET\", 200, \"p\\u0022a\\u2026\\u0022\")",
+            One(Step(1, "net", ["*", "n"], "1 match: GET /a 200 1 B n=p\"a…\"")),
             StringComparison.Ordinal);
-        Assert.Contains(
-            "new NetExpect(\"GET\", 200, \"abc\\u2026\")",
-            One(Step(1, "net", ["*", "n"], "1 match: GET /a 200 1 B n=abc…")),
-            StringComparison.Ordinal);
+        Assert.Equal(
+            "await ExpectNetAsync(\"*\", \"n\", 2, new NetExpect(\"GET\", 200, \"12\"), new NetExpect(\"GET\", 200, \"p\\u0022x\\u0022\")); // step 1 net",
+            One(Step(1, "net", ["*", "n"], "2 matches: GET /a 200 1 B n=12; GET /b 200 1 B n=p\"x\"")));
     }
 
     [Theory]

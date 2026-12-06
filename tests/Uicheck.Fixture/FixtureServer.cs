@@ -62,8 +62,9 @@ public sealed partial class FixtureServer : IAsyncDisposable
     // requests so far), #drop fetches /__drop (the connection is cut, no answer), #abort fetches /__hold and aborts
     // it in the page after 100 ms, #refused fetches a port of the loopback that refuses connections, #late-abort
     // aborts /__hold after 1.5 s, #cut fetches /__cut (headers, then the connection is cut), #pair fetches /__pair twice
-    // at once, the first healthy and the second aborted after 100 ms (#pair-reversed: the failing one first). Every
-    // URL holds a query with a token: a query never reaches an answer.
+    // at once, the first healthy and the second aborted after 100 ms (#pair-reversed: the failing one first), #long
+    // fetches /__long (a string and a number longer than an answer shows them) and reads it. Every URL holds a query
+    // with a token: a query never reaches an answer.
     private const string NetPage =
         "<!doctype html><html><head><title>net lab</title></head><body><h1>net lab</h1>" +
         "<button id=\"slow\" onclick=\"fetch('/__slow?token=secret').then(function(r){return r.text();},function(){})\">Slow</button>" +
@@ -76,6 +77,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         "<button id=\"cut\" onclick=\"fetch('/__cut?token=secret').then(function(r){return r.text();}).catch(function(){})\">Cut</button>" +
         "<button id=\"pair\" onclick=\"pair(false)\">Pair</button>" +
         "<button id=\"pair-reversed\" onclick=\"pair(true)\">Pair reversed</button>" +
+        "<button id=\"long\" onclick=\"fetch('/__long?token=secret').then(function(r){return r.text();}).catch(function(){})\">Long</button>" +
         "<script>function pair(failFirst){function healthy(){fetch('/__pair?token=secret').then(function(r){return r.text();}).catch(function(){});}" +
         "function failing(){var c=new AbortController();fetch('/__pair?token=secret',{signal:c.signal}).catch(function(){});setTimeout(function(){c.abort();},100);}" +
         "if(failFirst){failing();healthy();}else{healthy();failing();}}</script>" +
@@ -134,6 +136,19 @@ public sealed partial class FixtureServer : IAsyncDisposable
     /// The time /__cut waits after its headers before it cuts the connection.
     /// </summary>
     public static TimeSpan CutDelay { get; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The text of the string at <c>text</c> in the body of /__long: 100 characters, longer than an answer shows.
+    /// </summary>
+    public static string LongText { get; } = new('a', 100);
+
+    /// <summary>
+    /// The digits of the number at <c>big</c> in the body of /__long: 100 digits, longer than an answer shows.
+    /// </summary>
+    public static string LongNumber { get; } = string.Concat(Enumerable.Repeat("1234567890", 10));
+
+    // The body of /__long: a string and a number longer than an answer shows them.
+    private static string LongBody => "{\"text\":\"" + LongText + "\",\"big\":" + LongNumber + "}";
 
     /// <summary>
     /// The time /__pair takes before it answers.
@@ -720,7 +735,7 @@ public sealed partial class FixtureServer : IAsyncDisposable
         return true;
     }
 
-    // The rest of the net lab: /__trap, /__pair, /__flaky and /__cut.
+    // The rest of the net lab: /__trap, /__pair, /__flaky, /__cut and /__long.
     private async Task<bool> HandleCutLabAsync(HttpContext context)
     {
         switch (context.Request.Path.Value)
@@ -777,9 +792,17 @@ public sealed partial class FixtureServer : IAsyncDisposable
 
             default:
                 {
-                    return false;
+                    return context.Request.Path.Value is "/__long" && await LongAsync(context).ConfigureAwait(false);
                 }
         }
+    }
+
+    // /__long: a string and a number longer than an answer shows them, with a length, so the body is not chunked.
+    private static async Task<bool> LongAsync(HttpContext context)
+    {
+        context.Response.ContentLength = Encoding.UTF8.GetByteCount(LongBody);
+        await Respond(context, 200, "application/json", "no-store").WriteAsync(LongBody, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+        return true;
     }
 
     // /__cut: after CutHeadersDelay the headers (a length of 64) and the first bytes of the body go out, and CutDelay

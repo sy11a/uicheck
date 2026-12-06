@@ -14,9 +14,9 @@ internal static class NetCall
     // tab only.
     private const string AllTabs = "--all-tabs";
 
-    // The call of a net step; an answer that cannot be read whole refuses the step. A net step
-    // that read every tab is skipped. The notes of the tabs at the end of the answer are left
-    // out.
+    // The call of a net step; an answer that cannot be read whole, or that cut a value, refuses
+    // the step. A net step that read every tab is skipped. The notes of the tabs at the end of
+    // the answer are left out.
     internal static StepCall Of(ParkStep step)
     {
         if (step.Args.Contains(AllTabs, StringComparer.Ordinal))
@@ -30,8 +30,10 @@ internal static class NetCall
         }
 
         string? path = step.Args.Count > 1 ? step.Args[1] : null;
+        // A value the answer cut shows its start only: like a pending request, it is no answer
+        // to assert, so the step is refused rather than parked with that start.
         NetReading? reading = NetAnswerReader.Read(TabNoteReader.Without(step.Answer), path);
-        if (reading is null)
+        if (reading is null || HoldsCut(reading))
         {
             return StepCall.Unreadable(step);
         }
@@ -50,6 +52,10 @@ internal static class NetCall
 
         return StepCall.Of(step, Command, call.Build(), isAssert: true);
     }
+
+    // Tells whether the answer cut the value of a listed match.
+    private static bool HoldsCut(NetReading reading) =>
+        reading.Matches.Any(match => match.Value is { } value && NetWords.IsCut(value));
 
     // The line that refuses a range whose first net step would count requests the test never
     // sees: the net of the host held the requests since the last mark, cache clear or restart

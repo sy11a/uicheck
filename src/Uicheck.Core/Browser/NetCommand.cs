@@ -42,6 +42,13 @@ public sealed class NetCommand : BrowserCommand
     /// </summary>
     public const string PendingValue = NetWords.Pending;
 
+    /// <summary>
+    /// Tells whether this command cut a value token to its cap: <see cref="NetWords.IsCut"/>.
+    /// </summary>
+    /// <param name="token">The value token.</param>
+    /// <returns>True when the token was cut.</returns>
+    public static bool IsCut(string token) => NetWords.IsCut(token);
+
     // The number of characters of a number of a body that may reach an answer.
     private const int MaxNumber = 80;
 
@@ -674,5 +681,5 @@ public sealed class NetCommand : BrowserCommand
     // The number of a body as it may reach an answer: a number may hold a million
     // digits, and it is cut as the quote cuts.
     private static string Cut(string text) =>
-        text.Length <= MaxNumber ? text : text[..Math.Max(MaxNumber - 1, 0)] + "…";
+        text.Length <= MaxNumber ? text : text[..Math.Max(MaxNumber - 1, 0)] + NetWords.NumberCut;
 }

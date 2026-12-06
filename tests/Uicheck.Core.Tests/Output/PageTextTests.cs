@@ -359,4 +359,49 @@ public sealed class PageTextTests
         Assert.Equal("\"/a…(+3)\"", PageText.LocalPath("/a" + emoji + "b", max: 3));
         Assert.Equal("\"/a" + emoji + "…(+1)\"", PageText.LocalPath("/a" + emoji + "b", max: 4));
     }
+
+    [Theory]
+    [InlineData("p\"x…(+3)\"")]
+    [InlineData("\"x…(+3)\"")]
+    [InlineData("p\"…(+3)\"")]
+    [InlineData("p\"x…(+0)\"")]
+    [InlineData("p\"a…(+1) b…(+3)\"")]
+    public void IsCut_AQuoteThatEndsWithTheMarkOfACut_IsTrue(string quote) => Assert.True(PageText.IsCut(quote));
+
+    [Theory]
+    [InlineData("p\"x\"")]
+    [InlineData("p\"x…\"")]
+    [InlineData("p\"x…(+)\"")]
+    [InlineData("p\"x…(+a)\"")]
+    [InlineData("p\"x…(+-3)\"")]
+    [InlineData("p\"x…(+3) \"")]
+    [InlineData("p\"x…(+3)y\"")]
+    [InlineData("p\"x(+3)\"")]
+    [InlineData("p\"x…(+3)")]
+    [InlineData("x…(+3)")]
+    [InlineData("1234…")]
+    [InlineData("123")]
+    [InlineData("missing")]
+    [InlineData("pending")]
+    [InlineData("")]
+    public void IsCut_AnyOtherText_IsFalse(string quote) => Assert.False(PageText.IsCut(quote));
+
+    [Fact]
+    public void IsCut_TheQuoteOfATextOverTheLimit_IsTrueAndAtTheLimitFalse()
+    {
+        Assert.True(PageText.IsCut(PageText.Quote(new string('a', 100))));
+        Assert.True(PageText.IsCut(PageText.QuoteOwn(new string('a', 100))));
+        Assert.True(PageText.IsCut(PageText.Quote("say \"hi\" " + new string('a', 100))));
+        Assert.False(PageText.IsCut(PageText.Quote(new string('a', 80))));
+        Assert.False(PageText.IsCut(PageText.QuoteOwn(new string('a', 80))));
+    }
+
+    // A text of the page that itself ends with the mark of a cut cannot be told from a cut one: it reads as cut, so
+    // nothing is asserted on it.
+    [Fact]
+    public void IsCut_ATextThatEndsWithTheMarkOfACut_ReadsAsCut() =>
+        Assert.True(PageText.IsCut(PageText.Quote("total …(+5)")));
+
+    [Fact]
+    public void IsCut_Null_Throws() => Assert.Throws<ArgumentNullException>(() => PageText.IsCut(null!));
 }

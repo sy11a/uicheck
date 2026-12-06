@@ -793,6 +793,13 @@ public abstract class ParkedTest : PageTest
             throw ParkedSite.Failed(label + ": " + path + "=" + NetCommand.PendingValue);
         }
 
+        // A value the answer cut shows its start only: it meets no expectation, not even one
+        // that holds the same cut token.
+        if (NetCommand.IsCut(value))
+        {
+            throw ParkedSite.Failed(label + ": " + path + " cut");
+        }
+
         Assert.That(value, Is.EqualTo(expected.Value), label + ": " + path);
     }
 
