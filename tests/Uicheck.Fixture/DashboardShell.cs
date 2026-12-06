@@ -21,11 +21,15 @@ namespace Uicheck.Fixture;
 //   outside the request prefixes and with no loader, and shows its total ("1,200").
 // - Controls: #refresh ("Refresh") POSTs <root>ui/dashboard/<g>/refresh with no loader and, once it is answered,
 //   #refreshed reads "refresh <n>"; #refresh-push does the same and then pushes ?id=<g>&tab=1 in place, #refresh-replace
-//   does the same and then replaces the query with ?view=2 in place; #burst POSTs <root>ui/dashboard/<g>/burst as many times at once as the structure
-//   says (answered together after a hold) and #burst-state reads "burst <answered>/<sent> done" when all are settled;
-//   #burst-edge and #burst-max POST it the edge and the overflow burst of the structure under a held token and abort
-//   every one of them together 1 s later (#burst-state then reads "burst 0/<sent> done"); #to-b links to dashboard
-//   B, #to-screen to the page of the screen SO301000.
+//   does the same and then replaces the query with ?view=2 in place; #burst POSTs <root>ui/dashboard/<g>/burst as many
+//   times at once as the structure says (answered together after a hold) and #burst-state reads "burst <answered>/<sent>
+//   done" when all are settled; #burst-edge and #burst-max POST it the edge and the overflow burst of the structure under
+//   a held token and abort every one of them together 1 s later (#burst-state then reads "burst 0/<sent> done"). A
+//   click on a burst button only shows a qp-loader-indicator "Sending..." in Controls; 1 s later the page starts the
+//   whole burst in one task and then takes the loader away, so the click and the work of the browser right after it
+//   end before the burst holds the main thread, however long starting thousands of requests takes, and the loader
+//   holds a wait for the dashboard until every request of the burst is on its way. #burst-state reads "burst sent
+//   <n>" once all n requests are started. #to-b links to dashboard B, #to-screen to the page of the screen SO301000.
 // - After Controls, the widgets of the widget reads, static and asking for nothing (the GUIDs named are DashboardLab's
 //   widget GUIDs, written in the case given there):
 //   - a second Open Orders (OrdersTableWidgetGuid): a plain table with a thead and 2 rows (SO000201 5.00, SO000202
@@ -220,22 +224,30 @@ internal static class DashboardShell
             const fire = (n, abort) => {
               const token = (abort ? 'hold-' : '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
               const stop = new AbortController();
-              burstState.textContent = 'burst sent ' + n;
               const all = [];
               for (let i = 0; i < n; i++) {
                 all.push(fetch(one + 'burst?b=' + token + '&i=' + i, { method: 'POST', signal: stop.signal }).then(r => r.text().then(() => r.ok), () => false));
               }
+              burstState.textContent = 'burst sent ' + n;
               if (abort) {
                 setTimeout(() => stop.abort(), 1000);
               }
               Promise.all(all).then(done => { burstState.textContent = 'burst ' + done.filter(ok => ok).length + '/' + n + ' done'; });
             };
+            const later = (n, abort) => {
+              const sending = el('qp-loader-indicator', {}, 'Sending...');
+              controls.append(sending);
+              setTimeout(() => {
+                fire(n, abort);
+                sending.remove();
+              }, 1000);
+            };
             const burst = el('button', { id: 'burst', type: 'button' }, 'Burst');
-            burst.addEventListener('click', () => fire(s.burst, false));
+            burst.addEventListener('click', () => later(s.burst, false));
             const burstEdge = el('button', { id: 'burst-edge', type: 'button' }, 'Burst Edge');
-            burstEdge.addEventListener('click', () => fire(s.edgeBurst, true));
+            burstEdge.addEventListener('click', () => later(s.edgeBurst, true));
             const burstMax = el('button', { id: 'burst-max', type: 'button' }, 'Burst Max');
-            burstMax.addEventListener('click', () => fire(s.overflowBurst, true));
+            burstMax.addEventListener('click', () => later(s.overflowBurst, true));
             controls.append(
               refresh, refreshed, refreshPush, refreshReplace, keep, burst, burstEdge, burstMax, burstState,
               el('a', { id: 'to-b', href: s.toB }, 'Second Board'),

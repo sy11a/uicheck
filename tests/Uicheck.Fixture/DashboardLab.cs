@@ -198,19 +198,19 @@ public static class DashboardLab
     public const int LateTotalMs = 800;
 
     /// <summary>
-    /// The requests the button #burst of <see cref="CustomerViewId"/> sends at once.
+    /// The requests the button #burst of <see cref="CustomerViewId"/> sends at once, 1 s after the click.
     /// </summary>
     public const int Burst = 200;
 
     /// <summary>
-    /// The requests the button #burst-edge of <see cref="CustomerViewId"/> sends at once and aborts together 1 s later:
-    /// the 4096 the acuui layer counts at a time.
+    /// The requests the button #burst-edge of <see cref="CustomerViewId"/> sends at once, 1 s after the click, and aborts
+    /// together 1 s later: the 4096 the acuui layer counts at a time.
     /// </summary>
     public const int EdgeBurst = 4096;
 
     /// <summary>
-    /// The requests the button #burst-max of <see cref="CustomerViewId"/> sends at once and aborts together 1 s later:
-    /// one more than the 4096 the acuui layer counts at a time.
+    /// The requests the button #burst-max of <see cref="CustomerViewId"/> sends at once, 1 s after the click, and aborts
+    /// together 1 s later: one more than the 4096 the acuui layer counts at a time.
     /// </summary>
     public const int OverflowBurst = 4097;
 

@@ -219,8 +219,9 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
         Assert.DoesNotContain(_lab.Fixture.RequestLog.Skip(seen), request => request.Path.Contains("/ui/wrappers/", StringComparison.OrdinalIgnoreCase));
     }
 
-    // Many requests of the dashboard held together and then answered one right after the other while a read waits: the
-    // read sees them all answered, and the next read is not held by any of them.
+    // Many requests of the dashboard, started together 1 s after the click under a shown loader, held together and then
+    // answered one right after the other while a read waits: the read sees them all answered, and the next read is not
+    // held by any of them.
     [Fact]
     public async Task Get_WhileManyRequestsFinishTogether_WaitsForAllOfThemAndNothingStaysPendingAsync()
     {
@@ -241,8 +242,8 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
         Assert.Equal(DashboardLab.Burst, RequestsSince(seen, "/burst"));
     }
 
-    // As many requests on their way at once as the layer counts, all aborted together 1 s later: the read waits for
-    // them and then sees every one settled.
+    // As many requests on their way at once as the layer counts, started together 1 s after the click under a shown
+    // loader and all aborted together 1 s later: the read waits for them and then sees every one settled.
     [Fact]
     public async Task Get_AfterAsManyRequestsAtOnceAsTheLayerCounts_IsReadyOnceTheyEndAsync()
     {
@@ -258,9 +259,9 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
         Assert.Equal(new HostReply("p\"249,900\"", 0), next);
     }
 
-    // One request more on its way at once than the layer counts, all aborted together 1 s later: the count fails
-    // closed, so the dashboard is not ready although nothing is on its way any more, until the page shows another
-    // dashboard.
+    // One request more on its way at once than the layer counts, started together 1 s after the click under a shown
+    // loader and all aborted together 1 s later: the count fails closed, so the dashboard is not ready although nothing
+    // is on its way any more, until the page shows another dashboard.
     [Fact]
     public async Task Get_AfterMoreRequestsAtOnceThanTheLayerCounts_IsNotReadyUntilTheDashboardChangesAsync()
     {
