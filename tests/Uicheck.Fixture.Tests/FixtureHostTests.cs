@@ -16,6 +16,11 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
 
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(30);
 
+    // The longest a started host may take to write its first line: it builds and binds its site and its control port
+    // first, which on a loaded machine took over 30 s; the same 90 s the browser and CLI labs give one answer of their
+    // host. A host that never starts still fails here.
+    private static readonly TimeSpan _firstLine = TimeSpan.FromSeconds(90);
+
     private readonly CancellationTokenSource _stop = new();
     private readonly LineWriter _output = new();
     private SocketsHttpHandler _handler = null!;
@@ -48,7 +53,7 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
     private async Task StartAsync(string[] args)
     {
         _run = FixtureHost.RunAsync(args, _output, TextWriter.Null, _stop.Token);
-        string line = await _output.FirstLineAsync(Ct).WaitAsync(_wait, TimeProvider.System, Ct);
+        string line = await _output.FirstLineAsync(Ct).WaitAsync(_firstLine, TimeProvider.System, Ct);
         Match match = StartLine.Match(line);
         Assert.True(match.Success, line);
         _site = new Uri(match.Groups["site"].Value);
@@ -375,7 +380,7 @@ public sealed partial class FixtureHostTests : IAsyncLifetime
         int controlPort = FreePort();
         await using OwnRun run = new(
             ["--port", sitePort.ToString(CultureInfo.InvariantCulture), "--control-port", controlPort.ToString(CultureInfo.InvariantCulture)]);
-        string line = await run.Output.FirstLineAsync(Ct).WaitAsync(_wait, TimeProvider.System, Ct);
+        string line = await run.Output.FirstLineAsync(Ct).WaitAsync(_firstLine, TimeProvider.System, Ct);
         int code = await run.StopAsync();
 
         Assert.Equal(

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Uicheck.Fixture;
 using Xunit;
 
@@ -9,8 +10,10 @@ namespace Uicheck.Parked.Site.Tests;
 [Collection(ParkedSerial.Name)]
 public sealed class ParkedNetFloodTests(ParkedCoreLab fixture) : IClassFixture<ParkedCoreLab>
 {
-    // The longest the flood may take to reach the fixture.
-    private static readonly TimeSpan _flood = TimeSpan.FromSeconds(60);
+    // The flood is waited for while it still comes: it fails once no new ping came for _stall, or once _flood passed
+    // in all (a loaded machine sends its 5010 pings slower, not never).
+    private static readonly TimeSpan _stall = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan _flood = TimeSpan.FromMinutes(5);
 
     private readonly ParkedWorld _world = fixture.World;
 
@@ -27,10 +30,22 @@ public sealed class ParkedNetFloodTests(ParkedCoreLab fixture) : IClassFixture<P
         await run.Test.ActAsync("css:#requests");
 
         long began = TimeProvider.System.GetTimestamp();
-        while (Pings() - before < FixtureServer.TabsFloodRequests)
+        long moved = began;
+        int seen = 0;
+        while (seen < FixtureServer.TabsFloodRequests)
         {
-            Assert.True(TimeProvider.System.GetElapsedTime(began) < _flood, "the flood did not reach the fixture");
+            Assert.True(
+                TimeProvider.System.GetElapsedTime(moved) < _stall && TimeProvider.System.GetElapsedTime(began) < _flood,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"the flood did not reach the fixture: {seen} of {FixtureServer.TabsFloodRequests} pings"));
             await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, TestContext.Current.CancellationToken);
+            int now = Pings() - before;
+            if (now > seen)
+            {
+                seen = now;
+                moved = TimeProvider.System.GetTimestamp();
+            }
         }
 
         // A count of as many matches as the table keeps rows: once that many came, the table let older rows go.
