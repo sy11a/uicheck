@@ -854,6 +854,9 @@ page that started it.
   `value`: they do not pass (`net`) and a second route does not count as read; `count` still holds. `errors` still counts every error since the mark and says
   `1200 console, 0 page errors since mark 3; 200 error texts not kept; ...`, with the newest texts. A `mark`
   empties the tables and these counts.
+- A value the answer cut (a quote ending in `…(+N)"`, a number ending in `…`) shows only its start, so a parked test
+  never compares it: `park` does not record such a `net` step (`step N has an answer park cannot read`, as for a
+  pending request), and a parked test whose `net` step meets a cut value fails it (`net match 1: <path> cut`).
 
 ### Restarts and cache clears
 
