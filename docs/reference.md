@@ -1133,9 +1133,13 @@ opened DB000031 dashboard=p"Controller" guid=00000000-0000-0000-0000-00000004998
 `open`, `find` and every command that takes an address (`get`, `set`, `act`, `shot`, `tree` with a region) first wait
 until the dashboard of the page is ready, for at most 20 s. The wait runs before the address is looked at. The
 layer follows every page of the session from its start: a navigation of the main frame to the dashboard page with one
-`id` names the dashboard, the page dropping its query in place keeps it, and any other navigation clears it. A page
-the layer did not see navigate is named by the URL its document was loaded with. The dashboard is ready when all three
-rules hold, in this order; when one fails, the wait starts over at the first:
+`id` names the dashboard, and the page dropping its query in place keeps it. A change of the address in place that
+leaves the dashboard page sets the dashboard aside and keeps counting its requests; a change in place back to the
+dashboard page takes it up again. Any other navigation clears it. A page the layer did not see navigate is named by the
+URL its document was loaded with. After a change in place to the dashboard page with no `id`, the wait first reads the
+URL the document was loaded with: when it names another dashboard, the layer follows that one and its count is not
+trusted, so the page is not ready until it loads a new document. The dashboard is ready when all three rules hold, in
+this order, and nothing of the page changed meanwhile; when one fails, the wait starts over at the first:
 
 1. **The page.** A `qp-dashboard-container` is there, `#dashboard-container` holds at least one
    `DashboardWidget-<GUID>` element, no loader (`qp-loader-indicator`) in it is shown, and no shown stock grid in it
@@ -1157,9 +1161,9 @@ fails closed in two cases, which both end so:
 - More than 4,096 requests of the dashboard are on their way at once. The count is never trusted again until the page
   shows another dashboard.
 
-A page on the dashboard page whose dashboard the layer cannot name is not waited for; a widget address on it answers
-`dashboard not identified: open it again`. A page that leaves the dashboard page during the wait has nothing to wait
-for.
+On a page on the dashboard page whose dashboard the layer cannot name, every command that waits answers
+`dashboard not identified: open it again` (exit 3) at once, also when the name is lost during the wait. A page that
+leaves the dashboard page during the wait has nothing to wait for.
 
 The residual risk: the layer knows no widget types. A widget that shows a value of its own (for example `0`) before
 its data arrives, with no loader shown and no request of rule 2 on its way (its data comes from another path, or its
