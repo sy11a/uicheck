@@ -29,6 +29,61 @@ internal static class FramesLab
         "f.src='" + FixtureServer.FramesDocPath + "swapped';document.getElementById('x').replaceWith(f);});" +
         "})();</script></body></html>";
 
+    private const string TripPage =
+        "<!doctype html><html><head><title>frames trip</title></head><body><p id=\"who\">trip</p>" +
+        "<iframe id=\"t\" name=\"tn\" src=\"" + FixtureServer.FramesTripperPath + "\"></iframe></body></html>";
+
+    private const string TripperPage =
+        "<!doctype html><html><head><title>frames tripper</title></head><body><p id=\"who\">tripper</p>" +
+        "<p id=\"loads\">0</p><p id=\"last\">none</p><input id=\"name\" aria-label=\"Tripper name\">" +
+        "<button id=\"trip\" type=\"button\">Trip</button>" +
+        "<button id=\"again\" type=\"button\">Again</button>" +
+        "<button id=\"later\" type=\"button\">Later</button>" +
+        "<script>(function(){function on(id,f){document.getElementById(id).addEventListener('click',f);}" +
+        "var n=Number(sessionStorage.getItem('loads')||'0')+1;sessionStorage.setItem('loads',String(n));" +
+        "document.getElementById('loads').textContent=String(n);" +
+        "document.addEventListener('keydown',function(e){document.getElementById('last').textContent=e.key;});" +
+        "on('trip',function(){location.href='http://localhost:'+location.port+'" + FixtureServer.FramesTripAwayPath +
+        "?to='+encodeURIComponent(location.href);});" +
+        "on('again',function(){location.reload();});" +
+        "on('later',function(){setTimeout(function(){location.href='" + FixtureServer.FramesDocPath + "next';},300);});" +
+        "})();</script></body></html>";
+
+    private const string TripAwayPage =
+        "<!doctype html><html><head><title>frames trip away</title></head><body><p id=\"who\">trip away</p>" +
+        "<script>location.replace(new URLSearchParams(location.search).get('to'));</script></body></html>";
+
+    private const string TickPage =
+        "<!doctype html><html><head><title>frames tick</title></head><body><p id=\"who\">tick</p>" +
+        "<iframe id=\"k\" name=\"kn\" src=\"" + FixtureServer.FramesTickerPath + "\"></iframe></body></html>";
+
+    private const string TickerPage =
+        "<!doctype html><html><head><title>frames ticker</title></head><body><p id=\"who\">ticker</p>" +
+        "<p id=\"tick\">0</p><button id=\"start\" type=\"button\">Start</button>" +
+        "<script>document.getElementById('start').addEventListener('click',function(){var n=0;" +
+        "setInterval(function(){n++;document.getElementById('tick').textContent=String(n);},40);" +
+        "setTimeout(function(){location.reload();},1500);});</script></body></html>";
+
+    private const string FencePage =
+        "<!doctype html><html><head><title>frames fence</title></head><body><p id=\"who\">fence top</p>" +
+        "<p id=\"fence\">top fence</p>" +
+        "<iframe id=\"fencing\" name=\"fence\" src=\"" + FixtureServer.FramesDocPath + "fenceling\"></iframe>" +
+        "<iframe id=\"fx\" src=\"" + FixtureServer.FramesFenceDocPath + "\"></iframe></body></html>";
+
+    private const string FenceDocPage =
+        "<!doctype html><html><head><title>frames fence doc</title></head><body><p id=\"who\">fence doc</p>" +
+        "<p id=\"fence\">doc fence</p>" +
+        "<iframe id=\"inner\" name=\"fence\" src=\"" + FixtureServer.FramesDocPath + "fenceinner\"></iframe></body></html>";
+
+    private const string FencedPage =
+        "<!doctype html><html><head><title>frames fenced</title></head><body><p id=\"who\">fenced</p>" +
+        "<p id=\"tried\">none</p><fencedframe id=\"ff\" width=\"300\" height=\"200\"></fencedframe>" +
+        "<iframe id=\"plain\" src=\"" + FixtureServer.FramesDocPath + "plain\"></iframe>" +
+        "<script>(function(){var f=document.getElementById('ff');var told;" +
+        "try{f.config=new FencedFrameConfig('" + FixtureServer.FramesDocPath + "fenced');told='ctor made';}catch(e){told='ctor refused';}" +
+        "try{f.src='" + FixtureServer.FramesDocPath + "fenced';if(f.getAttribute('src')){told+=' src';}}catch(e){}" +
+        "document.getElementById('tried').textContent=told;})();</script></body></html>";
+
     private const string OddPage =
         "<!doctype html><html><head><title>frames odd</title></head><body><p id=\"who\">odd</p>" +
         "<iframe id=\"o\" src=\"" + FixtureServer.FramesOddDocPath + "\"></iframe></body></html>";
@@ -418,6 +473,14 @@ internal static class FramesLab
             FixtureServer.FramesUnloadedPath => UnloadedPage,
             FixtureServer.FramesSelfLiePath => SelfLiePage,
             FixtureServer.FramesSelfLiarPath => SelfLiarPage,
+            FixtureServer.FramesTickPath => TickPage,
+            FixtureServer.FramesTickerPath => TickerPage,
+            FixtureServer.FramesFencePath => FencePage,
+            FixtureServer.FramesFenceDocPath => FenceDocPage,
+            FixtureServer.FramesFencedPath => FencedPage,
+            FixtureServer.FramesTripPath => TripPage,
+            FixtureServer.FramesTripperPath => TripperPage,
+            FixtureServer.FramesTripAwayPath => TripAwayPage,
             _ when path.StartsWith(FixtureServer.FramesDocPath, StringComparison.Ordinal) => DocPage(Name(path[FixtureServer.FramesDocPath.Length..])),
             _ => null,
         };

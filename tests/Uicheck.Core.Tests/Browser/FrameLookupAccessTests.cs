@@ -47,7 +47,8 @@ public sealed class FrameLookupAccessTests
     }
 
     // The frame of #x: a frame of the main frame of the page, at the URL the state gives. The check of the browser
-    // answers the reach the state gives (yes or no) and goes to the calls as "reach yes" or "reach no"; its query
+    // answers the reach the state gives (yes or no) and goes to the calls as "reach yes" or "reach no"; the words of a
+    // seal ask for yes in a document that never changes, so they answer and go to the calls as yes does; its query
     // matches nothing. The wait for its load goes to the calls as "load"; it ends at once when the state says the load
     // came, and otherwise fails with a timeout once the timeout it was given is over on the clock. Once the wait ended,
     // the state's turn runs (the frame may change meanwhile).
@@ -61,6 +62,7 @@ public sealed class FrameLookupAccessTests
             {
                 FrameReach.Reached => Reach(state, yes: true),
                 FrameReach.NotReached => Reach(state, yes: false),
+                string seal when SealWords.IsSeal(seal) => Reach(state, yes: true),
                 _ => Query([]),
             });
         return frame;

@@ -46,7 +46,8 @@ public sealed class FrameLookupManyFramesTests
     }
 
     // A frame of the origin the main frame of the page holds, whose document has loaded and is on the origin of the page:
-    // the check of the browser answers so after the time of a call. Its query matches no frame element, or, when it
+    // the check of the browser answers so after the time of a call, for the words of a seal too (its document never
+    // changes). Its query matches no frame element, or, when it
     // holds #x, one whose frame is this frame.
     private static IFrame Child(FakePage page, int index, bool holdsX, LookupClock clock)
     {
@@ -58,6 +59,7 @@ public sealed class FrameLookupManyFramesTests
             {
                 FrameReach.Reached => Counted(1, clock),
                 FrameReach.NotReached => Counted(0, clock),
+                string seal when SealWords.IsSeal(seal) => Counted(1, clock),
                 _ => Locator(elements, clock),
             });
         return frame;

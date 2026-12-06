@@ -60,6 +60,22 @@ public sealed class ShotCommand : ElementCommand
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(session);
 
+        // A picture taken while the frame went, or moved to another origin, is never written. The
+        // frame judged is the one the command addressed at its start, the frame the picture is
+        // taken in, not the current frame of the session, which may change meanwhile. The shot
+        // seals its own checks around the picture: the picture is given only from the document
+        // both checked, whatever checks the element command makes around its work.
+        if (StartFrame() is not { } frame)
+        {
+            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        FrameSeal seal = new();
+        if (await FrameScope.RefusalAsync(frame, args[0], seal, cancellationToken).ConfigureAwait(false) is { } before)
+        {
+            return before;
+        }
+
         // The PNG picture of the element.
         byte[] png = await address.Locator
             .ScreenshotAsync(new LocatorScreenshotOptions { Type = ScreenshotType.Png })
@@ -75,15 +91,7 @@ public sealed class ShotCommand : ElementCommand
             await _workDone(cancellationToken).ConfigureAwait(false);
         }
 
-        // A picture taken while the frame went, or moved to another origin, is never written. The
-        // frame judged is the one the command addressed at its start, the frame the picture was
-        // taken in, not the current frame of the session, which may have changed meanwhile.
-        if (StartFrame() is not { } frame)
-        {
-            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
-        }
-
-        if (await FrameScope.RefusalAsync(frame, args[0], cancellationToken).ConfigureAwait(false) is { } refused)
+        if (await FrameScope.RefusalAsync(frame, args[0], seal, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }

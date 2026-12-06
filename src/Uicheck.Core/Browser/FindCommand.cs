@@ -47,7 +47,11 @@ public sealed class FindCommand : BrowserCommand
         }
 
         string text = args[0];
-        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } refused)
+
+        // The checks of the frame around the find are sealed: its matches are given only from the
+        // document they checked.
+        FrameSeal seal = new();
+        if (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
@@ -67,7 +71,7 @@ public sealed class FindCommand : BrowserCommand
 
         // Matches read while the frame went, or moved to another origin, are not given and
         // give no references.
-        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } moved)
+        if (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } moved)
         {
             return moved;
         }

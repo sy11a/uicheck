@@ -88,13 +88,8 @@ internal static class FrameScope
     internal static ISiteLayer? Layer(IFrame frame, ISiteLayer? layer) => IsTop(frame) ? layer : null;
 
     /// <summary>
-    /// The answer of an address in a frame that may not be read, as <see cref="AccessAsync"/>
-    /// decides it: a frame that went, before or during the check (exit 1), one whose document is
-    /// on another origin than the page now, or that the page may not reach (exit 3), or one whose
-    /// document the tool cannot read (exit 3). Null for the main frame, at once and without a call
-    /// of the browser, and for a frame that may be read. The calls of the check have the bound of
-    /// a call into the page: past it the check fails with its timeout, and nothing is read. Any
-    /// other failure of the browser while the frame is still there fails the check too.
+    /// The answer of an address in a frame that may not be read, as the check of the frame decides
+    /// it, without a seal (<see cref="RefusalAsync(IFrame, string, FrameSeal?, CancellationToken)"/>).
     /// </summary>
     /// <param name="frame">The frame of the command.</param>
     /// <param name="what">The address, or the name of the command.</param>
@@ -102,6 +97,32 @@ internal static class FrameScope
     /// <returns>The answer of the caller; null when the frame may be read.</returns>
     /// <exception cref="TimeoutException">The page did not answer the check in time.</exception>
     internal static async Task<Answer?> RefusalAsync(IFrame frame, string what, CancellationToken cancellationToken)
+    {
+        Answer? refused = await RefusalAsync(frame, what, seal: null, cancellationToken).ConfigureAwait(false);
+        return refused;
+    }
+
+    /// <summary>
+    /// The answer of an address in a frame that may not be read, as
+    /// <see cref="AccessAsync(IFrame, FrameSeal?, TimeSpan, TimeProvider, CancellationToken)"/> decides it: a frame that went, before or during the check (exit 1), one whose document is
+    /// on another origin than the page now, or that the page may not reach (exit 3), or one whose
+    /// document the tool cannot read (exit 3). Null for the main frame, at once and without a call
+    /// of the browser, and for a frame that may be read. The calls of the check have the bound of
+    /// a call into the page: past it the check fails with its timeout, and nothing is read. Any
+    /// other failure of the browser while the frame is still there fails the check too. A check
+    /// with a seal (<see cref="FrameSeal"/>): the first check with the seal marks the document it
+    /// lets read, and a later check with it refuses another document as one on another origin
+    /// (exit 3), so a read between two checks with one seal is given only from the document both
+    /// checked. Each check judges the document as it is at its own query; nothing read after the
+    /// last check of a command is given by it.
+    /// </summary>
+    /// <param name="frame">The frame of the command.</param>
+    /// <param name="what">The address, or the name of the command.</param>
+    /// <param name="seal">The seal of the checks around the read of the command; null for a check that binds nothing.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the caller; null when the frame may be read.</returns>
+    /// <exception cref="TimeoutException">The page did not answer the check in time.</exception>
+    internal static async Task<Answer?> RefusalAsync(IFrame frame, string what, FrameSeal? seal, CancellationToken cancellationToken)
     {
         if (IsTop(frame))
         {
@@ -116,7 +137,7 @@ internal static class FrameScope
         FrameAccess access;
         try
         {
-            access = await AccessAsync(frame, PageCall.Bound, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            access = await AccessAsync(frame, seal, PageCall.Bound, TimeProvider.System, cancellationToken).ConfigureAwait(false);
         }
         catch (PlaywrightException) when (frame.IsDetached)
         {
@@ -138,7 +159,7 @@ internal static class FrameScope
     /// Null for the main frame and for a frame the URLs let read. This is the rule of the URLs
     /// alone and never enough to read a frame: a URL does not tell an empty document that a
     /// document of another origin made, nor a sandboxed frame. A read asks
-    /// <see cref="RefusalAsync"/>, which starts with this rule.
+    /// <see cref="RefusalAsync(IFrame, string, FrameSeal?, CancellationToken)"/>, which starts with this rule.
     /// </summary>
     /// <param name="frame">The frame of the command.</param>
     /// <param name="what">The address, or the name of the command.</param>
@@ -154,8 +175,9 @@ internal static class FrameScope
     /// script of the page, of a page that holds it or of the document itself runs. The browser
     /// answers from the security origin of each document: no for a document on another origin,
     /// an empty document that a frame of another origin made (its URL still says
-    /// <c>about:blank</c>), a document on an opaque origin (a sandboxed frame) and a main frame on
-    /// an opaque origin: the frame is cross-origin then. The check trusts the browser, the driver
+    /// <c>about:blank</c>), a document on an opaque origin (a sandboxed frame), a main frame on
+    /// an opaque origin, and a window that is not nested in the page's top window (a fenced frame,
+    /// which is its own top): the frame is cross-origin then. The check trusts the browser, the driver
     /// and its isolated world, never the DOM or the script of the page. When every link is
     /// reached, the rule of the URLs is read again, as it stands after the calls. The check never
     /// makes readable what the URLs refuse.
@@ -169,10 +191,43 @@ internal static class FrameScope
     /// <exception cref="PlaywrightException">The browser failed the check, or gave no answer: the frame, or one that holds it, went or is being replaced.</exception>
     internal static async Task<FrameAccess> AccessAsync(IFrame frame, TimeSpan bound, TimeProvider time, CancellationToken cancellationToken)
     {
+        FrameAccess access = await AccessAsync(frame, seal: null, bound, time, cancellationToken).ConfigureAwait(false);
+        return access;
+    }
+
+    /// <summary>
+    /// Tells whether the tool may read the document of a frame, as the check without a seal does,
+    /// with the seal of the checks around a read (<see cref="FrameSeal"/>): the first check with
+    /// the seal that reaches the frame marks the frame's document, in the same query of its
+    /// isolated world; a later check with it reaches the frame only when its document holds that
+    /// mark. A document on the origin of the page without the mark is another document than the
+    /// one marked, loaded between the checks: the frame is cross-origin then, as one that moved.
+    /// </summary>
+    /// <param name="frame">The frame.</param>
+    /// <param name="seal">The seal; null for a check that binds nothing.</param>
+    /// <param name="bound">The time the whole check may take.</param>
+    /// <param name="time">The clock of the bound.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>What the tool may do with the document of the frame.</returns>
+    /// <exception cref="TimeoutException">The page did not answer the check in the bound.</exception>
+    /// <exception cref="PlaywrightException">The browser failed the check, or gave no answer: the frame, or one that holds it, went or is being replaced.</exception>
+    /// <exception cref="InvalidOperationException">The seal marked another frame.</exception>
+    internal static async Task<FrameAccess> AccessAsync(
+        IFrame frame,
+        FrameSeal? seal,
+        TimeSpan bound,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
         FrameAccess access = UrlAccess(frame);
         if (access is not FrameAccess.Readable || IsTop(frame))
         {
             return access;
+        }
+
+        if (seal?.Frame is { } sealedFrame && !ReferenceEquals(sealedFrame, frame))
+        {
+            throw new InvalidOperationException("A seal of a frame checks the frame it marked alone.");
         }
 
         long start = time.GetTimestamp();
@@ -182,15 +237,32 @@ internal static class FrameScope
             links.Add(current);
         }
 
-        // From the main frame down: a link below one that is not reached is never asked.
-        for (int index = links.Count - 1; index >= 0; index--)
+        // From the main frame down: a link below one that is not reached is never asked. The frame
+        // itself is asked last, with the word of the seal: a frame that holds it cannot load
+        // another document without the frame going with its own (a frame whose holder loads a
+        // document is detached), so the mark of the frame's document binds the whole chain.
+        for (int index = links.Count - 1; index >= 1; index--)
         {
-            if (!await ReachedAsync(links[index], Rest(bound, start, time), time, cancellationToken).ConfigureAwait(false))
+            if (!await ReachedAsync(links[index], FrameReach.Reached, held: false, Rest(bound, start, time), time, cancellationToken)
+                .ConfigureAwait(false))
             {
                 return FrameAccess.CrossOrigin;
             }
         }
 
+        bool held = seal?.Frame is not null;
+        string reached = FrameReach.Reached;
+        if (seal is not null)
+        {
+            reached = held ? FrameReach.Holding(seal.Mark) : FrameReach.Marking(seal.Mark);
+        }
+
+        if (!await ReachedAsync(frame, reached, held, Rest(bound, start, time), time, cancellationToken).ConfigureAwait(false))
+        {
+            return FrameAccess.CrossOrigin;
+        }
+
+        seal?.Frame = frame;
         return UrlAccess(frame);
     }
 
@@ -207,7 +279,7 @@ internal static class FrameScope
     /// <summary>
     /// Tells whether the document of a frame is on the origin of the document of its page, as
     /// <see cref="UrlAccess"/> reads it. This is the rule of the URLs alone and never enough to
-    /// read a frame: a read asks <see cref="AccessAsync"/>.
+    /// read a frame: a read asks <see cref="AccessAsync(IFrame, FrameSeal?, TimeSpan, TimeProvider, CancellationToken)"/>.
     /// </summary>
     /// <param name="frame">The frame.</param>
     /// <returns>True when the URLs put both on one origin.</returns>
@@ -227,7 +299,7 @@ internal static class FrameScope
     /// Nothing of the page is evaluated: the URLs of the frames and their parents decide. This is
     /// the rule of the URLs alone and never enough to read a frame: a URL does not tell an empty
     /// document that a document of another origin made, nor a sandboxed frame, so a read asks
-    /// <see cref="AccessAsync"/>.
+    /// <see cref="AccessAsync(IFrame, FrameSeal?, TimeSpan, TimeProvider, CancellationToken)"/>.
     /// </summary>
     /// <param name="frame">The frame.</param>
     /// <returns>What the URLs let the tool do with the document of the frame.</returns>
@@ -291,24 +363,40 @@ internal static class FrameScope
 
     // Tells whether the document of a frame is on the origin of the document of the main frame of
     // its page, asked in the isolated world of the frame, in the time left of the check: the
-    // count of the selector of yes first, and of no when yes matches nothing. The driver counts
-    // nothing when it could not run the query in the document (it is being replaced): a frame
-    // neither selector matches gave no answer, and the check fails as a failure of the browser
-    // does, so nothing is read on it. A driver without the engine refuses the selector itself
-    // (an unknown engine): the check fails at once with FrameCheckException, which no lookup
-    // waits on.
-    private static async Task<bool> ReachedAsync(IFrame frame, TimeSpan left, TimeProvider time, CancellationToken cancellationToken)
+    // count of the selector of yes first (plain, or the word of a seal), and of no when yes
+    // matches nothing. For a check that asks for the mark of a seal (held), a document no
+    // selector of a seal matches is asked the plain yes last: a document on the origin of the
+    // page without the mark is another document than the one marked, and is not reached. The
+    // driver counts nothing when it could not run the query in the document (it is being
+    // replaced): a frame no selector matches gave no answer, and the check fails as a failure of
+    // the browser does, so nothing is read on it. A driver without the engine refuses the
+    // selector itself (an unknown engine): the check fails at once with FrameCheckException,
+    // which no lookup waits on.
+    private static async Task<bool> ReachedAsync(
+        IFrame frame,
+        string reached,
+        bool held,
+        TimeSpan left,
+        TimeProvider time,
+        CancellationToken cancellationToken)
     {
         long start = time.GetTimestamp();
         try
         {
-            if (await PageCall.ClockedAsync(frame.Locator(FrameReach.Reached).CountAsync(), left, time, cancellationToken).ConfigureAwait(false) > 0)
+            if (await PageCall.ClockedAsync(frame.Locator(reached).CountAsync(), left, time, cancellationToken).ConfigureAwait(false) > 0)
             {
                 return true;
             }
 
             if (await PageCall.ClockedAsync(frame.Locator(FrameReach.NotReached).CountAsync(), Rest(left, start, time), time, cancellationToken)
                 .ConfigureAwait(false) > 0)
+            {
+                return false;
+            }
+
+            if (held
+                && await PageCall.ClockedAsync(frame.Locator(FrameReach.Reached).CountAsync(), Rest(left, start, time), time, cancellationToken)
+                    .ConfigureAwait(false) > 0)
             {
                 return false;
             }

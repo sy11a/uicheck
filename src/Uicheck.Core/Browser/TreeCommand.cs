@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.Playwright;
 using Uicheck.Core.Host;
@@ -17,6 +18,11 @@ public sealed class TreeCommand : BrowserCommand
 
     // The option that names the depth of the tree.
     private const string DepthOption = "--depth";
+
+    // The seals of the checks of the frame of the regions resolved without a session, by the
+    // locator of each region: a later check of the region's frame asks with the seal of its
+    // region.
+    private static readonly ConditionalWeakTable<ILocator, FrameSeal> _seals = [];
 
     /// <summary>
     /// Starts the tree command.
@@ -62,10 +68,12 @@ public sealed class TreeCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(frame, region, session, session.Context.Options.SiteLayer, Name, cancellationToken)
             .ConfigureAwait(false);
+        FrameSeal seal = new();
         return await RunResolvedAsync(
             frame,
             resolution,
             region,
+            seal,
             address =>
             {
                 session.Address = address.Logical;
@@ -77,7 +85,7 @@ public sealed class TreeCommand : BrowserCommand
 
                 // A snapshot taken while the frame went, or moved to another origin, gives no
                 // references and no spill.
-                return await FrameScope.RefusalAsync(frame, region, cancellationToken).ConfigureAwait(false)
+                return await FrameScope.RefusalAsync(frame, region, seal, cancellationToken).ConfigureAwait(false)
                     ?? Show(session, snapshot, address.Concrete, depth);
             },
             cancellationToken)
@@ -87,7 +95,10 @@ public sealed class TreeCommand : BrowserCommand
     /// <summary>
     /// Runs work on the region of a tree in a frame without a session: the region is
     /// resolved and waited for as the tree command does, and a region the tree command
-    /// refuses gives the answer of the tree command. The caller owes the
+    /// refuses gives the answer of the tree command. The checks of the frame around the work
+    /// are sealed (<see cref="FrameSeal"/>), and the seal goes with the locator of the region the
+    /// work gets: a later <see cref="FrameRefusalAsync"/> of that region refuses a frame that
+    /// loaded another document since. The caller owes the
     /// probe of the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
     /// </summary>
     /// <param name="frame">The frame the step runs in: the main frame of the page, or the current frame.</param>
@@ -111,38 +122,69 @@ public sealed class TreeCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(frame, region, session: null, layer, "tree", cancellationToken)
             .ConfigureAwait(false);
-        return await RunResolvedAsync(frame, resolution, region, resolved: null, work, cancellationToken).ConfigureAwait(false);
+        FrameSeal seal = new();
+        return await RunResolvedAsync(
+            frame,
+            resolution,
+            region,
+            seal,
+            address => _seals.AddOrUpdate(address.Locator, seal),
+            work,
+            cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
     /// The answer of a region in a frame that may no longer be read, as the tree command gives
     /// it: a frame that went (exit 1), or one whose document moved to another origin than the
     /// page or that the page may no longer reach (exit 3). Null for the main frame and for a frame
-    /// that may be read. A parked test asks it after it took the snapshots of a region. The caller
-    /// owes the map of the exceptions, as for <see cref="RunOnPageAsync"/>.
+    /// that may be read. A parked test asks it after it took the snapshots of a region that
+    /// <see cref="RunOnPageAsync"/> resolved: a frame that loaded another document since the
+    /// checks of that region is refused as one on another origin (exit 3). The caller owes the
+    /// map of the exceptions, as for <see cref="RunOnPageAsync"/>.
     /// </summary>
     /// <param name="frame">The frame of the region.</param>
     /// <param name="region">The address of the region.</param>
+    /// <param name="located">The locator of the region, as <see cref="RunOnPageAsync"/> gave it to its work.</param>
     /// <param name="cancellationToken">The token that stops the check.</param>
     /// <returns>The answer of the caller; null when the frame may be read.</returns>
     /// <exception cref="TimeoutException">The page did not answer the check in time.</exception>
+    /// <exception cref="ArgumentException">The locator is not of a region <see cref="RunOnPageAsync"/> resolved.</exception>
     [CLSCompliant(false)]
-    public static async Task<Answer?> FrameRefusalAsync(IFrame frame, string region, CancellationToken cancellationToken)
+    public static async Task<Answer?> FrameRefusalAsync(IFrame frame, string region, ILocator located, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(region);
-        Answer? refused = await FrameScope.RefusalAsync(frame, region, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(located);
+
+        // A region with no seal was never checked: nothing it read is given.
+        if (!_seals.TryGetValue(located, out FrameSeal? seal))
+        {
+            throw new ArgumentException("The locator is not of a region resolved for a page.", nameof(located));
+        }
+
+        // A seal that marked no document never bound the region to one: a check now would mark the
+        // document as it is, not ask for the one the region was read in, so the frame is refused
+        // as one that moved. The main frame is never checked, so never marked: it needs neither.
+        if (seal.Frame is null && !FrameScope.IsTop(frame))
+        {
+            return new Answer(FrameScope.CrossHead + region, ExitCode.Unavailable);
+        }
+
+        Answer? refused = await FrameScope.RefusalAsync(frame, region, seal, cancellationToken).ConfigureAwait(false);
         return refused;
     }
 
     // The work on a resolved region: the failure of the address, or the work once the
     // region is there. The journal hears of the address before the wait. The frame may go, or
     // move to another origin, while the region is waited for and while it is read: the work runs
-    // only in a frame that may still be read, and its answer is given only from one.
+    // only in a frame that may still be read, and its answer is given only from one: the checks
+    // around it are sealed, so only from the document they checked.
     private static async Task<Answer> RunResolvedAsync(
         IFrame frame,
         AddressResolution resolution,
         string region,
+        FrameSeal seal,
         Action<Address>? resolved,
         Func<Address, Task<Answer>> work,
         CancellationToken cancellationToken)
@@ -157,7 +199,7 @@ public sealed class TreeCommand : BrowserCommand
         Answer? missing = await AddressResolver
             .WaitAsync(address.Locator, address.Logical, cancellationToken)
             .ConfigureAwait(false);
-        if (await FrameScope.RefusalAsync(frame, region, cancellationToken).ConfigureAwait(false) is { } before)
+        if (await FrameScope.RefusalAsync(frame, region, seal, cancellationToken).ConfigureAwait(false) is { } before)
         {
             return before;
         }
@@ -168,7 +210,7 @@ public sealed class TreeCommand : BrowserCommand
         }
 
         Answer answer = await work(address).ConfigureAwait(false);
-        return await FrameScope.RefusalAsync(frame, region, cancellationToken).ConfigureAwait(false) ?? answer;
+        return await FrameScope.RefusalAsync(frame, region, seal, cancellationToken).ConfigureAwait(false) ?? answer;
     }
 
     // The arguments of the tree: the region and the depth of it.

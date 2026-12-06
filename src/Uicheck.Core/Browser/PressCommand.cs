@@ -350,8 +350,11 @@ public sealed class PressCommand : ElementCommand
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(key);
 
-        // A frame that went has no focus to press on: the answer names the command.
-        if (await FrameScope.RefusalAsync(frame, "press", cancellationToken).ConfigureAwait(false) is { } refused)
+        // A frame that went has no focus to press on: the answer names the command. The checks
+        // around the reads of the focus are sealed: what they read is taken only from the
+        // document the checks checked.
+        FrameSeal seal = new();
+        if (await FrameScope.RefusalAsync(frame, "press", seal, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
@@ -369,7 +372,7 @@ public sealed class PressCommand : ElementCommand
         if (!FrameScope.IsTop(frame) && await FocusAwayAsync(frame, cancellationToken).ConfigureAwait(false) is { } away)
         {
             // The frame may have gone, or moved to another origin, while its focus was read.
-            return await FrameScope.RefusalAsync(frame, "press", cancellationToken).ConfigureAwait(false) ?? away;
+            return await FrameScope.RefusalAsync(frame, "press", seal, cancellationToken).ConfigureAwait(false) ?? away;
         }
 
         // The element is named before the press: the press may move the focus (Tab) or leave
@@ -380,7 +383,7 @@ public sealed class PressCommand : ElementCommand
 
         // The frame may have gone, or moved to another origin, while the focus was read: the
         // element read is not named, and no key is pressed.
-        if (await FrameScope.RefusalAsync(frame, "press", cancellationToken).ConfigureAwait(false) is { } moved)
+        if (await FrameScope.RefusalAsync(frame, "press", seal, cancellationToken).ConfigureAwait(false) is { } moved)
         {
             return moved;
         }

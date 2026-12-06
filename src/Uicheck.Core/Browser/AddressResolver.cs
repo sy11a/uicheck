@@ -53,7 +53,10 @@ public static class AddressResolver
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } refused)
+        // The checks of the frame around the read of the address are sealed: what was read is
+        // given only from the document they checked.
+        FrameSeal seal = new();
+        if (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return Failure(refused.Line, refused.Code);
         }
@@ -82,12 +85,12 @@ public static class AddressResolver
 
         try
         {
-            AddressResolution resolution = await SelectorAsync(frame, text, session, scoped, command, cancellationToken)
+            AddressResolution resolution = await SelectorAsync(frame, text, session, scoped, command, seal, cancellationToken)
                 .ConfigureAwait(false);
 
             // The frame may have gone, or moved to another origin, while the address was read:
             // what was read there is not given.
-            return await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } moved
+            return await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } moved
                 ? Failure(moved.Line, moved.Code)
                 : resolution;
         }
@@ -99,13 +102,15 @@ public static class AddressResolver
         }
     }
 
-    // The address by its prefix, else the bare text.
+    // The address by its prefix, else the bare text. The seal is the one of the checks of the
+    // frame around the read.
     private static async Task<AddressResolution> SelectorAsync(
         IFrame frame,
         string text,
         HostSession? session,
         ISiteLayer? siteLayer,
         string command,
+        FrameSeal seal,
         CancellationToken cancellationToken)
     {
         if (text.StartsWith(RolePrefix, StringComparison.Ordinal))
@@ -130,7 +135,7 @@ public static class AddressResolver
 
         // The bare text means find: one match is the element, and more than one is a
         // question the agent has to narrow down.
-        return await BareAsync(frame, text, session, siteLayer, command, cancellationToken).ConfigureAwait(false);
+        return await BareAsync(frame, text, session, siteLayer, command, seal, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -264,6 +269,7 @@ public static class AddressResolver
         HostSession? session,
         ISiteLayer? siteLayer,
         string command,
+        FrameSeal seal,
         CancellationToken cancellationToken)
     {
         IPage page = frame.Page;
@@ -271,7 +277,7 @@ public static class AddressResolver
 
         // The matches of a frame that went, or moved to another origin, while it was read give
         // no references.
-        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } moved)
+        if (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } moved)
         {
             return Failure(moved.Line, moved.Code);
         }

@@ -153,7 +153,11 @@ public abstract class ElementCommand : BrowserCommand
         Answer? missing = await AddressResolver
             .WaitAsync(address.Locator, address.Logical, cancellationToken)
             .ConfigureAwait(false);
-        if (await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } before)
+
+        // The checks around the work are sealed: a read is given only from the document both
+        // checked. The check before marks the document as it is after the wait.
+        FrameSeal seal = new();
+        if (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } before)
         {
             return before;
         }
@@ -164,7 +168,7 @@ public abstract class ElementCommand : BrowserCommand
         }
 
         Answer answer = await work(address).ConfigureAwait(false);
-        if (reads && await FrameScope.RefusalAsync(frame, text, cancellationToken).ConfigureAwait(false) is { } after)
+        if (reads && await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } after)
         {
             return after;
         }

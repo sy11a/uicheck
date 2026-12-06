@@ -492,7 +492,11 @@ public sealed class FrameCommand : BrowserCommand
         CancellationToken cancellationToken)
     {
         long begun = time.GetTimestamp();
-        (bool readable, bool busy, bool late) = await LookableAsync(page, parent, bound, time, cancellationToken).ConfigureAwait(false);
+
+        // The checks around the query are sealed: its elements count only from the document both
+        // checked.
+        FrameSeal seal = new();
+        (bool readable, bool busy, bool late) = await LookableAsync(page, parent, seal, bound, time, cancellationToken).ConfigureAwait(false);
         if (!readable)
         {
             return (null, busy, late);
@@ -522,7 +526,7 @@ public sealed class FrameCommand : BrowserCommand
             return (null, !parent.IsDetached, false);
         }
 
-        (readable, busy, late) = await LookableAsync(page, parent, Rest(bound, begun, time), time, cancellationToken).ConfigureAwait(false);
+        (readable, busy, late) = await LookableAsync(page, parent, seal, Rest(bound, begun, time), time, cancellationToken).ConfigureAwait(false);
         if (readable)
         {
             return (elements, false, false);
@@ -541,10 +545,12 @@ public sealed class FrameCommand : BrowserCommand
     // Tells whether a pass may look in a frame of the page, in the bound: not when the frame
     // went, or when the tool may not read it. The main frame needs no call. Busy when the check
     // did not end in the bound (late too), or failed while the frame is still there (its
-    // document, or one that holds it, is being replaced).
+    // document, or one that holds it, is being replaced). A later check with the seal of an
+    // earlier one is not lookable when the frame loaded another document since.
     private static async Task<(bool Readable, bool Busy, bool Late)> LookableAsync(
         IPage page,
         IFrame parent,
+        FrameSeal seal,
         TimeSpan bound,
         TimeProvider time,
         CancellationToken cancellationToken)
@@ -556,7 +562,7 @@ public sealed class FrameCommand : BrowserCommand
 
         try
         {
-            FrameAccess access = await FrameScope.AccessAsync(parent, bound, time, cancellationToken).ConfigureAwait(false);
+            FrameAccess access = await FrameScope.AccessAsync(parent, seal, bound, time, cancellationToken).ConfigureAwait(false);
             return (access is FrameAccess.Readable && !parent.IsDetached, false, false);
         }
         catch (TimeoutException)

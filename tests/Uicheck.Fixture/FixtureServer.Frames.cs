@@ -317,4 +317,55 @@ public sealed partial class FixtureServer
     /// origin would read them.
     /// </summary>
     public const string FramesSelfLiarPath = FramesPath + "/self-liar";
+
+    /// <summary>
+    /// A frame that reloads itself while a region of it changes: #who shows "tick"; iframe#k (name "kn") of
+    /// FramesTickerPath.
+    /// </summary>
+    public const string FramesTickPath = FramesPath + "/tick";
+
+    /// <summary>
+    /// The document of iframe#k of FramesTickPath: #who shows "ticker", #tick a number. #start makes #tick count up every
+    /// 40 ms and reloads the document (the same URL) 1.5 s later; the reloaded document counts nothing until #start again.
+    /// </summary>
+    public const string FramesTickerPath = FramesPath + "/ticker";
+
+    /// <summary>
+    /// A page whose names say fence: #who shows "fence top"; an element with the id "fence", iframe#fencing (name
+    /// "fence") of the document "fenceling", and iframe#fx of FramesFenceDocPath.
+    /// </summary>
+    public const string FramesFencePath = FramesPath + "/fence";
+
+    /// <summary>
+    /// The document of iframe#fx of FramesFencePath, of this origin: #who shows "fence doc"; an element with the id
+    /// "fence" and iframe#inner (name "fence") of the document "fenceinner".
+    /// </summary>
+    public const string FramesFenceDocPath = FramesPath + "/fence-doc";
+
+    /// <summary>
+    /// A page that tries a fenced frame: #who shows "fenced"; a fencedframe element whose script tries to load the
+    /// document "fenced" of this origin in it (a config made with new FencedFrameConfig, then the src attribute), and
+    /// #tried says how the try ended: "ctor made" or "ctor refused", then " src" when the src attribute took. iframe#plain
+    /// holds the document "plain".
+    /// </summary>
+    public const string FramesFencedPath = FramesPath + "/fenced";
+
+    /// <summary>
+    /// A frame that loads new documents on clicks: #who shows "trip"; iframe#t (name "tn") of FramesTripperPath.
+    /// </summary>
+    public const string FramesTripPath = FramesPath + "/trip";
+
+    /// <summary>
+    /// The document of iframe#t of FramesTripPath: #who shows "tripper", #loads the number of documents the frame loaded
+    /// so far (kept in the session storage of the origin), #last the key of the last keydown in the document, #name is a
+    /// text field ("Tripper name"). #trip sends the frame to FramesTripAwayPath on http://localhost:&lt;the same port&gt;
+    /// (another origin), which sends it back to this URL at once; #again loads this URL again; #later sends the frame to
+    /// the document "next" 300 ms after the click.
+    /// </summary>
+    public const string FramesTripperPath = FramesPath + "/tripper";
+
+    /// <summary>
+    /// A document that replaces itself at once with the URL its query names (to=&lt;the URL&gt;): #who shows "trip away".
+    /// </summary>
+    public const string FramesTripAwayPath = FramesPath + "/trip-away";
 }
