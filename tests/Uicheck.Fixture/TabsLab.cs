@@ -43,11 +43,15 @@ internal static class TabsLab
         "on('noisy',function(){window.open('" + FixtureServer.TabsNoisyPath + "');});" +
         "on('ping',function(){fetch('" + FixtureServer.TabsPingPath + "?from=main').then(function(r){return r.text();});});" +
         "on('slow',function(){window.open('" + FixtureServer.TabsSlowClosePath + "');});" +
-        // The churn: a popup every 150 ms, every other one closed by this page 200 ms after it opened it.
-        "on('churn',function(){var n=0;var t=setInterval(function(){if(n>=24){clearInterval(t);" +
-        "document.getElementById('churned').textContent='done';return;}n++;" +
-        "var w=window.open('" + FixtureServer.TabsBriefPath + "?n=c'+n);" +
-        "if(n%2===0&&w){setTimeout(function(){w.close();},200);}},150);});" +
+        // The churn: a popup every 150 ms, every other one closed by this page 200 ms after it opened it, the rest closing
+        // themselves. After the last one the page sweeps every 250 ms: it closes any popup that is still open (one whose
+        // own close was lost) and says "done" only once every popup reports closed.
+        "on('churn',function(){var n=0;var ws=[];var t=setInterval(function(){if(n>=24){clearInterval(t);" +
+        "setTimeout(sweep,250);return;}n++;" +
+        "var w=window.open('" + FixtureServer.TabsBriefPath + "?n=c'+n);if(w){ws.push(w);}" +
+        "if(n%2===0&&w){setTimeout(function(){w.close();},200);}},150);" +
+        "function sweep(){var open=0;for(var i=0;i<ws.length;i++){if(!ws[i].closed){open++;ws[i].close();}}" +
+        "if(open===0){document.getElementById('churned').textContent='done';return;}setTimeout(sweep,250);}});" +
         "})();</script></body></html>";
 
     private const string TabsClosesPage =

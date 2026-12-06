@@ -7,7 +7,8 @@ using static Uicheck.Browser.Tests.TabKit;
 namespace Uicheck.Browser.Tests;
 
 // The page opens and closes popups on its own timers (24 of them, one every 150 ms, each closed by itself or by the
-// page shortly after) while commands run in a loop. The loop starts as soon as the click that starts the churn is
+// page shortly after; after the last the page closes any still open and says the churn is done once all are closed)
+// while commands run in a loop. The loop starts as soon as the click that starts the churn is
 // answered and runs at least two whole rounds of its commands, and on until the page says the churn is done: the
 // commands run beside the popups from the start of the churn to its end, however slow the machine is. No command
 // hangs, the current tab is read every time, no answer names a tab that the list contradicts once the churn is over,

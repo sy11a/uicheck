@@ -55,7 +55,7 @@ internal static class TabKit
             await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, Ct);
         }
 
-        Assert.StartsWith(start, Own(tabs.Line), StringComparison.Ordinal);
+        Assert.True(Own(tabs.Line).StartsWith(start, StringComparison.Ordinal), tabs.Line);
         return (tabs, notes);
     }
 

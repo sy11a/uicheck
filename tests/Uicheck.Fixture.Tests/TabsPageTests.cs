@@ -102,8 +102,10 @@ public sealed class TabsPageTests : IAsyncLifetime
     [InlineData("on('noisy',function(){window.open('/__tabs/noisy');});")]
     [InlineData("on('ping',function(){fetch('/__tabs/ping?from=main').then(function(r){return r.text();});});")]
     [InlineData("on('slow',function(){window.open('/__tabs/slowclose');});")]
-    [InlineData("if(n>=24){clearInterval(t);document.getElementById('churned').textContent='done';return;}")]
-    [InlineData("var w=window.open('/__tabs/brief?n=c'+n);if(n%2===0&&w){setTimeout(function(){w.close();},200);}},150);")]
+    [InlineData("if(n>=24){clearInterval(t);setTimeout(sweep,250);return;}")]
+    [InlineData("var w=window.open('/__tabs/brief?n=c'+n);if(w){ws.push(w);}if(n%2===0&&w){setTimeout(function(){w.close();},200);}},150);")]
+    [InlineData("function sweep(){var open=0;for(var i=0;i<ws.length;i++){if(!ws[i].closed){open++;ws[i].close();}}")]
+    [InlineData("if(open===0){document.getElementById('churned').textContent='done';return;}setTimeout(sweep,250);}});")]
     public async Task Page_HoldsTheScriptsOfTheLabAsync(string script)
     {
         string html = await _http.GetStringAsync(Rel(FixtureServer.TabsPath), Ct);

@@ -11,8 +11,9 @@ public sealed partial class FixtureServer
     /// "lab-popup"), so a second click reuses that window; #empty does window.open(""); #self-closing opens
     /// TabsClosesPath; #close-me closes the window it is in; #hang opens TabsHangPath; #replace replaces the page in place
     /// with TabsChildPath?n=replaced; #ten opens TabsChildPath?n=p0 to ?n=p9 at once; #noisy opens TabsNoisyPath; #ping
-    /// asks TabsPingPath?from=main; #slow opens TabsSlowClosePath; #churn opens TabsBriefPath?n=c1 to ?n=c24, one every 150 ms, and closes every other one
-    /// itself 200 ms after it opened it (#churned shows "done" after the last).
+    /// asks TabsPingPath?from=main; #slow opens TabsSlowClosePath; #churn opens TabsBriefPath?n=c1 to ?n=c24, one every
+    /// 150 ms, and closes every other one itself 200 ms after it opened it; after the last it closes, every 250 ms, any of
+    /// them still open, and #churned shows "done" once all of them report closed.
     /// </summary>
     public const string TabsPath = "/__tabs";
 
