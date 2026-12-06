@@ -21,6 +21,12 @@ public sealed class HostServer : IDisposable
     // core, and a layer that takes one fails the start of the host.
     private static readonly string[] _layerNames = ["map"];
 
+    // The time a dispose waits for the way out of a run that still goes: the steps of the way out
+    // of the channel one after the other, the wait for its connections (3 s), the end of the
+    // driver of the browser (10 s) and the wait for the clients it told that the host leaves
+    // (2 s), and a margin.
+    private static readonly TimeSpan _runEnd = TimeSpan.FromSeconds(20);
+
     private readonly HostPaths _paths;
     private readonly HostOptions _options;
     private readonly int _processId;
@@ -29,7 +35,14 @@ public sealed class HostServer : IDisposable
     private readonly HostQueue _queue;
     private readonly HostBrowserRegistry _browser;
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly Lock _gate = new();
     private int _browserClosed;
+
+    // The end of the run that goes now, null when none was started; set once the run took
+    // everything of the host, read by the dispose. Both under the gate, with the mark of the
+    // dispose: a run never starts on a disposed host, and a dispose sees every run that started.
+    private Task? _running;
+    private bool _disposed;
 
     /// <summary>
     /// Starts the host of a site.
@@ -57,12 +70,46 @@ public sealed class HostServer : IDisposable
             : HostBrowserRegistry.Empty;
     }
 
+    // The number of requests the host has read and decoded and that have not ended yet.
+    internal int RequestsTaken => _context.RequestsTaken;
+
     /// <summary>
     /// Runs the host until it is told to stop or until it stays idle too long.
     /// </summary>
     /// <param name="cancellationToken">The token that stops the host.</param>
     /// <returns>The exit code of the host and the line it says on the way out.</returns>
+    /// <exception cref="ObjectDisposedException">The host was disposed.</exception>
+    /// <exception cref="InvalidOperationException">A run of the host still goes.</exception>
     public async Task<HostOutcome> RunAsync(CancellationToken cancellationToken)
+    {
+        TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            // One run at a time: the dispose stops the run that goes, and a second run would
+            // hide the first one from it. A run after one that ended may start.
+            if (_running is { IsCompleted: false })
+            {
+                throw new InvalidOperationException("the host runs already");
+            }
+
+            _running = ended.Task;
+        }
+
+        try
+        {
+            return await RunCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // The way out of the run is over: a dispose that waits for it goes on.
+            _ = ended.TrySetResult();
+        }
+    }
+
+    // The run itself: the lock, the channel, the way out.
+    private async Task<HostOutcome> RunCoreAsync(CancellationToken cancellationToken)
     {
         if (Refuse(out Dictionary<string, IHostCommand>? commands) is { } refused)
         {
@@ -106,8 +153,8 @@ public sealed class HostServer : IDisposable
         finally
         {
             // The way out of the host is the same everywhere: the channel is closed by the
-            // using above, the browser closes, the socket file goes, the lock is free for
-            // the next host. A host that never took the lock touches nothing: the socket of
+            // using above, the browser closes (in the channel's way out when it ran), the
+            // socket file goes, the lock is free for the next host. A host that never took the lock touches nothing: the socket of
             // the host that holds it stays. The browser closes while the host still holds
             // the lock: a stop returns once the old browser is gone, and no new host
             // starts next to it. The file of the process number goes before the lock:
@@ -126,15 +173,49 @@ public sealed class HostServer : IDisposable
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A run that still goes is stopped first, as a stop does: its way out answers or closes the
+    /// connections it serves, closes the browser and frees the lock, and the dispose waits for
+    /// it on the thread of the caller, 20 s at most. A run whose way out does not end in time
+    /// keeps what it still uses (the token of the stop and the queue are left to it), and the
+    /// browser is closed under it. A run never starts on a disposed host.
+    /// </remarks>
     public void Dispose()
     {
+        Task? running;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            running = _running;
+        }
+
+        if (running is { IsCompleted: false } && !StopRun(running))
+        {
+            CloseBrowser();
+            return;
+        }
+
         CloseBrowser();
         _shutdown.Dispose();
         _queue.Dispose();
     }
 
-    // Closes the browser of the host once: a host that ran closes it on its way out, a
-    // host that never ran closes it here. A browser that fails to close never fails the
+    // Stops the run that still goes and waits for its way out within the bound, on the thread of
+    // the caller. The stop runs its callbacks on the pool, so no part of the way out runs on
+    // this thread; the wait covers both the stop and the way out. True when the run ended.
+    private bool StopRun(Task running)
+    {
+        Task stopped = _shutdown.CancelAsync();
+        return ((IAsyncResult)Task.WhenAll(stopped, running)).AsyncWaitHandle.WaitOne(_runEnd);
+    }
+
+    // Closes the browser of the host once: a host that ran closes it on its way out (on the
+    // thread of the way out of its channel), a host that never ran closes it in its dispose. A browser that fails to close never fails the
     // way out of the host: the process of the host ends anyway.
     private void CloseBrowser()
     {
@@ -286,7 +367,10 @@ public sealed class HostServer : IDisposable
         finally
         {
             // The accept loop ended, so no connection is taken any more.
-            await channel.CloseAsync().ConfigureAwait(false);
+            // The browser closes inside the way out of the channel, while the channel still
+            // tells the clients that come that the host leaves: the socket stays until the
+            // browser is gone, and no client starts a host that loses the lock to this one.
+            await channel.CloseAsync(() => CloseBrowser()).ConfigureAwait(false);
         }
     }
 

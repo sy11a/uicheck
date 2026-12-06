@@ -77,6 +77,31 @@ internal static class LoginCall
     }
 
     /// <summary>
+    /// Waits for a call of the browser that answers nothing within the bound, on the clock given,
+    /// as <see cref="BoundAsync(Task, TimeSpan, CancellationToken)"/> does on the clock of the
+    /// system.
+    /// </summary>
+    /// <param name="call">The call of the browser.</param>
+    /// <param name="bound">The time the call may take.</param>
+    /// <param name="time">The clock of the bound.</param>
+    /// <param name="cancellationToken">The token that stops the wait.</param>
+    /// <returns>The task of the wait.</returns>
+    /// <exception cref="TimeoutException">The call did not end within the bound.</exception>
+    /// <exception cref="OperationCanceledException">The wait was stopped.</exception>
+    internal static async Task ClockedAsync(Task call, TimeSpan bound, TimeProvider time, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await call.WaitAsync(bound, time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            Observe(call);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Waits for a call of the browser that makes something within the bound, as
     /// <see cref="BoundAsync{T}(Task{T}, TimeSpan, CancellationToken)"/> does; what the call
     /// makes after the wait stopped is let go (closed) when it comes.
@@ -173,6 +198,29 @@ internal static class LoginCall
     }
 
     /// <summary>
+    /// Waits for a close of the browser within the bound, on the clock given, as
+    /// <see cref="CloseAsync(Task, TimeSpan, CancellationToken)"/> does on the clock of the system.
+    /// </summary>
+    /// <param name="close">The close.</param>
+    /// <param name="bound">The time the close may take.</param>
+    /// <param name="time">The clock of the bound.</param>
+    /// <param name="cancellationToken">The token that stops the wait.</param>
+    /// <returns>The task of the wait.</returns>
+    internal static async Task CloseClockedAsync(Task close, TimeSpan bound, TimeProvider time, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await close.WaitAsync(bound, time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is PlaywrightException or TimeoutException or OperationCanceledException)
+        {
+            // What the close closes is gone already, or the close goes on alone.
+            Observe(close);
+        }
+    }
+
+    /// <summary>
     /// Ends the driver of Playwright, and with it the browser it launched (see
     /// <see cref="EndDriverAsync(IPlaywright)"/>), and waits for the end within the bound; past it the
     /// end goes on alone, observed. The end is cleanup: a dispose that fails never fails the
@@ -247,6 +295,25 @@ internal static class LoginCall
     /// <returns>True when the driver ended within the bound.</returns>
     internal static bool EndDriver(IPlaywright playwright, TimeSpan bound) =>
         ((IAsyncResult)EndDriverAsync(playwright)).AsyncWaitHandle.WaitOne(bound);
+
+    /// <summary>
+    /// Waits for the end of a driver (the task <see cref="EndDriverAsync(IPlaywright)"/> gave)
+    /// within the bound on the thread of the caller: the wait stops when the bound passed on the
+    /// clock given, and the same bound on the clock of the system holds it as well, so a clock
+    /// that nobody moves never makes the wait endless. On the clock of the system both are one.
+    /// </summary>
+    /// <param name="ended">The task of the end of the driver.</param>
+    /// <param name="bound">The time the caller waits for the end.</param>
+    /// <param name="time">The clock of the bound.</param>
+    /// <returns>True when the driver ended within the bound.</returns>
+    internal static bool WaitEnd(Task ended, TimeSpan bound, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(ended);
+        Task waited = ended.WaitAsync(bound, time, CancellationToken.None);
+        Observe(waited);
+        _ = ((IAsyncResult)waited).AsyncWaitHandle.WaitOne(bound);
+        return ended.IsCompleted;
+    }
 
     /// <summary>
     /// The time a stopped command waits for the end of its driver.

@@ -119,9 +119,7 @@ internal sealed class HostDispatcher
                 return;
             }
 
-            Answer answer = await DispatchAsync(request, cancellationToken).ConfigureAwait(false);
-            // The answer of the host goes back to the client.
-            await HostProtocol.WriteFrameAsync(pipe, Reply(answer), CancellationToken.None).ConfigureAwait(false);
+            await AnswerAsync(pipe, request, cancellationToken).ConfigureAwait(false);
             answered = true;
 
             if (_context.StopRequested)
@@ -158,6 +156,23 @@ internal sealed class HostDispatcher
         finally
         {
             await pipe.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    // Runs a decoded request and writes its answer back to the client. The request counts as
+    // taken from here until it was answered, failed or dropped.
+    private async Task AnswerAsync(NamedPipeServerStream pipe, HostRequest request, CancellationToken cancellationToken)
+    {
+        _context.TakeRequest();
+        try
+        {
+            Answer answer = await DispatchAsync(request, cancellationToken).ConfigureAwait(false);
+            // The answer of the host goes back to the client.
+            await HostProtocol.WriteFrameAsync(pipe, Reply(answer), CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _context.ReleaseRequest();
         }
     }
 
@@ -354,8 +369,9 @@ internal sealed class HostDispatcher
     // Tells a client that the host leaves, within a short time, and closes the connection.
     // The request, when it was not read yet, is read first and dropped: the client then reads
     // the answer instead of a connection broken under its request. A client that sends
-    // nothing in time, or goes away, gets nothing.
-    private static async Task LeavingAsync(NamedPipeServerStream pipe, bool readRequest)
+    // nothing in time, or goes away, gets nothing. The way out of the channel tells the clients
+    // that connect while the host leaves the same, on the pool, and runs nothing of theirs.
+    public static async Task LeavingAsync(NamedPipeServerStream pipe, bool readRequest)
     {
         using CancellationTokenSource bound = new(_leavingTimeout);
         try

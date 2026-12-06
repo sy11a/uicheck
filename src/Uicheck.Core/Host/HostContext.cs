@@ -28,6 +28,7 @@ public sealed class HostContext
     private long _lastRequest;
     private int _stopRequested;
     private int _inFlight;
+    private int _taken;
     private bool _leaving;
 
     /// <summary>
@@ -192,6 +193,15 @@ public sealed class HostContext
             Touch();
         }
     }
+
+    // The number of requests the host has read and decoded and that have not ended yet.
+    internal int RequestsTaken => Volatile.Read(ref _taken);
+
+    // Notes that a request was read and decoded.
+    internal void TakeRequest() => Interlocked.Increment(ref _taken);
+
+    // Notes that a request that was taken has ended: answered, failed or dropped.
+    internal void ReleaseRequest() => Interlocked.Decrement(ref _taken);
 
     // Tells whether the host leaves on its idle timer: no request in flight, and none
     // answered for the idle timeout. Once true, no request begins any more. A known limit:

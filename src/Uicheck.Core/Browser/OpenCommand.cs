@@ -106,17 +106,58 @@ public sealed class OpenCommand : BrowserCommand
         CancellationToken cancellationToken,
         Action? navigating = null)
     {
+        OpenTarget target = await TargetOfAsync(page, profile, layer, args, cancellationToken).ConfigureAwait(false);
+        return target.Answer
+            ?? await GoAsync(target, profile, layer, navigating, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the open command on a page without a session, as <see cref="RunOnPageAsync"/> does,
+    /// with the bounds of its go-tos (the open's, and the load again after an aborted open) on
+    /// the clock given. Internal for the tests: they move the clock past a bound.
+    /// </summary>
+    /// <param name="page">The page the step runs in; null when the browser is gone.</param>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="args">The arguments of the command: the target first.</param>
+    /// <param name="time">The clock of the bounds of the go-tos.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    internal static async Task<Answer> RunOnPageClockedAsync(
+        IPage? page,
+        SiteProfile profile,
+        ISiteLayer? layer,
+        IReadOnlyList<string> args,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(time);
+        OpenTarget target = await TargetOfAsync(page, profile, layer, args, cancellationToken).ConfigureAwait(false);
+        return target.Answer
+            ?? await GoAsync(target, profile, layer, navigating: null, time, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The target of an open: the answer when the open ends before its go-to (no target, no
+    // page, a target the layer refuses, a text that names no URL), else the page, the address
+    // and the open of the layer.
+    private static async Task<OpenTarget> TargetOfAsync(
+        IPage? page,
+        SiteProfile profile,
+        ISiteLayer? layer,
+        IReadOnlyList<string> args,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(args);
 
         if (args.Count is 0)
         {
-            return new Answer("open needs a URL", ExitCode.Usage);
+            return new OpenTarget(new Answer("open needs a URL", ExitCode.Usage));
         }
 
         if (page is null)
         {
-            return Closed(profile, layer, args[0]);
+            return new OpenTarget(Closed(profile, layer, args[0]));
         }
 
         // The layer of the site is asked first: it owns the targets of its own site, and
@@ -126,15 +167,30 @@ public sealed class OpenCommand : BrowserCommand
             .ConfigureAwait(false);
         if (open?.Refusal is { } refusal)
         {
-            return refusal;
+            return new OpenTarget(refusal);
         }
 
         if (url is null)
         {
-            return new Answer("open needs an http or https URL", ExitCode.Usage);
+            return new OpenTarget(new Answer("open needs an http or https URL", ExitCode.Usage));
         }
 
         string shown = open is not null ? ShownTarget(profile, args[0], url) : SiteAddress.Shown(url);
+        return new OpenTarget(Answer: null, page, url, shown, open);
+    }
+
+    // The go-to of an open whose target is known, and its answer; the bounds of the go-tos run
+    // on the clock given.
+    private static async Task<Answer> GoAsync(
+        OpenTarget target,
+        SiteProfile profile,
+        ISiteLayer? layer,
+        Action? navigating,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        IPage page = target.Page!;
+        Uri url = target.Url!;
         navigating?.Invoke();
 
         IResponse? response;
@@ -147,7 +203,7 @@ public sealed class OpenCommand : BrowserCommand
             // never interrupts the next navigation of the page. A try past _goBound is a timeout.
             response = await ErrorPageCommit.RetriedAsync(
                 page,
-                async () => await PageCall.BoundAsync(page.GotoAsync(url.AbsoluteUri, GoOptions()), _goBound, cancellationToken).ConfigureAwait(false),
+                async () => await PageCall.ClockedAsync(page.GotoAsync(url.AbsoluteUri, GoOptions()), _goBound, time, cancellationToken).ConfigureAwait(false),
                 cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -161,11 +217,21 @@ public sealed class OpenCommand : BrowserCommand
         }
         catch (PlaywrightException exception) when (IsNavigationFailure(exception))
         {
-            return await FailedAsync(page, url, exception, cancellationToken).ConfigureAwait(false);
+            return await FailedAsync(page, url, exception, time, cancellationToken).ConfigureAwait(false);
         }
 
-        return await OpenedAsync(page, response, profile, shown, open, layer, cancellationToken).ConfigureAwait(false);
+        return await OpenedAsync(page, response, profile, target.Shown!, target.Open, layer, cancellationToken)
+            .ConfigureAwait(false);
     }
+
+    // The target of an open: the answer of an open that ends before its go-to, else what the
+    // go-to needs.
+    private readonly record struct OpenTarget(
+        Answer? Answer,
+        IPage? Page = null,
+        Uri? Url = null,
+        string? Shown = null,
+        LayerOpen? Open = null);
 
     // The answer of an open without the browser: the target is only told apart. A text that
     // names no URL is a usage error; any other target waits for the browser.
@@ -294,9 +360,10 @@ public sealed class OpenCommand : BrowserCommand
         IPage page,
         Uri url,
         PlaywrightException failure,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
-        if (!await StayAsync(page, failure, cancellationToken).ConfigureAwait(false))
+        if (!await StayAsync(page, failure, time, cancellationToken).ConfigureAwait(false))
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
@@ -314,7 +381,11 @@ public sealed class OpenCommand : BrowserCommand
     // an error page would go to the URL that failed); a load that fails leaves the page to
     // tell where it is (its error page committed first, as after any failed open). Returns
     // false when the page closed while it went again.
-    private static async Task<bool> StayAsync(IPage page, PlaywrightException failure, CancellationToken cancellationToken)
+    private static async Task<bool> StayAsync(
+        IPage page,
+        PlaywrightException failure,
+        TimeProvider time,
+        CancellationToken cancellationToken)
     {
         if (!ErrorPageCommit.IsAborted(failure)
             || page.IsClosed
@@ -332,7 +403,7 @@ public sealed class OpenCommand : BrowserCommand
             _ = await ErrorPageCommit.SettledAsync(
                 page,
                 async () => await PageCall
-                    .BoundAsync(
+                    .ClockedAsync(
                         page.GotoAsync(
                             at.AbsoluteUri,
                             new PageGotoOptions
@@ -341,6 +412,7 @@ public sealed class OpenCommand : BrowserCommand
                                 WaitUntil = WaitUntilState.Load,
                             }),
                         _stayTimeout + LoginCall.Margin,
+                        time,
                         cancellationToken)
                     .ConfigureAwait(false),
                 cancellationToken)

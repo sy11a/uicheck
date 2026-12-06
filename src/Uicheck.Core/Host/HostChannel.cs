@@ -38,6 +38,10 @@ internal sealed class HostChannel : IDisposable
     // connections still open are closed, and their clients see the host gone.
     private static readonly TimeSpan _closeLimit = TimeSpan.FromSeconds(3);
 
+    // The time the way out waits for the clients it told that the host leaves: each answer has a
+    // bound of its own (1 s), and this one holds past it.
+    private static readonly TimeSpan _toldLimit = TimeSpan.FromSeconds(2);
+
     private readonly SemaphoreSlim _slots = new(MaxConnections, MaxConnections);
     private readonly HostPaths _paths;
     private readonly HostDispatcher _dispatcher;
@@ -119,17 +123,10 @@ internal sealed class HostChannel : IDisposable
         }
         catch (OperationCanceledException)
         {
-            // The host stops: the channel stops with it.
-        }
-        finally
-        {
-            // The listening instance goes with the channel; the instances that serve a
-            // client go when their client is answered.
-            if (_listener is not null)
-            {
-                await _listener.DisposeAsync().ConfigureAwait(false);
-                _listener = null;
-            }
+            // The host stops: the channel stops with it. The listening instance stays open:
+            // the way out (CloseAsync) takes it over, so the pipe keeps an instance while the
+            // host leaves, and the dispose of the channel ends it when no way out came. The
+            // instances that serve a client go when their client is answered.
         }
     }
 
@@ -184,12 +181,41 @@ internal sealed class HostChannel : IDisposable
     }
 
     // The way out of the channel, once its accept loop ended and the host stops: no client is
-    // taken any more. The connections it serves end with the stop of the host (a client whose
-    // request did not begin is told that the host leaves); the channel waits for them within
-    // its limit, then closes the ones still open, so no client waits on a host that is gone.
-    // A serving task that does not end then goes on alone, its connection closed, and its
-    // failure is read when it comes. It never throws.
-    public async Task CloseAsync()
+    // taken into a command any more. The connections it serves end with the stop of the host (a
+    // client whose request did not begin is told that the host leaves); the channel waits for
+    // them within its limit, then closes the ones still open, so no client waits on a host that
+    // is gone. A serving task that does not end then goes on alone, its connection closed, and
+    // its failure is read when it comes. Then the host's last step before it lets go of the
+    // socket runs (the close of its browser, given as whileLeaving, on this thread, within its
+    // own bound). For the whole way out, the accept loop of the way out takes the clients that
+    // connect and tells each that the host leaves (see LeaveAsync), so no client waits in the
+    // backlog of the socket until its last instance goes and is reset there, and no client finds
+    // the socket gone while the host still holds its lock. The accept loop of the way out stops
+    // in any case, also when a step before it throws. The run of the host calls it once its
+    // accept loop ended, and disposes the channel only after it: the accept loop of the way out
+    // alone touches the listening instance meanwhile, on the pool.
+    public async Task CloseAsync(Action whileLeaving)
+    {
+        ArgumentNullException.ThrowIfNull(whileLeaving);
+        using CancellationTokenSource leaving = new();
+        Task leave = LeaveAsync(leaving.Token);
+        try
+        {
+            await CloseServedAsync().ConfigureAwait(false);
+            whileLeaving();
+        }
+        finally
+        {
+            // The accept loop of the way out ends, and the clients it told end within their
+            // bound.
+            await leaving.CancelAsync().ConfigureAwait(false);
+            await leave.ConfigureAwait(false);
+        }
+    }
+
+    // Waits for the connections the channel serves within the limit, and closes the ones still
+    // open past it.
+    private async Task CloseServedAsync()
     {
         Task served = Task.WhenAll(_serving);
         Task first = await Task
@@ -206,6 +232,86 @@ internal sealed class HostChannel : IDisposable
 
         // A serving task that failed has its failure read, now or when it ends.
         _ = served.ContinueWith(
+            static done => _ = done.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    // The accept loop of the way out, until the token stops it: it takes every client that
+    // connects while the host leaves, tells it that the host leaves (HostProtocol.Leaving, exit
+    // 3) and runs nothing of it; the client runs its command again with the next host. Its
+    // listening instance is a fresh one, open before the instance of the accept loop goes, so
+    // the pipe keeps an instance all the time. The answers run on the pool, each within its own
+    // bound; the loop waits for them within its limit once it stopped. A pipe that breaks or
+    // gives no instance ends the loop: the clients that come then see the host gone, as they
+    // did before. It never throws.
+    private async Task LeaveAsync(CancellationToken cancellationToken)
+    {
+        List<Task> told = [];
+        try
+        {
+            // The instance of the accept loop goes once the fresh one is open (or the pipe gave
+            // none): a cancelled wait for a client is never waited on again.
+            NamedPipeServerStream? old = _listener;
+            _listener = null;
+            try
+            {
+                _listener = NextListener();
+            }
+            finally
+            {
+                if (old is not null)
+                {
+                    await ClosePipeAsync(old).ConfigureAwait(false);
+                }
+            }
+
+            while (await WaitForClientAsync(_listener, cancellationToken).ConfigureAwait(false))
+            {
+                // The next instance is open before the client is told, as in the accept loop of
+                // the run: the pipe never runs out of instances while the host leaves. The
+                // client is told even when the pipe gives no next instance.
+                NamedPipeServerStream accepted = _listener;
+                _listener = null;
+                try
+                {
+                    _listener = NextListener();
+                }
+                finally
+                {
+                    told.Add(Task.Run(
+                        async () => await HostDispatcher.LeavingAsync(accepted, readRequest: true).ConfigureAwait(false),
+                        CancellationToken.None));
+                }
+            }
+        }
+        catch (Exception exception) when (IsChannelFailure(exception))
+        {
+            // The pipe gives no instance any more: the clients that come now see the host gone.
+            _log.WriteNote("the channel failed while the host left: " + exception.GetType());
+        }
+        finally
+        {
+            if (_listener is not null)
+            {
+                await ClosePipeAsync(_listener).ConfigureAwait(false);
+                _listener = null;
+            }
+        }
+
+        await WaitToldAsync(told).ConfigureAwait(false);
+    }
+
+    // Waits for the clients the way out told that the host leaves: they end within their own
+    // bound, and the wait holds past it, never longer.
+    private static async Task WaitToldAsync(List<Task> told)
+    {
+        Task answered = Task.WhenAll(told);
+        _ = await Task
+            .WhenAny(answered, Task.Delay(_toldLimit, TimeProvider.System, CancellationToken.None))
+            .ConfigureAwait(false);
+        _ = answered.ContinueWith(
             static done => _ = done.Exception,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,

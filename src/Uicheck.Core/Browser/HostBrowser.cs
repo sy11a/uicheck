@@ -24,7 +24,11 @@ namespace Uicheck.Core.Browser;
 /// and dropped when a launch fails, when the browser is launched again (a healthy driver
 /// too: one more start of the driver per crash of the browser), and when a browser that
 /// says it is connected makes neither the context asked for nor a plain one, so a dead
-/// driver is never used again.
+/// driver is never used again. The end of a driver runs on a thread of its own. A driver is
+/// pending from the moment its end is handed over until that end returns, and a start that
+/// timed out is pending until its driver comes or its start fails: while more than two are
+/// pending no new driver starts, the launch fails, and the command answers that the browser did
+/// not start. An end that outlives its bound is counted as stuck as well, for the tests.
 /// </remarks>
 public sealed class HostBrowser : IHostBrowser
 {
@@ -44,14 +48,38 @@ public sealed class HostBrowser : IHostBrowser
     // it the end goes on alone on its own thread, and the end of the process takes the rest.
     private static readonly TimeSpan _driverEnd = TimeSpan.FromSeconds(10);
 
+    // The most drivers that may be pending (an end handed over and not returned, or a start
+    // that timed out and did not come) while a new driver starts. A driver that ignores its
+    // closed input never leaves: its end holds one thread, and its process outlives the host; a
+    // start that never answers may leave a process too. The process of the driver is not known
+    // to the host (Playwright keeps it to itself), so it cannot be ended by force; the host stops
+    // making new ones instead. Two allow the healthy case with room to spare: launches come one
+    // at a time through the queue of the host, a restart hands over one end, and a healthy
+    // driver ends in well under the time the next launch takes, so a healthy host has at most
+    // one pending end when it starts a driver. Three pending is a storm of drivers that do not
+    // leave, or of starts that do not answer.
+    private const int MaxPendingDrivers = 2;
+
     private readonly SiteProfile? _profile;
     private readonly IDictionary _environment;
+    private readonly Func<Task<IPlaywright>> _start;
+    private readonly TimeProvider _time;
     private readonly Lock _gate = new();
     private IPlaywright? _playwright;
     private IBrowser? _browser;
     private Task<bool>? _launching;
     private int _generation;
     private bool _disposed;
+
+    // The ends of drivers past their bound that did not end yet: written by the watch of each
+    // end on the pool; atomic, without the gate.
+    private int _stuckEnds;
+
+    // The pending drivers: an end handed over and not returned, or a start that timed out and
+    // did not come. Written where an end is handed over or a start times out, and in the
+    // continuations of the end or the start on the pool; read by a launch; atomic, without
+    // the gate.
+    private int _pendingDrivers;
 
     /// <summary>
     /// Starts the browser of a host that launches Chromium without the variables of the
@@ -65,11 +93,44 @@ public sealed class HostBrowser : IHostBrowser
     /// the environment of the process as it is, so every caller decides what the browser sees.
     /// </param>
     public HostBrowser(SiteProfile? profile, IDictionary environment)
+        : this(profile, environment, async () => await Playwright.CreateAsync().ConfigureAwait(false), TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Starts the browser of a host whose driver of Playwright comes from the start given, with
+    /// its bounds on the clock given. Internal for the tests: they give a driver that never
+    /// answers or never ends, and a clock they move.
+    /// </summary>
+    /// <param name="profile">The profile of the site: it holds the channel of the browser.</param>
+    /// <param name="environment">The variables of the process, given by the layer that owns it.</param>
+    /// <param name="start">Starts the driver of Playwright.</param>
+    /// <param name="time">The clock of the bounds of the browser.</param>
+    internal HostBrowser(
+        SiteProfile? profile,
+        IDictionary environment,
+        Func<Task<IPlaywright>> start,
+        TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(time);
         _profile = profile;
         _environment = environment;
+        _start = start;
+        _time = time;
     }
+
+    /// <summary>
+    /// The ends of drivers that outlived their bound and did not end yet.
+    /// </summary>
+    internal int StuckEnds => Volatile.Read(ref _stuckEnds);
+
+    /// <summary>
+    /// The drivers whose end was handed over and did not return, and the starts that timed out
+    /// and whose driver did not come: more than two start no new driver.
+    /// </summary>
+    internal int PendingDrivers => Volatile.Read(ref _pendingDrivers);
 
     /// <inheritdoc/>
     public int Generation => Volatile.Read(ref _generation);
@@ -140,7 +201,7 @@ public sealed class HostBrowser : IHostBrowser
         // and the end of the driver that goes with the old browser takes the browser with it.
         if (TakeBrowser() is { } old)
         {
-            await LoginCall.CloseAsync(old.CloseAsync(), _browserClose, cancellationToken).ConfigureAwait(false);
+            await LoginCall.CloseClockedAsync(old.CloseAsync(), _browserClose, _time, cancellationToken).ConfigureAwait(false);
         }
 
         IPlaywright? kept;
@@ -327,7 +388,7 @@ public sealed class HostBrowser : IHostBrowser
     }
 
     // The driver of Playwright: the one of the last launch, or a new one. Null when the host
-    // left.
+    // left, or when more than MaxPendingDrivers drivers are pending: no new driver starts then.
     private async Task<IPlaywright?> DriverAsync()
     {
         lock (_gate)
@@ -343,18 +404,19 @@ public sealed class HostBrowser : IHostBrowser
             }
         }
 
-        // The start has a bound of its own: a driver that never answers fails the launch as a
-        // timeout, and one that comes late is ended when it comes.
-        IPlaywright made = await LoginCall
-            .StartAsync(Playwright.CreateAsync(), _driverStart, _driverEnd, CancellationToken.None)
-            .ConfigureAwait(false);
+        if (PendingDrivers > MaxPendingDrivers)
+        {
+            return null;
+        }
+
+        IPlaywright made = await StartDriverAsync().ConfigureAwait(false);
         bool held = false;
         try
         {
             // The check of a frame asks with its engine: registered before the first context,
             // within the bound of a call of the driver.
             await LoginCall
-                .BoundAsync(FrameReach.RegisterAsync(made), LoginCall.Bound, CancellationToken.None)
+                .ClockedAsync(FrameReach.RegisterAsync(made), LoginCall.Bound, _time, CancellationToken.None)
                 .ConfigureAwait(false);
             lock (_gate)
             {
@@ -375,10 +437,108 @@ public sealed class HostBrowser : IHostBrowser
             {
                 // A driver the host does not hold (it left, or the registration failed) goes,
                 // on a thread of its own: the launch does not wait for it.
-                _ = LoginCall.EndDriverAsync(made);
+                EndDriver(made);
             }
         }
     }
+
+    // Starts a driver within its bound: a driver that never answers fails the launch as a
+    // timeout and is pending until it comes or its start fails; one that comes late is ended when
+    // it comes, its end watched as every end.
+    private async Task<IPlaywright> StartDriverAsync()
+    {
+        Task<IPlaywright> start = _start();
+        try
+        {
+            return await start.WaitAsync(_driverStart, _time, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The count rises before the continuation is set: a start that comes in between
+            // drops it at once.
+            _ = Interlocked.Increment(ref _pendingDrivers);
+            _ = start.ContinueWith(
+                static (done, state) => ((HostBrowser)state!).Came(done),
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    // A start that timed out ended, on the thread that ended it: a driver that came is ended,
+    // and its end is pending before the start stops being pending, so the count never dips in
+    // between; a start that failed has its failure read.
+    private void Came(Task<IPlaywright> start)
+    {
+        try
+        {
+            if (start.IsCompletedSuccessfully)
+            {
+                EndDriver(start.Result);
+            }
+            else
+            {
+                _ = start.Exception;
+            }
+        }
+        finally
+        {
+            _ = Interlocked.Decrement(ref _pendingDrivers);
+        }
+    }
+
+    // Ends a driver on a thread of its own (see LoginCall.EndDriverAsync) and watches the end;
+    // nobody waits for it.
+    private void EndDriver(IPlaywright playwright) => Watch(LoginCall.EndDriverAsync(playwright));
+
+    // Watches the end of a driver: it is pending from now until the end returns, and an end that
+    // outlives its bound counts as stuck until it ends. The count rises before the continuation
+    // is set: an end that returned already drops it at once.
+    private void Watch(Task ended)
+    {
+        _ = Interlocked.Increment(ref _pendingDrivers);
+        _ = ended.ContinueWith(
+            static (_, state) => ((HostBrowser)state!).Returned(),
+            this,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        HandOver.Observe(WatchEndAsync(ended));
+    }
+
+    // An end of a driver returned: the driver is not pending any more.
+    private void Returned() => _ = Interlocked.Decrement(ref _pendingDrivers);
+
+    // Counts an end of a driver as stuck from its bound on until it ends. The watch holds no
+    // thread: only the thread of the end itself waits for the driver, and the count drops in a
+    // continuation of the end. A driver that never leaves stays counted for the life of the host.
+    private async Task WatchEndAsync(Task ended)
+    {
+        try
+        {
+            await ended.WaitAsync(_driverEnd, _time, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+        catch (TimeoutException)
+        {
+            // The driver did not leave within the bound: its end is stuck until it ends.
+        }
+
+        // The count rises before the continuation is set: an end that comes in between drops
+        // it at once.
+        _ = Interlocked.Increment(ref _stuckEnds);
+        _ = ended.ContinueWith(
+            static (_, state) => ((HostBrowser)state!).EndedLate(),
+            this,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    // A stuck end of a driver ended.
+    private void EndedLate() => _ = Interlocked.Decrement(ref _stuckEnds);
 
     // Drops the driver of a failed launch: the host ends it unless it left already. The end runs
     // on a thread of its own and nobody waits for it: a driver that does not leave never holds
@@ -401,7 +561,7 @@ public sealed class HostBrowser : IHostBrowser
             _browser = null;
         }
 
-        _ = LoginCall.EndDriverAsync(playwright);
+        EndDriver(playwright);
     }
 
     // Asks the browser for a plain context and closes it at once: a browser that makes none
@@ -425,7 +585,7 @@ public sealed class HostBrowser : IHostBrowser
 
         try
         {
-            await probe.CloseAsync().WaitAsync(_contextTimeout, TimeProvider.System, CancellationToken.None).ConfigureAwait(false);
+            await probe.CloseAsync().WaitAsync(_contextTimeout, _time, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
         {
@@ -437,7 +597,7 @@ public sealed class HostBrowser : IHostBrowser
 
     // The wait for a context of the browser, bounded: a context that comes after the wait
     // stopped is closed when it comes, and a making that fails then has its failure read.
-    private static async Task<IBrowserContext> BoundAsync(
+    private async Task<IBrowserContext> BoundAsync(
         Func<Task<IBrowserContext>> make,
         CancellationToken cancellationToken)
     {
@@ -447,7 +607,7 @@ public sealed class HostBrowser : IHostBrowser
         Task<IBrowserContext> made = MakeAsync();
         try
         {
-            return await made.WaitAsync(_contextTimeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            return await made.WaitAsync(_contextTimeout, _time, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
         {
@@ -507,7 +667,7 @@ public sealed class HostBrowser : IHostBrowser
             return;
         }
 
-        _ = LoginCall.EndDriverAsync(playwright);
+        EndDriver(playwright);
     }
 
     // The browser died: the next command starts it again. Only the browser the host holds
@@ -553,7 +713,10 @@ public sealed class HostBrowser : IHostBrowser
         }
 
         // The driver of Playwright takes the browser with it. A dispose that fails is observed
-        // by the end itself, and never fails the way out of the host.
-        _ = LoginCall.EndDriver(playwright, _driverEnd);
+        // by the end itself, and never fails the way out of the host. The wait runs on the thread
+        // of the caller (a dispose), 10 s at most.
+        Task ended = LoginCall.EndDriverAsync(playwright);
+        Watch(ended);
+        _ = LoginCall.WaitEnd(ended, _driverEnd, _time);
     }
 }

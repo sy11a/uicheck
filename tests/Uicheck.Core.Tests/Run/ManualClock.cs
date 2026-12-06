@@ -29,6 +29,18 @@ internal sealed class ManualClock : TimeProvider
         return timer;
     }
 
+    // The timers set to fire, not fired yet: a test moves the time once the code it runs waits on one.
+    public int Waiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _timers.Count(timer => timer.Due is not null);
+            }
+        }
+    }
+
     // Moves the time on and fires every timer that is due by then, once.
     public void Advance(TimeSpan by)
     {

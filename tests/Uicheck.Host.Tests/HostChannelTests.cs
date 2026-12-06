@@ -26,6 +26,9 @@ public sealed class HostChannelTests
     // The clients that wait to be taken behind the busy connections when the host stops.
     private const int WaitingClients = 20;
 
+    // The clients that connect at once while the host leaves.
+    private const int BurstClients = 50;
+
     // The time the raw clients of a test have for their whole exchange.
     private static readonly TimeSpan _clientLimit = TimeSpan.FromSeconds(90);
 
@@ -40,6 +43,7 @@ public sealed class HostChannelTests
 
     // How early a timer may fire as the stopwatch reads it: a timer counts the coarse tick of the system clock.
     private static readonly TimeSpan _tick = TimeSpan.FromMilliseconds(20);
+
 
     // Waves of clients at once: every client is answered, none is dropped or left without a connection. The queue
     // waits long enough that it never answers busy, so every reply is the ping's.
@@ -154,6 +158,9 @@ public sealed class HostChannelTests
             await started.Task.WaitAsync(_replyLimit, TimeProvider.System, TestContext.Current.CancellationToken);
             _ = await clients.SendManyAsync(host.Paths, "hold", WaitingClients);
 
+            // Every connection holds a client, so the waiting clients stay in the backlog and are never read before the
+            // stop; the clients on the connections are, and the test asserts on them once each one was read.
+            await host.WaitTakenAsync(Connections, _replyLimit);
             Stopwatch watch = Stopwatch.StartNew();
             Task<TimeSpan>[] ends = [.. clients.All.Select(async client => await EndedAfterAsync(client, watch))];
             left = await host.StopAsync();
@@ -205,6 +212,8 @@ public sealed class HostChannelTests
             await started.Task.WaitAsync(_replyLimit, TimeProvider.System, TestContext.Current.CancellationToken);
             List<ChannelClient> waiting = await clients.SendManyAsync(host.Paths, "hold", 3);
 
+            // The running request and the three that wait their turn are each read before the stop.
+            await host.WaitTakenAsync(1 + waiting.Count, _replyLimit);
             Stopwatch watch = Stopwatch.StartNew();
             Task<TimeSpan> runningEnd = EndedAfterAsync(first, watch);
             Task<TimeSpan>[] queuedEnds = [.. waiting.Select(async client => await EndedAfterAsync(client, watch))];
@@ -269,6 +278,247 @@ public sealed class HostChannelTests
         Assert.Equal((HostProtocol.Leaving, (int)ExitCode.Unavailable), (reply.Line, reply.Code));
     }
 
+    // A client that connects while the host waits on its way out for a command that does not heed the stop is taken by
+    // the way out and told that the host leaves, "host leaving: run the command again" with exit 3, instead of waiting in
+    // the backlog of the socket until the connection is reset; nothing of it runs. Every connection is busy with a
+    // request the host read, and the client connects once the stop reached the running command: the accept loop of the
+    // run waits for a free connection until the stop and takes no client after it, so only the way out can take it.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Stop_AClientThatConnectsWhileTheHostWaitsOnItsWayOut_IsToldTheHostLeavesAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix socket backlog");
+        using TempState state = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HoldCommand hold = new(started, heedStop: false);
+        await using ChannelClients clients = new(_clientLimit);
+        StepClock clock = new();
+        bool left;
+        (bool Ended, HostReply? Reply) late;
+        try
+        {
+            await using RunningHost host = await RunningHost.StartClockedAsync(state, HoldingOptions(hold), clock);
+            _ = await FillAsync(host.Paths, clients, hold, started, clock);
+
+            Task<bool> stopping = host.StopAsync();
+            await hold.StopSeen.Task.WaitAsync(_replyLimit, TimeProvider.System, TestContext.Current.CancellationToken);
+            ChannelClient client = await clients.SendAsync(host.Paths, "hold");
+            late = await client.EndWithinAsync(_replyLimit);
+            left = await stopping;
+        }
+        finally
+        {
+            // The command that did not heed the stop ends once the test is done with it.
+            hold.ReleaseOne();
+        }
+
+        Assert.True(left, "the host did not leave in time");
+        Assert.True(late.Ended, "the late client was not answered");
+        Assert.NotNull(late.Reply);
+        Assert.Equal((HostProtocol.Leaving, (int)ExitCode.Unavailable), (late.Reply.Line, late.Reply.Code));
+        Assert.Equal(1, hold.Runs);
+    }
+
+    // Every connection busy with a request the host read, the running one a command that does not heed the stop, and
+    // more clients wait to be taken in the backlog of the socket when the host stops: while the way out waits for the
+    // running command (3 s), it takes each waiting client and tells it that the host leaves, so none of them is reset;
+    // the clients the host served before the stop are never told so (their requests were read). Only the first request
+    // ran.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Stop_WhileClientsWaitInTheBacklog_EachWaitingClientIsToldTheHostLeavesAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix socket backlog");
+        using TempState state = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HoldCommand hold = new(started, heedStop: false);
+        await using ChannelClients clients = new(_clientLimit);
+        StepClock clock = new();
+        bool left;
+        (bool Ended, HostReply? Reply)[] served;
+        (bool Ended, HostReply? Reply)[] waited;
+        try
+        {
+            await using RunningHost host = await RunningHost.StartClockedAsync(state, HoldingOptions(hold), clock);
+            List<ChannelClient> busy = await FillAsync(host.Paths, clients, hold, started, clock);
+            List<ChannelClient> waiting = await clients.SendManyAsync(host.Paths, "hold", WaitingClients);
+
+            left = await host.StopAsync();
+            served = await Task.WhenAll(busy.Select(async client => await client.EndWithinAsync(_replyLimit)));
+            waited = await Task.WhenAll(waiting.Select(async client => await client.EndWithinAsync(_replyLimit)));
+        }
+        finally
+        {
+            // The command that did not heed the stop ends once the test is done with it.
+            hold.ReleaseOne();
+        }
+
+        Assert.True(left, "the host did not leave in time");
+        Assert.All(waited, client => Assert.True(client.Ended));
+        Assert.All(waited, client => Assert.True(IsLeaving(client.Reply), client.Reply?.Line ?? "no reply"));
+        Assert.Equal(Connections, served.Length);
+        Assert.All(served, client => Assert.True(client.Ended));
+        Assert.DoesNotContain(served, client => IsLeaving(client.Reply));
+        Assert.Equal(1, hold.Runs);
+    }
+
+    // A burst of clients connects at once while the way out waits for a command that does not heed the stop: each one
+    // is told that the host leaves, none is reset, and the socket file stays until the host left. The close of the
+    // browser, the last step of the way out, holds until the burst was answered, so the whole burst comes while the
+    // way out takes clients.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Stop_ABurstOfClientsDuringTheWayOut_EachIsToldTheHostLeaves_AndTheSocketStaysAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix socket file");
+        using TempState state = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HoldCommand hold = new(started, heedStop: false);
+        using ClosingBrowser browser = new();
+        await using ChannelClients clients = new(_clientLimit);
+        StepClock clock = new();
+        bool left;
+        bool socketWhileLeaving;
+        bool socketAfter;
+        HostOutcome? outcome = null;
+        (bool Ended, HostReply? Reply)[] burst;
+        try
+        {
+            await using RunningHost host = await RunningHost.StartClockedAsync(state, HoldingOptions(hold, browser), clock);
+            _ = await FillAsync(host.Paths, clients, hold, started, clock);
+
+            Task<bool> stopping = host.StopAsync();
+            await hold.StopSeen.Task.WaitAsync(_replyLimit, TimeProvider.System, TestContext.Current.CancellationToken);
+            ChannelClient[] sent = await Task.WhenAll(
+                Enumerable.Range(0, BurstClients).Select(async _ => await ConnectAsync(host.Paths)));
+            burst = await Task.WhenAll(sent.Select(async client => await client.EndWithinAsync(_replyLimit)));
+            socketWhileLeaving = File.Exists(host.Paths.SocketPath);
+            browser.Release();
+            left = await stopping;
+            if (left)
+            {
+                outcome = await host.Outcome;
+            }
+
+            socketAfter = File.Exists(host.Paths.SocketPath);
+            foreach (ChannelClient client in sent)
+            {
+                await client.DisposeAsync();
+            }
+        }
+        finally
+        {
+            // The command that did not heed the stop and the close of the browser end once the test is done with them.
+            hold.ReleaseOne();
+            browser.Release();
+        }
+
+        Assert.True(left, "the host did not leave in time");
+        Assert.NotNull(outcome);
+        Assert.Equal(0, outcome.Code);
+        Assert.Equal(BurstClients, burst.Length);
+        Assert.All(burst, client => Assert.True(IsLeaving(client.Reply), client.Reply?.Line ?? "no reply"));
+        Assert.True(socketWhileLeaving, "the socket file went while the host still left");
+        Assert.False(socketAfter, "the socket file stayed after the host left");
+        Assert.Equal(1, hold.Runs);
+    }
+
+    // While the browser of a host that stops closes, the socket stays and the host still holds its lock: a client that
+    // connects then is told that the host leaves (exit 3), the socket file is there, and a second host on the same
+    // state does not start. Once the browser closed the host leaves with exit 0, and the socket file and the file of
+    // the process number go.
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Stop_WhileTheBrowserCloses_AClientIsToldTheHostLeaves_AndTheSocketStaysAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix socket file");
+        using TempState state = new();
+        using ClosingBrowser browser = new();
+        await using ChannelClients clients = new(_clientLimit);
+        bool left;
+        bool socketWhileClosing;
+        bool pidWhileClosing;
+        HostOutcome second;
+        HostOutcome? outcome = null;
+        (bool Ended, HostReply? Reply) late;
+        try
+        {
+            await using RunningHost host = await RunningHost.StartAsync(
+                state,
+                new HostOptions { BrowserFactory = _ => (browser, []) });
+            Task<bool> stopping = host.StopAsync();
+            await browser.Closing.Task.WaitAsync(_replyLimit, TimeProvider.System, TestContext.Current.CancellationToken);
+
+            ChannelClient client = await clients.SendAsync(host.Paths, "ping");
+            late = await client.EndWithinAsync(_replyLimit);
+            socketWhileClosing = File.Exists(host.Paths.SocketPath);
+            pidWhileClosing = File.Exists(host.Paths.PidPath);
+            using (HostServer other = new(state.Paths, new HostOptions(), Environment.ProcessId))
+            {
+                second = await other.RunAsync(TestContext.Current.CancellationToken)
+                    .WaitAsync(_replyLimit, TimeProvider.System, TestContext.Current.CancellationToken);
+            }
+
+            browser.Release();
+            left = await stopping;
+            if (left)
+            {
+                outcome = await host.Outcome;
+            }
+        }
+        finally
+        {
+            // The close of the browser ends once the test is done with it.
+            browser.Release();
+        }
+
+        Assert.True(left, "the host did not leave in time");
+        Assert.NotNull(late.Reply);
+        Assert.Equal((HostProtocol.Leaving, (int)ExitCode.Unavailable), (late.Reply.Line, late.Reply.Code));
+        Assert.True(socketWhileClosing, "the socket file went while the browser closed");
+        Assert.True(pidWhileClosing, "the file of the process number went while the browser closed");
+        Assert.Equal((int)ExitCode.Unavailable, second.Code);
+        Assert.StartsWith("host already running", second.Message, StringComparison.Ordinal);
+        Assert.NotNull(outcome);
+        Assert.Equal((0, string.Empty), (outcome.Code, outcome.Message));
+        Assert.False(File.Exists(state.Paths.SocketPath));
+        Assert.False(File.Exists(state.Paths.PidPath));
+        Assert.Equal(1, browser.Closes);
+    }
+
+    // Takes every connection of the host with a "hold" request, one at a time, each read by the host before the next
+    // one comes: the first runs, the others wait their turn. A request the host reads notes the time of the host's
+    // clock as its last request, so after each step of the clock the test waits until the host noted the step's time.
+    private static async Task<List<ChannelClient>> FillAsync(
+        HostPaths paths,
+        ChannelClients clients,
+        HoldCommand hold,
+        TaskCompletionSource started,
+        StepClock clock)
+    {
+        List<ChannelClient> busy = [await clients.SendAsync(paths, "hold")];
+        await started.Task.WaitAsync(_replyLimit, TimeProvider.System, TestContext.Current.CancellationToken);
+        HostContext context = hold.Context!;
+        while (busy.Count < Connections)
+        {
+            clock.Step();
+            busy.Add(await clients.SendAsync(paths, "hold"));
+            Assert.True(
+                SpinWait.SpinUntil(() => context.SinceLastRequest == TimeSpan.Zero, _replyLimit),
+                "the host did not read request " + busy.Count.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return busy;
+    }
+
+    // Connects a client that sends a "hold" request, outside the clients of the test.
+    private static async Task<ChannelClient> ConnectAsync(HostPaths paths)
+    {
+        ChannelClient client = new(paths);
+        await client.SendAsync("hold", TestContext.Current.CancellationToken);
+        return client;
+    }
+
     // Tells whether the reply is the one of a host that leaves.
     private static bool IsLeaving(HostReply? reply) =>
         reply is not null && string.Equals(reply.Line, HostProtocol.Leaving, StringComparison.Ordinal);
@@ -282,12 +532,12 @@ public sealed class HostChannelTests
 
     // The options of a host whose "hold" command waits until the test frees it; a command waits its turn far longer
     // than any of these tests runs, so the queue never answers busy.
-    private static HostOptions HoldingOptions(HoldCommand hold)
+    private static HostOptions HoldingOptions(HoldCommand hold, IHostBrowser? browser = null)
     {
         return new HostOptions
         {
             BusyWait = TimeSpan.FromMinutes(10),
-            BrowserFactory = _ => (new NoBrowser(), [hold]),
+            BrowserFactory = _ => (browser ?? new NoBrowser(), [hold]),
         };
     }
 
@@ -342,18 +592,31 @@ public sealed class HostChannelTests
     private sealed record WaveCount(int Answered, int AnsweredNotOk, int Dropped, int NotConnected);
 
     // A command named "hold" that waits until the test frees one turn, then answers "held"; the test's started
-    // completes when the first one runs. With heedStop false the wait does not heed the stop of the host: the command
+    // completes when the first one runs, and StopSeen when the host stops a run. The runs are counted. With heedStop false the wait does not heed the stop of the host: the command
     // holds its connection until the test frees it.
     private sealed class HoldCommand(TaskCompletionSource started, bool heedStop = true) : IHostCommand, IDisposable
     {
         private readonly SemaphoreSlim _turns = new(0);
+        private int _runs;
 
         public string Name => "hold";
+
+        // The runs of the command so far.
+        public int Runs => Volatile.Read(ref _runs);
+
+        // The context of the host, as the first run of the command saw it.
+        public HostContext? Context { get; private set; }
+
+        // Done when the host stops a run of the command (whether it heeds the stop or not).
+        public TaskCompletionSource StopSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void ReleaseOne() => _ = _turns.Release();
 
         public async Task<Answer> RunAsync(HostSession session, string[] args, CancellationToken cancellationToken)
         {
+            _ = Interlocked.Increment(ref _runs);
+            Context ??= session.Context;
+            await using CancellationTokenRegistration seen = cancellationToken.Register(() => StopSeen.TrySetResult());
             _ = started.TrySetResult();
             await _turns.WaitAsync(heedStop ? cancellationToken : CancellationToken.None);
 
