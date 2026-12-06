@@ -32,6 +32,18 @@ public sealed class HostBrowser : IHostBrowser
     // driver included: a dead driver that hangs instead of failing fails here.
     private static readonly TimeSpan _contextTimeout = TimeSpan.FromSeconds(10);
 
+    // The time the driver of Playwright may take to start: a start that does not come in time
+    // fails the launch as a timeout, and a driver that comes after it is ended when it comes.
+    private static readonly TimeSpan _driverStart = TimeSpan.FromSeconds(30);
+
+    // The time the close of the browser on a restart may take: past it the close is given up
+    // and goes on alone, and the driver that goes with the old browser ends it.
+    private static readonly TimeSpan _browserClose = TimeSpan.FromSeconds(5);
+
+    // The time the host waits on its way out for its driver to end, the browser with it: past
+    // it the end goes on alone on its own thread, and the end of the process takes the rest.
+    private static readonly TimeSpan _driverEnd = TimeSpan.FromSeconds(10);
+
     private readonly SiteProfile? _profile;
     private readonly IDictionary _environment;
     private readonly Lock _gate = new();
@@ -123,7 +135,14 @@ public sealed class HostBrowser : IHostBrowser
             }
         }
 
-        await CloseAsync().ConfigureAwait(false);
+        // The old browser closes: one that is gone already is no failure. The close waits its
+        // bound at most, or until the token stops it: past it the close goes on alone, observed,
+        // and the end of the driver that goes with the old browser takes the browser with it.
+        if (TakeBrowser() is { } old)
+        {
+            await LoginCall.CloseAsync(old.CloseAsync(), _browserClose, cancellationToken).ConfigureAwait(false);
+        }
+
         IPlaywright? kept;
         lock (_gate)
         {
@@ -324,12 +343,19 @@ public sealed class HostBrowser : IHostBrowser
             }
         }
 
-        IPlaywright made = await Playwright.CreateAsync().ConfigureAwait(false);
+        // The start has a bound of its own: a driver that never answers fails the launch as a
+        // timeout, and one that comes late is ended when it comes.
+        IPlaywright made = await LoginCall
+            .StartAsync(Playwright.CreateAsync(), _driverStart, _driverEnd, CancellationToken.None)
+            .ConfigureAwait(false);
         bool held = false;
         try
         {
-            // The check of a frame asks with its engine: registered before the first context.
-            await FrameReach.RegisterAsync(made).ConfigureAwait(false);
+            // The check of a frame asks with its engine: registered before the first context,
+            // within the bound of a call of the driver.
+            await LoginCall
+                .BoundAsync(FrameReach.RegisterAsync(made), LoginCall.Bound, CancellationToken.None)
+                .ConfigureAwait(false);
             lock (_gate)
             {
                 if (!_disposed)
@@ -347,13 +373,16 @@ public sealed class HostBrowser : IHostBrowser
         {
             if (!held)
             {
-                // A driver the host does not hold (it left, or the registration failed) goes.
-                made.Dispose();
+                // A driver the host does not hold (it left, or the registration failed) goes,
+                // on a thread of its own: the launch does not wait for it.
+                _ = LoginCall.EndDriverAsync(made);
             }
         }
     }
 
-    // Drops the driver of a failed launch: the host disposes it unless it left already.
+    // Drops the driver of a failed launch: the host ends it unless it left already. The end runs
+    // on a thread of its own and nobody waits for it: a driver that does not leave never holds
+    // the command that dropped it.
     private void DropDriver(IPlaywright? playwright)
     {
         if (playwright is null)
@@ -372,7 +401,7 @@ public sealed class HostBrowser : IHostBrowser
             _browser = null;
         }
 
-        playwright.Dispose();
+        _ = LoginCall.EndDriverAsync(playwright);
     }
 
     // Asks the browser for a plain context and closes it at once: a browser that makes none
@@ -452,7 +481,9 @@ public sealed class HostBrowser : IHostBrowser
     }
 
     // Drops a browser whose driver died, with that driver: a browser or a driver that was
-    // replaced already stays as it is.
+    // replaced already stays as it is. The end of the driver runs on a thread of its own and
+    // nobody waits for it: a command whose failure is handled here never waits for a stuck
+    // driver.
     private void DropDead(IBrowser browser, IPlaywright? playwright)
     {
         lock (_gate)
@@ -471,7 +502,12 @@ public sealed class HostBrowser : IHostBrowser
             _playwright = null;
         }
 
-        playwright?.Dispose();
+        if (playwright is null)
+        {
+            return;
+        }
+
+        _ = LoginCall.EndDriverAsync(playwright);
     }
 
     // The browser died: the next command starts it again. Only the browser the host holds
@@ -487,32 +523,20 @@ public sealed class HostBrowser : IHostBrowser
         }
     }
 
-    // Closes the browser: a browser that is gone already is no failure.
-    private async Task CloseAsync()
+    // Takes the browser out of the host for its close; null when there is none.
+    private IBrowser? TakeBrowser()
     {
-        IBrowser? browser;
         lock (_gate)
         {
-            browser = _browser;
+            IBrowser? browser = _browser;
             _browser = null;
-        }
-
-        if (browser is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await browser.CloseAsync().ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
-        {
-            // The browser is gone already.
+            return browser;
         }
     }
 
-    // Closes the browser when the host leaves: the browser of Playwright goes with it.
+    // Closes the browser when the host leaves: the browser of Playwright goes with the driver.
+    // The host waits for the end of the driver within its bound, so a stop returns once the
+    // browser is gone; a driver that does not leave in time ends alone, on its own thread.
     private void Close()
     {
         IPlaywright? playwright;
@@ -523,7 +547,13 @@ public sealed class HostBrowser : IHostBrowser
             _playwright = null;
         }
 
-        // The driver of Playwright takes the browser with it.
-        playwright?.Dispose();
+        if (playwright is null)
+        {
+            return;
+        }
+
+        // The driver of Playwright takes the browser with it. A dispose that fails is observed
+        // by the end itself, and never fails the way out of the host.
+        _ = LoginCall.EndDriver(playwright, _driverEnd);
     }
 }

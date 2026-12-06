@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
+using System.Text.Json;
 using Uicheck.Core.Host;
 using Xunit;
 
@@ -58,6 +59,25 @@ internal static class Wire
         {
             // The host dropped the connection while the client was still writing.
             return 0;
+        }
+    }
+
+    // Reads one reply frame of the host without sending anything: null when the host closed the connection before a
+    // whole reply.
+    public static async Task<HostReply?> ReadReplyAsync(Stream pipe, CancellationToken cancellationToken)
+    {
+        byte[] header = new byte[4];
+        try
+        {
+            await pipe.ReadExactlyAsync(header, cancellationToken);
+            byte[] body = new byte[BinaryPrimitives.ReadInt32LittleEndian(header)];
+            await pipe.ReadExactlyAsync(body, cancellationToken);
+            return JsonSerializer.Deserialize<HostReply>(body);
+        }
+        catch (Exception exception) when (exception is EndOfStreamException or IOException)
+        {
+            // The host closed the connection without a whole reply.
+            return null;
         }
     }
 }

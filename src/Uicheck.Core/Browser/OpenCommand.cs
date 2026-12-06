@@ -17,6 +17,10 @@ public sealed class OpenCommand : BrowserCommand
     // The time the page may take to load again after an aborted open: a third of the open's.
     private static readonly TimeSpan _stayTimeout = _timeout / 3;
 
+    // The time a go-to of the open waits for the driver: the timeout of the navigation and the
+    // time the driver may take to answer past it. A stop of the command ends the wait at once.
+    private static readonly TimeSpan _goBound = _timeout + LoginCall.Margin;
+
     /// <summary>
     /// Starts the open command.
     /// </summary>
@@ -140,10 +144,10 @@ public sealed class OpenCommand : BrowserCommand
             // navigation that failed so goes once more after a pause, and the failure of that
             // second one is the failure of the open (the rule the login probe shares). Each
             // failed try goes on once the error page of the browser committed: the error page
-            // never interrupts the next navigation of the page.
+            // never interrupts the next navigation of the page. A try past _goBound is a timeout.
             response = await ErrorPageCommit.RetriedAsync(
                 page,
-                async () => await page.GotoAsync(url.AbsoluteUri, GoOptions()).ConfigureAwait(false),
+                async () => await PageCall.BoundAsync(page.GotoAsync(url.AbsoluteUri, GoOptions()), _goBound, cancellationToken).ConfigureAwait(false),
                 cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -324,15 +328,20 @@ public sealed class OpenCommand : BrowserCommand
 
         try
         {
+            // The go-to waits its timeout and the margin of the driver at most, as the open does.
             _ = await ErrorPageCommit.SettledAsync(
                 page,
-                async () => await page.GotoAsync(
-                    at.AbsoluteUri,
-                    new PageGotoOptions
-                    {
-                        Timeout = (float)_stayTimeout.TotalMilliseconds,
-                        WaitUntil = WaitUntilState.Load,
-                    })
+                async () => await PageCall
+                    .BoundAsync(
+                        page.GotoAsync(
+                            at.AbsoluteUri,
+                            new PageGotoOptions
+                            {
+                                Timeout = (float)_stayTimeout.TotalMilliseconds,
+                                WaitUntil = WaitUntilState.Load,
+                            }),
+                        _stayTimeout + LoginCall.Margin,
+                        cancellationToken)
                     .ConfigureAwait(false),
                 cancellationToken)
                 .ConfigureAwait(false);

@@ -263,7 +263,10 @@ public sealed class HostServer : IDisposable
         return (commands, null);
     }
 
-    // The channel and the idle watch run together; both end when the host stops.
+    // The channel and the idle watch run together; both end when the host stops. The
+    // connections the channel still serves are answered or closed before the run returns:
+    // the browser, the socket file and the lock go only after them, and no client waits on a
+    // host that left.
     private async Task RunLoopAsync(HostChannel channel, CancellationToken cancellationToken)
     {
         using CancellationTokenSource linked =
@@ -276,7 +279,15 @@ public sealed class HostServer : IDisposable
         // the channel is gone.
         _ = await Task.WhenAny(accept, idle).ConfigureAwait(false);
         await linked.CancelAsync().ConfigureAwait(false);
-        await accept.ConfigureAwait(false);
+        try
+        {
+            await accept.ConfigureAwait(false);
+        }
+        finally
+        {
+            // The accept loop ended, so no connection is taken any more.
+            await channel.CloseAsync().ConfigureAwait(false);
+        }
     }
 
     // The host leaves when no request is in flight and none was answered for the idle

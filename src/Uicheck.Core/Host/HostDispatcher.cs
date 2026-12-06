@@ -21,6 +21,10 @@ internal sealed class HostDispatcher
     // sends nothing, or half a frame, is dropped and holds no connection of the host.
     private static readonly TimeSpan _requestReadTimeout = TimeSpan.FromSeconds(5);
 
+    // The time a client of a host that leaves has to send its request, and the host to tell it
+    // that it leaves: short, as the host waits for it on its way out.
+    private static readonly TimeSpan _leavingTimeout = TimeSpan.FromSeconds(1);
+
     // The line of a request for one more session than the host holds.
     private static readonly string _tooManySessions =
         "too many sessions (max " + HostContext.MaxSessions.ToString(CultureInfo.InvariantCulture) + ")";
@@ -57,10 +61,11 @@ internal sealed class HostDispatcher
     {
         // The request is in flight from the connection on: the host does not leave on its
         // idle timer while it reads, queues or runs it. A host that already decided to
-        // leave drops the connection.
-        if (!_context.BeginRequest())
+        // leave, or that stops, takes no request: the client is told so, and its command,
+        // which did not run, runs again with the next host.
+        if (cancellationToken.IsCancellationRequested || !_context.BeginRequest())
         {
-            await pipe.DisposeAsync().ConfigureAwait(false);
+            await LeavingAsync(pipe, readRequest: true).ConfigureAwait(false);
             return;
         }
 
@@ -128,13 +133,15 @@ internal sealed class HostDispatcher
         {
             // The client went away.
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (request is null)
         {
-            // The host stops.
+            // The host stops before it had the request: nothing of it ran, and the client is
+            // told that the host leaves.
+            await LeavingAsync(pipe, readRequest: false).ConfigureAwait(false);
         }
-        catch (ObjectDisposedException)
+        catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException)
         {
-            // The host stops and closed the pipe.
+            // The host stops, and may have closed the pipe.
         }
         catch (Exception exception) when (
             exception is not IOException and not ObjectDisposedException and not OperationCanceledException)
@@ -343,6 +350,35 @@ internal sealed class HostDispatcher
     // The bytes of the reply of the host to an answer: the line and the exit code.
     private static byte[] Reply(Answer answer) =>
         HostProtocol.EncodeReply(new HostReply(answer.Line, (int)answer.Code));
+
+    // Tells a client that the host leaves, within a short time, and closes the connection.
+    // The request, when it was not read yet, is read first and dropped: the client then reads
+    // the answer instead of a connection broken under its request. A client that sends
+    // nothing in time, or goes away, gets nothing.
+    private static async Task LeavingAsync(NamedPipeServerStream pipe, bool readRequest)
+    {
+        using CancellationTokenSource bound = new(_leavingTimeout);
+        try
+        {
+            if (readRequest)
+            {
+                _ = await HostProtocol.ReadFrameAsync(pipe, bound.Token).ConfigureAwait(false);
+            }
+
+            Answer leaving = new(HostProtocol.Leaving, ExitCode.Unavailable);
+            await HostProtocol.WriteFrameAsync(pipe, Reply(leaving), bound.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // The client went away or sent nothing in time, or the way out of the host closed
+            // the connection.
+        }
+        finally
+        {
+            await pipe.DisposeAsync().ConfigureAwait(false);
+        }
+    }
 
     // The answer of a request that failed in the last resort: the client gets a line and
     // never waits for a reply that does not come.

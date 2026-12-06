@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO.Pipes;
 using System.Net.Sockets;
@@ -33,11 +34,25 @@ internal sealed class HostChannel : IDisposable
     // The time the host waits after a failure before it asks the pipe for a new instance.
     private static readonly TimeSpan _retryDelay = TimeSpan.FromMilliseconds(50);
 
+    // The time the host waits on its way out for the connections it still serves: past it the
+    // connections still open are closed, and their clients see the host gone.
+    private static readonly TimeSpan _closeLimit = TimeSpan.FromSeconds(3);
+
     private readonly SemaphoreSlim _slots = new(MaxConnections, MaxConnections);
     private readonly HostPaths _paths;
     private readonly HostDispatcher _dispatcher;
     private readonly HostLog _log;
     private NamedPipeServerStream? _listener;
+
+    // The tasks that serve the connections the channel took. Only the accept loop adds to it
+    // (one pass at a time) and drops the ended ones; the way out reads it once the accept loop
+    // ended, when no task is added any more: the list needs no lock.
+    private readonly List<Task> _serving = [];
+
+    // The connections handed to a serving task and not yet given back: each is added before its
+    // task starts and removed by that task when it is done, so a removal never comes before its
+    // add. The way out closes the ones still here after its limit.
+    private readonly ConcurrentDictionary<NamedPipeServerStream, byte> _open = new();
 
     // Whether the listening instance holds a connection already: it keeps it when it breaks.
     private bool _slotHeld;
@@ -156,12 +171,59 @@ internal sealed class HostChannel : IDisposable
         }
         finally
         {
-            _ = Task.Run(
+            // The channel keeps the task that serves the client, so the host waits for it on
+            // its way out; the tasks that ended go from the list.
+            _ = _open.TryAdd(accepted, 0);
+            _ = _serving.RemoveAll(static task => task.IsCompleted);
+            _serving.Add(Task.Run(
                 async () => await ServeAsync(accepted, cancellationToken).ConfigureAwait(false),
-                CancellationToken.None);
+                CancellationToken.None));
         }
 
         return true;
+    }
+
+    // The way out of the channel, once its accept loop ended and the host stops: no client is
+    // taken any more. The connections it serves end with the stop of the host (a client whose
+    // request did not begin is told that the host leaves); the channel waits for them within
+    // its limit, then closes the ones still open, so no client waits on a host that is gone.
+    // A serving task that does not end then goes on alone, its connection closed, and its
+    // failure is read when it comes. It never throws.
+    public async Task CloseAsync()
+    {
+        Task served = Task.WhenAll(_serving);
+        Task first = await Task
+            .WhenAny(served, Task.Delay(_closeLimit, TimeProvider.System, CancellationToken.None))
+            .ConfigureAwait(false);
+        if (first != served)
+        {
+            _log.WriteNote("connections still served at the stop are closed");
+            foreach (NamedPipeServerStream pipe in _open.Keys)
+            {
+                await ClosePipeAsync(pipe).ConfigureAwait(false);
+            }
+        }
+
+        // A serving task that failed has its failure read, now or when it ends.
+        _ = served.ContinueWith(
+            static done => _ = done.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    // Closes a connection that is still served at the way out: its task is past the limit,
+    // and its next read or write fails and ends it.
+    private static async Task ClosePipeAsync(NamedPipeServerStream pipe)
+    {
+        try
+        {
+            await pipe.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (IsChannelFailure(exception))
+        {
+            // The connection is gone already.
+        }
     }
 
     // The channel ends with the host.
@@ -231,6 +293,8 @@ internal sealed class HostChannel : IDisposable
         }
         finally
         {
+            // The dispatcher closed the connection: the way out has nothing to close here.
+            _ = _open.TryRemove(pipe, out _);
             try
             {
                 _ = _slots.Release();

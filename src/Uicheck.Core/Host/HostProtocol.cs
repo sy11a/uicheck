@@ -21,6 +21,12 @@ public static class HostProtocol
     /// </summary>
     public const string MalformedReply = "host reply malformed";
 
+    /// <summary>
+    /// The line of a host that leaves (its idle time ran out, or it stops) to a client whose
+    /// request it took no more: the command did not run, and runs again with the next host.
+    /// </summary>
+    public const string Leaving = "host leaving: run the command again";
+
     // The number of bytes of the length that leads a frame.
     private const int HeaderLength = 4;
 

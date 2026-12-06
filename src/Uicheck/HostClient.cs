@@ -27,9 +27,12 @@ internal sealed class HostClient
     // host that is gone ends it.
     private static readonly TimeSpan _hostWatch = TimeSpan.FromSeconds(1);
 
-    // The longest time a stop waits for the host to be gone, and the time between two
-    // looks: the next command then finds no host and starts a new one at once.
-    private static readonly TimeSpan _stopTimeout = TimeSpan.FromSeconds(5);
+    // The longest time the client waits for a host to be gone (after a stop, a connection the
+    // host closed before its reply, or a reply that it leaves), and the time between two looks:
+    // the next command then finds no host and starts a new one at once. The way out of a host
+    // waits for the connections it serves and for the end of its browser, each within a bound
+    // of its own, and this wait covers both. The wait ends as soon as the host is gone.
+    private static readonly TimeSpan _goneTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan _stopCheck = TimeSpan.FromMilliseconds(20);
 
     private readonly HostPaths _paths;
@@ -42,8 +45,30 @@ internal sealed class HostClient
     }
 
     // Sends one command to the host of the site. It returns null when there is no host and
-    // none was asked for.
+    // none was asked for. A host that answers that it leaves took no request: the command did
+    // not run there, so it goes once more, once that host is gone, to the next host (started
+    // when the caller asked for one). The answer of that second try is the answer.
     internal async Task<HostReply?> SendAsync(
+        string command,
+        string[] args,
+        bool startIfMissing,
+        CancellationToken cancellationToken)
+    {
+        HostReply? reply = await SendOnceAsync(command, args, startIfMissing, cancellationToken).ConfigureAwait(false);
+        return IsLeaving(reply)
+            ? await SendOnceAsync(command, args, startIfMissing, cancellationToken).ConfigureAwait(false)
+            : reply;
+    }
+
+    // Tells whether the reply is the one of a host that leaves and took no request.
+    private static bool IsLeaving(HostReply? reply)
+    {
+        return reply is { Code: (int)ExitCode.Unavailable }
+            && string.Equals(reply.Line, HostProtocol.Leaving, StringComparison.Ordinal);
+    }
+
+    // Sends one command to the host of the site once, as SendAsync says.
+    private async Task<HostReply?> SendOnceAsync(
         string command,
         string[] args,
         bool startIfMissing,
@@ -90,7 +115,7 @@ internal sealed class HostClient
         {
             // The stop returns when the host is gone: its socket, its process number and
             // its lock are free, and the next command starts a new host at once.
-            await WaitForStopAsync(processId, cancellationToken).ConfigureAwait(false);
+            await WaitForStopAsync(processId, _goneTimeout, cancellationToken).ConfigureAwait(false);
         }
 
         return reply;
@@ -140,8 +165,8 @@ internal sealed class HostClient
     // closes its end of the pipe, or when the process of the host is gone.
     // A pipe that closed before a reply is never followed by the same request to a new
     // host: the host may have run the command (a save, a set, a cache clear, a mark) and
-    // died before its reply, and a second run would repeat it. The client waits a few
-    // seconds for that host to be gone, so the next command finds no host and starts a new
+    // died before its reply, and a second run would repeat it. The client waits for
+    // that host to be gone (a bounded time), so the next command finds no host and starts a new
     // one, and answers that the host did not answer.
     private async Task<HostReply> AskAsync(
         NamedPipeClientStream pipe,
@@ -154,6 +179,7 @@ internal sealed class HostClient
         Task<HostReply?> send = HostProtocol.SendAsync(pipe, command, args, _session, watch.Token);
         Task<bool> gone = WatchHostAsync(processId, watch.Token);
         bool closed = false;
+        bool leaving = false;
         try
         {
             Task first = await Task.WhenAny(send, gone).ConfigureAwait(false);
@@ -165,6 +191,7 @@ internal sealed class HostClient
 
             HostReply? reply = await send.ConfigureAwait(false);
             closed = reply is null;
+            leaving = IsLeaving(reply);
             return reply ?? new HostReply("host did not answer", (int)ExitCode.Unavailable);
         }
         catch (IOException)
@@ -191,7 +218,13 @@ internal sealed class HostClient
             {
                 // The pipe closed before a reply: the answer waits for the host to be gone,
                 // and the request is never sent again.
-                await WaitForStopAsync(processId, cancellationToken).ConfigureAwait(false);
+                await WaitForStopAsync(processId, _goneTimeout, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (leaving)
+            {
+                // The host leaves: the next try finds it gone and starts a new one.
+                await WaitForStopAsync(processId, _goneTimeout, cancellationToken).ConfigureAwait(false);
             }
         }
     }
@@ -223,15 +256,16 @@ internal sealed class HostClient
         }
     }
 
-    // Waits until the host that was told to stop is gone, a few seconds at most.
-    private async Task WaitForStopAsync(int processId, CancellationToken cancellationToken)
+    // Waits until the host that was told to stop, that closed the pipe, or that leaves, is
+    // gone, the time given at most.
+    private async Task WaitForStopAsync(int processId, TimeSpan timeout, CancellationToken cancellationToken)
     {
         if (processId <= 0)
         {
             return;
         }
 
-        long deadline = Environment.TickCount64 + (long)_stopTimeout.TotalMilliseconds;
+        long deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
         try
         {
             while (Environment.TickCount64 < deadline && !HostGone(processId))

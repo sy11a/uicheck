@@ -7,7 +7,8 @@ namespace Uicheck.Core.Sites;
 /// answers a call makes it wait without end. Past the bound the call goes on alone, and its end
 /// is observed, so its failure never surfaces unseen. A call that makes something fails as a
 /// timeout, and what it makes after the wait stopped is let go when it comes; a close that does
-/// not end in time is cleanup only: it is given up, and the answer stands.
+/// not end in time is cleanup only: it is given up, and the answer stands. The browser of the
+/// host starts, closes and ends its driver through the same calls.
 /// </summary>
 internal static class LoginCall
 {
@@ -172,15 +173,11 @@ internal static class LoginCall
     }
 
     /// <summary>
-    /// Ends the driver of Playwright, and with it the browser it launched: the dispose closes
-    /// the input of the driver, which then closes its browsers and leaves, and waits for the
-    /// driver to leave. That wait has no bound of its own: it runs on the pool and is waited
-    /// for within the bound, and past it goes on alone, observed. It holds its thread of the pool
-    /// for as long as the driver does not leave: the one caller is the login of the command line,
-    /// a short-lived process that takes the thread with it when it ends. The end is cleanup: a
-    /// dispose that fails never fails the caller. A stopped command waits for the end a moment only
-    /// (<see cref="StoppedEnd"/>), and then its stop goes on: the end goes on alone, as past
-    /// the bound.
+    /// Ends the driver of Playwright, and with it the browser it launched (see
+    /// <see cref="EndDriverAsync(IPlaywright)"/>), and waits for the end within the bound; past it the
+    /// end goes on alone, observed. The end is cleanup: a dispose that fails never fails the
+    /// caller. A stopped command waits for the end a moment only (<see cref="StoppedEnd"/>), and
+    /// then its stop goes on: the end goes on alone, as past the bound.
     /// </summary>
     /// <param name="playwright">The driver of Playwright.</param>
     /// <param name="bound">The time the end may take.</param>
@@ -189,8 +186,7 @@ internal static class LoginCall
     /// <exception cref="OperationCanceledException">The command was stopped.</exception>
     internal static async Task EndAsync(IPlaywright playwright, TimeSpan bound, CancellationToken cancellationToken)
     {
-        Task ended = Task.Run(() => playwright.Dispose(), CancellationToken.None);
-        Observe(ended);
+        Task ended = EndDriverAsync(playwright);
         try
         {
             await ended.WaitAsync(bound, TimeProvider.System, cancellationToken).ConfigureAwait(false);
@@ -204,13 +200,53 @@ internal static class LoginCall
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            // The dispose failed, or the driver did not leave in time: its input is closed, so it
-            // leaves alone. The answer stands.
+            // The driver did not leave in time: its input is closed, so it leaves alone. The
+            // answer stands.
         }
 
         // A command stopped while its driver ended gives no answer.
         cancellationToken.ThrowIfCancellationRequested();
     }
+
+    /// <summary>
+    /// Ends the driver of Playwright on a thread of its own and gives the task of that end, which
+    /// never fails: a dispose that fails is cleanup that failed. The dispose closes the input of the driver, which
+    /// then closes its browsers and leaves, and waits for the driver to leave. That wait has no
+    /// bound of its own, so it never runs on a thread of the pool: a long-running task has a
+    /// thread of its own, and a driver that never leaves holds that thread, and no command and
+    /// no thread of the pool.
+    /// </summary>
+    /// <param name="playwright">The driver of Playwright.</param>
+    /// <returns>The task of the end; the caller may wait for it within a bound of its own.</returns>
+    internal static async Task EndDriverAsync(IPlaywright playwright)
+    {
+        ArgumentNullException.ThrowIfNull(playwright);
+        try
+        {
+            await Task.Factory.StartNew(
+                static state => ((IPlaywright)state!).Dispose(),
+                playwright,
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The end is cleanup: a driver whose input closed leaves alone.
+        }
+    }
+
+    /// <summary>
+    /// Ends the driver of Playwright on a thread of its own, as
+    /// <see cref="EndDriverAsync(IPlaywright)"/> does, and waits for the end within the bound
+    /// on the thread of the caller; past it the end goes on alone. For a caller that cannot
+    /// wait otherwise (a dispose); a dispose that fails counts as an end.
+    /// </summary>
+    /// <param name="playwright">The driver of Playwright.</param>
+    /// <param name="bound">The time the caller waits for the end.</param>
+    /// <returns>True when the driver ended within the bound.</returns>
+    internal static bool EndDriver(IPlaywright playwright, TimeSpan bound) =>
+        ((IAsyncResult)EndDriverAsync(playwright)).AsyncWaitHandle.WaitOne(bound);
 
     /// <summary>
     /// The time a stopped command waits for the end of its driver.
