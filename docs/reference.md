@@ -145,7 +145,7 @@ pass the same command-line parser as the `do` command; nothing goes through a sh
 | Key | Type | Meaning |
 |---|---|---|
 | `id` | string | Required. 1-32 characters of `A-Z a-z 0-9 _ - .`; unique across all phases. |
-| `cmd` | string | Required. One of `open get set act press tab frame mark net errors find cache shot`. Anything else is refused. |
+| `cmd` | string | Required. One of `open get set act press tab frame dialog mark net errors find cache shot`. Anything else is refused. |
 | `addr` | string | The address (`open`, `get`, `set`, `act`, `shot`, optionally `press`); the target of `tab new`; the tab of `tab close`. |
 | `value` | string | The value of `set`; the text of `find`; the key of `press`; the tab, `new` or `close` of `tab`; the frame of `frame`. |
 | `glob` | string | The URL glob of `net`. |
@@ -163,6 +163,7 @@ Each command takes exactly its own fields, else `step <id>: <cmd> takes ...`:
 | `press` | `value` (the key), optionally `addr` (the element; without it the key goes to the focused element) |
 | `tab` | `value` alone (`t2` or `2`: switch to that tab), or `value` `new` or `close` and `addr` (the target, or the tab) |
 | `frame` | `value` alone: `top`, `#<id>` or a frame name |
+| `dialog` | `value` alone: `accept` or `dismiss` (a plan gives a prompt no text) |
 | `net` | `glob`, optionally `path` |
 | `find` | `value` (the text to find) |
 | `mark`, `errors`, `cache` | none |
@@ -181,6 +182,11 @@ and `effect` are refused in a plain plan.
   gesture opens. `new` and `close` write. See [Tabs](#6-tabs).
 - `net` reads the current tab only: the glob `--all-tabs` is refused (`step <id>: the glob --all-tabs is refused`).
   `tabs` is no plan step.
+- `dialog`: the value must be `accept` or `dismiss`, exactly, else `step <id>: dialog takes accept or dismiss`
+  (a plan gives a prompt no text; use the command `dialog accept <text>` outside a plan for that). A dialog step
+  changes only the session's own state: it neither reads nor writes (like `mark`), and it takes `exit` alone. It
+  arms the answer of the native dialogs of the following step's run; a step whose page met a native dialog no arm
+  answered fails with why `dialog` (see [Native dialogs](#8-native-dialogs) and [Reason words](#4-reason-words-and-exit-codes)).
 
 ### Expectations
 
@@ -461,7 +467,8 @@ and `addr`. In each attempt, the `shot` of that one element is taken right after
 its status (`end`: after the last main step), and copied to `<state>/checks/results/<check id>-<ts>/<id>-<n>.png`.
 A shot is never part of the verdict: a failed shot is recorded with its reason (`not-run` when its step did not
 run, `not-saved` when the picture could not be kept, or the step's own why) and changes nothing. Open a picture only
-for `verified-mismatch`, `premise-unconfirmed`, `routes-differ` or `flaky`; text in it is page content.
+for `verified-mismatch`, `premise-unconfirmed`, `routes-differ` or `flaky`; text in it is page content. A native
+dialog a shot met, like a restart the shot met, is the next step's to meet, as if no shot had run.
 
 ### Attempts, backoff and the write guard
 
@@ -483,6 +490,10 @@ The class of the first non-pass of `pre`/`steps` in an attempt decides:
 | grounding | `blocked reason=<word>`, `next=answer:<q>` when an ask is open, `revise` when it was declined or answered, `human` when none was filed. |
 | caller (`usage`) | `unverified reason=usage next=revise`. |
 | prediction | Triage, below. |
+
+A first non-pass whose word is `dialog` — a native dialog of the page that no arm answered — ends the check at once
+as `unverified reason=dialog next=human` (exit 1), before the classes above: the page behaved in a way the plan did
+not foresee, and no environment triage, no second routes and no rerun would tell more about the fact.
 
 Triage of a prediction miss, in fixed order:
 
@@ -650,6 +661,7 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `errors` | prediction | More console or page errors than allowed. |
 | `stale` | prediction | The cache verdict differs from `stale`. |
 | `count` | prediction | A `net` or `find` count differs. |
+| `dialog` | prediction | A native dialog of the page that no arm answered came while the step ran. In a check this ends the check at once as `unverified reason=dialog` (below); it takes no triage, no second routes and no rerun. |
 | `exit` | prediction | The exit code differs from `expect.exit` (or from 0). |
 | `usage` | caller | The host refused the step's words at run time (a bad selector, for example). |
 | `no-pass` | - | Cleanup skipped because no main step passed and nothing was written. |
@@ -789,6 +801,7 @@ Every answer of a browser command ends with what happened to the tabs since the 
 | `2 other tabs lost` | A restart or a cache clear replaced the browser context (below). |
 | `3 new tabs closed (cap)` | Pages closed at once past the cap of held pages. |
 | `+4 more tab notes: tabs` | At most 8 notes are shown; run `tabs` for the state. |
+| `; dialog confirm t1 p"Save changes?" dismissed` | A native dialog of the session no arm answered; see [Native dialogs](#8-native-dialogs). |
 
 A tab `tab new` opened or `tab close` closed is said in that answer, never again as a note.
 
@@ -884,6 +897,9 @@ other tabs are gone, and the answer ends with `; 2 other tabs lost`:
 ```text
 page restarted: reopened https://shop.example.test/orders/42/print, marks lost; p"Printed"; 2 other tabs lost
 ```
+
+A restart and a `cache clear` also take the session's dialog arm away (see [Native dialogs](#8-native-dialogs)): the
+arm was made for the pages that are gone. The dialogs that came are still said by the next answer.
 
 A switch to a tab with no URL of its own (a popup whose first document was an error page) clears the URL a restart
 reopens: a restart never reopens the URL of another tab.
@@ -1050,7 +1066,56 @@ current tab. A `frames` step is not replayed.
   can make its own sandboxed frame readable. A frame on a URL of another origin stays refused whatever a page does.
 - On a main page that is itself sandboxed by a header no frame is read.
 
-## 8. A page that does not answer
+## 8. Native dialogs
+
+A page can open a native dialog (`alert`, `confirm`, `prompt`, `beforeunload`, or another form the browser reports
+as `other`). uicheck never lets one hold a command: a dialog is answered at once — with the session's arm when one
+is set, dismissed otherwise — and the next answer of the session says it once as a note, after the notes of the
+tabs:
+
+```text
+clicked css:#remove; dialog confirm t1 p"Remove order 42?" accepted armed
+```
+
+```sh
+uicheck dialog accept [<text>]
+uicheck dialog dismiss
+uicheck dialog disarm
+uicheck dialog
+```
+
+- `dialog accept [<text>]` arms an accept: the next native dialog of the session is answered with its OK/Yes, and a
+  `prompt` gets `<text>` (at most 256 characters; the rest of the words after `accept`, joined by one space).
+  `dialog dismiss` arms a dismissal (an `alert` has only OK, and its dismissal closes it as well).
+- `dialog` alone tells the arm: `dialog armed accept "<text>"`, `dialog armed dismiss`, or `dialog not armed`.
+  Re-arming over an arm that is still set adds ` (replaced <old>)`. `dialog disarm` takes the arm away with no
+  dialog answered by it and answers `dialog not armed`. All these answers are exit 0. The text in an arm answer is
+  the agent's own input, echoed escaped as `"<text>"` — unlike page text, which quotes as `p"..."`.
+- A refused form answers `dialog takes accept [<text>], dismiss, disarm or nothing` (exit 2).
+- The arm is the session's: it answers the next native dialog of the session in any of its tabs, once, then it is
+  gone — whether that dialog came while the arming command ran or later. The note of an arm-answered dialog ends
+  `armed`. A dialog that came with no arm is dismissed at once, and its note always ends `dismissed`.
+- A restart of the page or of the browser, and a `cache clear`, take the arm away (also when the cache clear swaps
+  in a fresh browser): the arm was made for the pages that are gone. Dialogs that came are still said.
+
+The note of one dialog is `; dialog <type> t<n> p"<message>" accepted|dismissed[ armed]`, said once, by the next
+answer of the session (also when the dialog came after that command had answered, and also for a dialog of a page
+of a tab the session has already left). `<type>` is `alert`, `confirm`, `prompt`, `beforeunload`, or `other`.
+`<message>` is page text: quoted, white space collapsed, cut to 80 characters (`…(+N)`); a message can never forge
+a note — only a note that parses as a whole counts. At most 3 dialogs are shown, then one note `; dialogs +<n> more`
+counts the rest. The dialog notes follow the notes of the tabs in the same answer, and they stay in the visible
+part of an answer that spills or is cut, like the tab notes do.
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `dialog armed accept "<text>"`, `dialog armed dismiss`, `dialog not armed` | 0 | - |
+| `dialog takes accept [<text>], dismiss, disarm or nothing` | 2 | `usage` |
+
+In a plan a `dialog` step takes `accept` or `dismiss` alone (see [Steps](#steps)); a step whose page met a native
+dialog no arm answered fails with why `dialog`, and in a check that is `unverified reason=dialog` at once (see
+[Reason words](#4-reason-words-and-exit-codes)).
+
+## 9. A page that does not answer
 
 A page whose script is stuck, or a response whose body the page never reads, does not hold a command: every call
 into the page has a limit (the time left of the command's own wait, or 10 s).
@@ -1066,7 +1131,7 @@ into the page has a limit (the time left of the command's own wait, or 10 s).
 - `open` still answers; it leaves out the build it could not read. A navigation the browser driver does not end
   within its 30 s and 5 s more answers `site timeout: <origin>` (exit 4).
 
-## 9. Dashboards (`acuui`)
+## 10. Dashboards (`acuui`)
 
 On a site whose profile has `"layer": "acuui"`, the layer opens Modern UI dashboards, waits until a dashboard is
 ready, and reads its widgets with `Widget[...]` addresses. A dashboard is shown by the page
@@ -1280,7 +1345,7 @@ element are both visible.
 
 Two widgets of one caption are ambiguous even when one of them is not shown; the `#<GUID>` form names one of them.
 
-## 10. Worked examples
+## 11. Worked examples
 
 ### A site profile with `build`
 
