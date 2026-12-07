@@ -98,6 +98,12 @@ public sealed class HostSession
     internal bool Ended { get; set; }
 
     /// <summary>
+    /// The native dialogs of the pages of this session: the arm of the next one, and the ones
+    /// the next answer says.
+    /// </summary>
+    internal SessionDialogs Dialogs { get; } = new();
+
+    /// <summary>
     /// The number of the mark of this session: it counts from one, and the mark command
     /// gives the next one.
     /// </summary>

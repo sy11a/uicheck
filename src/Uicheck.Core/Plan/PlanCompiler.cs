@@ -184,6 +184,13 @@ public static class PlanCompiler
             throw new PlanRefusedException("step " + step.Id + ": " + FrameWords.Refused);
         }
 
+        // A dialog step arms accept or dismiss, exactly, once its placeholders are filled in: a plan
+        // gives a prompt no text.
+        if (step.Command is "dialog" && !DialogWords.FitStep(step.Value))
+        {
+            throw new PlanRefusedException("step " + step.Id + ": " + DialogWords.StepRefused);
+        }
+
         // A glob that reads like the option of the net that reads every tab would switch the
         // mode of the step: a plan reads the current tab only.
         if (step.Command is "net" && string.Equals(step.Glob, "--all-tabs", StringComparison.Ordinal))

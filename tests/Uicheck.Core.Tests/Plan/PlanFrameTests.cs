@@ -112,7 +112,7 @@ public sealed class PlanFrameTests
     public void Compile_AFramesStep_IsOffTheAllowList()
     {
         Assert.Equal(
-            "plan refused: step s1: cmd frames is not allowed (open get set act press tab frame mark net errors find cache shot)",
+            "plan refused: step s1: cmd frames is not allowed (open get set act press tab frame dialog mark net errors find cache shot)",
             Refusal(Json(Step("s1", "frames"))));
     }
 

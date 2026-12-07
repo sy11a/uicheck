@@ -1,3 +1,5 @@
+using Microsoft.Playwright;
+
 namespace Uicheck.Core.Browser;
 
 /// <summary>
@@ -30,4 +32,11 @@ public sealed class TabHooks
     /// The last open tab is gone.
     /// </summary>
     public Action? Emptied { get; init; }
+
+    /// <summary>
+    /// The page of a tab raised a native dialog: the hook answers it at once (accept or
+    /// dismiss), never leaves it open. Null leaves the dialogs of the pages to the browser
+    /// driver, which dismisses them unseen.
+    /// </summary>
+    public Action<Tab, IDialog>? Dialog { get; init; }
 }

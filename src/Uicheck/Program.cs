@@ -280,6 +280,16 @@ internal static partial class Program
             ("tabs", "Lists the tabs of the session and names the current one.", false, false),
             ("frame", "Makes a frame of the page the current one: top, #<id> or a frame name.", true, false),
             ("frames", "Lists the frames of the page of the current tab.", false, false),
+            (
+                "dialog",
+                """
+                Arms the answer of the next native dialog: `dialog accept [<text>]` or `dialog dismiss`; `dialog` alone tells the arm; `dialog disarm` takes it away (answers `dialog not armed`).
+                dialog answer: `dialog armed accept[ "<text>"]`, `dialog armed dismiss`, `dialog not armed`; re-arming adds ` (replaced <old>)`.
+                dialog unarmed: dismissed at once and the next answer ends `; dialog <type> t<n> p"<message>" dismissed`; every dialog ends `; dialog <type> t<n> p"<message>" accepted|dismissed[ armed]` (3 shown, then `; dialogs +<n> more`).
+                plan steps that meet an unarmed dialog fail (`dialog`, check unverified); a restart disarms.
+                """,
+                true,
+                false),
             ("mark", "Marks the session and takes its tables away.", false, false),
             ("find", "Finds the elements of the page.", true, false),
             ("tree", "Shows the tree of a region of the page.", true, true),
@@ -503,15 +513,31 @@ internal static partial class Program
         bool startIfMissing,
         CancellationToken cancellationToken)
     {
-        HostReply reply = await SendCapturedAsync(client, command, args, startIfMissing, cancellationToken)
+        HostReply reply = await SendOrNoHostAsync(client, command, args, startIfMissing, cancellationToken)
             .ConfigureAwait(false);
         await Console.Out.WriteLineAsync(reply.Line).ConfigureAwait(false);
         return reply.Code;
     }
 
     // One command to the host, with its answer captured instead of printed (the plan run).
-    // No host, when none was asked for, answers "no host" with exit 0.
+    // No host, when none was asked for, answers "no host" with exit 0. The drop of a plan's
+    // arm (dialog disarm) never starts a host: a host that is not there holds no arm.
     internal static async Task<HostReply> SendCapturedAsync(
+        HostClient client,
+        string command,
+        IReadOnlyList<string> args,
+        bool startIfMissing,
+        CancellationToken cancellationToken)
+    {
+        bool drop = string.Equals(command, "dialog", StringComparison.Ordinal)
+            && args is [string only] && string.Equals(only, "disarm", StringComparison.Ordinal);
+        HostReply reply = await SendOrNoHostAsync(client, command, args, startIfMissing && !drop, cancellationToken)
+            .ConfigureAwait(false);
+        return reply;
+    }
+
+    // One command to the host; no host, when none was asked for, answers "no host" with exit 0.
+    private static async Task<HostReply> SendOrNoHostAsync(
         HostClient client,
         string command,
         IReadOnlyList<string> args,

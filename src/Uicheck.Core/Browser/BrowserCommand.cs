@@ -186,7 +186,8 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         Answer answer = await AnswerAsync(session, browser, profile, args, restarted, cancellationToken)
             .ConfigureAwait(false);
 
-        // The tabs that came and went since the last answer close the answer, once.
+        // The tabs that came and went and the native dialogs that came since the last answer
+        // close the answer, once.
         return await TabAnswers
             .WithNotesAsync(session, Finish(session, args, what, reopened, answer), OpensPages, Name, cancellationToken)
             .ConfigureAwait(false);
@@ -428,6 +429,10 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         session.ClearMarks();
         session.ResetRefs();
         browser.Reset();
+
+        // The arm of the next native dialog is gone after a restart, of the page or of the
+        // browser: it was set for the pages that are gone. The dialogs that came are still said.
+        session.Dialogs.Disarm();
 
         Uri last = session.LastUrl ?? profile.BaseUrl;
         bool opened = await browser

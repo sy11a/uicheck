@@ -92,9 +92,10 @@ public static class PlanContract
     // The most depth of the JSON of a plan: plan, phase, step, expect.
     internal const int MaxDepth = 8;
 
-    // The commands a plan may run (v1). Anything else refuses the whole plan.
+    // The commands a plan may run (v1). Anything else refuses the whole plan. A dialog step, like
+    // a mark, changes only the session's own state: it neither reads nor writes.
     internal static readonly string[] Commands =
-        ["open", "get", "set", "act", "press", "tab", "frame", "mark", "net", "errors", "find", "cache", "shot"];
+        ["open", "get", "set", "act", "press", "tab", "frame", "dialog", "mark", "net", "errors", "find", "cache", "shot"];
 
     // The commands that only read: they alone may wait with within_s. A tab step reads when it
     // switches the current tab; a tab step that opens or closes a tab writes (PlanStep). A frame

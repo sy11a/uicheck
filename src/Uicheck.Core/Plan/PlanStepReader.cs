@@ -107,6 +107,7 @@ internal static class PlanStepReader
             "net" => (false, false, true, step.Path is not null, "glob and maybe path"),
             "find" => (false, true, false, false, "value (the text)"),
             "frame" => (false, true, false, false, "value (top, #<id> or a frame name)"),
+            "dialog" => (false, true, false, false, "accept or dismiss"),
             _ => (false, false, false, false, "no fields"),
         };
 

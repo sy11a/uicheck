@@ -214,6 +214,14 @@ public static class CheckController
             }
 
             string word = first.Why ?? CheckContract.Untriaged;
+
+            // A native dialog no arm answered is the page's own behaviour, not a reading of the
+            // fact: no triage and no rerun would tell more. The check is unverified.
+            if (word is Reason.Dialog)
+            {
+                return new Turn(Verdict(CheckContract.Unverified, word, CheckContract.NextHuman, ExitCode.CheckFalse, first));
+            }
+
             return Reason.ClassOf(word) switch
             {
                 ReasonClass.EnvTransient => Transient(attempt, word, first),
@@ -365,8 +373,8 @@ public static class CheckController
         }
 
         // The second routes an attempt runs right after its main phases: every route when every
-        // main step passed; the routes of the first non-pass when it is a prediction miss (triage
-        // step 2); none otherwise. net and field read in the attempt's session; reopen in its own.
+        // main step passed; the routes of the first non-pass when it is a prediction miss other than
+        // a native dialog (triage step 2); none otherwise. net and field read in the attempt's session; reopen in its own.
         private async Task<IReadOnlyList<CheckRouteRun>> RoutesAsync(
             int number, PlanRunner runner, IReadOnlyList<StepRecord> records, CompiledPlan plan, CancellationToken cancellationToken)
         {
@@ -376,7 +384,7 @@ public static class CheckController
             IEnumerable<CheckRoute> routes = first switch
             {
                 null => check.Routes,
-                { Status: StepStatus.Fail, Why: var why, Step: var missed } when Reason.ClassOf(why) is ReasonClass.Prediction =>
+                { Status: StepStatus.Fail, Why: var why, Step: var missed } when Reason.ClassOf(why) is ReasonClass.Prediction && why is not Reason.Dialog =>
                     check.Routes.Where(route => string.Equals(route.For, missed.Id, StringComparison.Ordinal)),
                 _ => [],
             };

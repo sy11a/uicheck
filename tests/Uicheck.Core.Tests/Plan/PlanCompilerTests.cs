@@ -280,7 +280,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandOffTheAllowList_IsRefused(string cmd)
     {
         Assert.Equal(
-            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press tab frame mark net errors find cache shot)",
+            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press tab frame dialog mark net errors find cache shot)",
             Refusal(Json(Step("s1", cmd, ",\"addr\":\"A\""))));
     }
 
@@ -288,7 +288,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandThatIsNoWord_IsNotShown()
     {
         Assert.Equal(
-            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press tab frame mark net errors find cache shot)",
+            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press tab frame dialog mark net errors find cache shot)",
             Refusal(Json(Step("s1", "Zq9 planted"))));
     }
 
@@ -315,6 +315,47 @@ public sealed class PlanCompilerTests
     [InlineData("cache", ",\"addr\":\"A\"", "cache takes no fields")]
     public void Compile_FieldsTheCommandDoesNotTake_IsRefused(string cmd, string fields, string expected) =>
         Assert.Equal("plan refused: step s1: " + expected, Refusal(Json(Step("s1", cmd, fields))));
+
+    // A dialog step takes accept or dismiss as its one field (a plan gives a prompt no text).
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("dismiss")]
+    public void Compile_ADialogStep_TakesAcceptOrDismiss(string value)
+    {
+        CompiledPlan plan = Compiled(Json(Step("s1", "dialog", ",\"value\":\"" + value + "\"")));
+
+        Assert.Equal(("dialog", value), (plan.Steps[0].Command, plan.Steps[0].Value));
+    }
+
+    // No value, or any other text than accept or dismiss: the plan is refused.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("prompt")]
+    [InlineData("Accept")]
+    [InlineData("accept p\\\"x\\\"")]
+    [InlineData("dismiss now")]
+    public void Compile_ADialogStepWithAnotherValue_IsRefused(string? value)
+    {
+        string fields = value is null ? string.Empty : ",\"value\":\"" + value + "\"";
+
+        Assert.Equal(
+            "plan refused: step s1: dialog takes accept or dismiss",
+            Refusal(Json(Step("s1", "dialog", fields))));
+    }
+
+    // A dialog step arms once, and takes no expectation of a value (its value is its field) and no within_s (it is no
+    // read).
+    [Fact]
+    public void Compile_ADialogStepWithAnExpectation_IsRefused()
+    {
+        Assert.Equal(
+            "plan refused: step s1: within_s is for reads only (get net errors find cache tab frame)",
+            Refusal(Json(Step("s1", "dialog", ",\"value\":\"accept\",\"expect\":{\"within_s\":1}"))));
+        Assert.StartsWith(
+            "plan refused: step s1 expect",
+            Refusal(Json(Step("s1", "dialog", ",\"value\":\"accept\",\"expect\":{\"value\":\"accept\"}"))),
+            StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData(",\"addr\":\"\\u0007Zq9planted\"", "step s1: addr holds a control character")]

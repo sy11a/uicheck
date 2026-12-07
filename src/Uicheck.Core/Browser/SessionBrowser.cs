@@ -35,6 +35,7 @@ public sealed class SessionBrowser : ISessionBrowser
             Mark = () => session.Mark,
             Navigated = (tab, url, sequence) => Navigated(tab, url, sequence),
             Emptied = () => PageGone(),
+            Dialog = (tab, dialog) => AnswerDialog(session, tab, dialog),
         }, session.Context.Time);
     }
 
@@ -561,6 +562,25 @@ public sealed class SessionBrowser : ISessionBrowser
         }
 
         MarkDead();
+    }
+
+    // Answers a native dialog of the page of a tab at once, on the thread of the events: with the
+    // arm of the session when one is set (it is used up), dismissed otherwise (an alert has only
+    // OK, and its dismissal closes it as well). The session keeps the dialog for its next answer,
+    // also a dialog of a browser it left: the dialog came in a page of the session all the same.
+    // The answer goes on alone; a dialog closed already fails it, and the failure is read.
+    private static void AnswerDialog(HostSession session, Tab tab, IDialog dialog)
+    {
+        string type = dialog.Type is "alert" or "confirm" or "prompt" or "beforeunload" ? dialog.Type : "other";
+        DialogArm? arm = session.Dialogs.Came(type, tab.Id, PageText.Quote(dialog.Message));
+        try
+        {
+            HandOver.Observe(arm is { Accept: true } ? dialog.AcceptAsync(arm.Text) : dialog.DismissAsync());
+        }
+        catch (PlaywrightException)
+        {
+            // The dialog is closed already.
+        }
     }
 
     // Notes the URL of the main frame of a tab: only the browser the session holds now writes

@@ -645,6 +645,51 @@ public sealed partial class CheckControllerTests : IDisposable
         Assert.DoesNotContain("verified-mismatch", ran.First, StringComparison.Ordinal);
     }
 
+    // ---- a native dialog no arm answered ----
+
+    // The first non-pass of a check failed with the why dialog (the notes of the answer said a native dialog no arm
+    // answered): unverified reason=dialog, next=human, exit 1, no rerun and no routes; a route that would have agreed
+    // is not run. The page's own behaviour: no triage would tell more.
+    [Fact]
+    public async Task Dialog_TheFirstNonPassIsAnUnarmedDialog_IsUnverifiedNextHumanWithoutRoutesAsync()
+    {
+        CheckHosts hosts = Green().On(Status, Shown + "; dialog confirm t2 p\"Sure?\" dismissed");
+        string route = Route("s2", "field", Get("v1", "Order.StatusText", "Open"));
+        _ = hosts.On("get Order.StatusText", Shown);
+
+        using Ran ran = await RunAsync(Doc("\"verify\":[" + route + "]," + Limits(3, 5)), hosts, jitter: 0);
+
+        Assert.Equal(1, ran.Exit);
+        Assert.Equal(("unverified", "s2", "dialog", "dialog", "1", "human"), Line(ran.First));
+        Assert.Equal(("unverified", "dialog", "human"), Words(ran));
+        Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
+        Assert.Empty(hosts.Delays.Backoffs);
+        JsonElement only = Assert.Single(ran.Verdict.RootElement.GetProperty("routes").EnumerateArray());
+        Assert.Equal(("not run", false), (only.GetProperty("note").GetString(), only.GetProperty("ran").GetBoolean()));
+    }
+
+    // A native dialog a shot of a check met (after s1) is the fail of the next main step s2: the shot never changes
+    // what the run judges. The verdict is the same as any dialog the attempt met.
+    [Fact]
+    public async Task Dialog_ADialogAShotMet_IsTheFailOfTheNextStepAsync()
+    {
+        CheckHosts hosts = Green();
+        _ = hosts["check-c1-1"].On("shot Order.Status", "x.png 160x22 tokens=6; dialog confirm t1 p\"hey\" dismissed");
+        const string Evidence = "\"evidence\":[{\"id\":\"e1\",\"after\":\"s1\",\"addr\":\"Order.Status\"}]";
+        string plan = PlanOf(Open + "," + Get("s2", "Order.Status", "Open"));
+
+        using Ran ran = await RunAsync(Doc(Evidence + "," + Limits(3, 5), plan), hosts, jitter: 0);
+
+        Assert.Contains("shot Order.Status", hosts["check-c1-1"].Calls, StringComparer.Ordinal);
+        Assert.Equal(1, ran.Exit);
+        Assert.Equal(("unverified", "dialog", "human"), Words(ran));
+        Assert.Equal("1", Line(ran.First).Attempts);
+        JsonElement attempt = Assert.Single(Attempts(ran));
+        Assert.Equal("dialog", attempt.GetProperty("reason").GetString());
+        Assert.Equal([.. CheckHosts.Sweep(), "check-c1-1"], hosts.Asked);
+        Assert.Empty(hosts.Delays.Backoffs);
+    }
+
     // ---- exit codes and line 1 ----
 
     // 0 verified-pass (not reachable without a second route); 3 blocked on env-terminal; 4 unverified on an

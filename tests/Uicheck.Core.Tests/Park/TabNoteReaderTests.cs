@@ -94,6 +94,88 @@ public sealed class TabNoteReaderTests
         Assert.Equal(line, TabNoteReader.Without(line));
     }
 
+    // Each note of a native dialog is taken off the end of the answer, its type and tab, its message quoted as page
+    // text, how it was answered, maybe armed.
+    [Theory]
+    [InlineData("; dialog alert t1 p\"are you sure?\" dismissed")]
+    [InlineData("; dialog confirm t2 p\"a b\" accepted armed")]
+    [InlineData("; dialog prompt t3 p\"your name?\" accepted armed")]
+    [InlineData("; dialog beforeunload t4 p\"\" dismissed")]
+    [InlineData("; dialog other t9 p\"x\" accepted")]
+    [InlineData("; dialogs +5 more")]
+    public void Without_EachDialogNoteForm_IsTakenOff(string note)
+    {
+        Assert.Equal("clicked css:#open", TabNoteReader.Without("clicked css:#open" + note));
+        Assert.Equal("p\"main\"", TabNoteReader.Without("p\"main\"" + note));
+    }
+
+    // The message of a dialog may hold "; ": its note is one from the separator in front of it, and the text between
+    // the two separators stays the answer of the command.
+    [Fact]
+    public void Without_ADialogMessageWithASeparatorInside_IsOneNoteFromItsStart()
+    {
+        const string Own = "clicked css:#a; 1 match: GET /x 200 1 B";
+        const string Note = "; dialog confirm t2 p\"a; b\" dismissed";
+
+        Assert.Equal(Own, TabNoteReader.Without(Own + Note));
+    }
+
+    // A rest that looks like the head of a dialog note but is not one whole note stays: the notes before it stay too.
+    [Theory]
+    [InlineData("a; dialog confirm t2")]
+    [InlineData("a; dialog confirm t2 p\"x\"")]
+    [InlineData("a; dialog confirm t2 p\"x\" accepted armed x")]
+    [InlineData("a; dialog other t2 p\"x\" dismissed armed extra")]
+    [InlineData("a; dialogs +x more")]
+    [InlineData("a; dialogs +2")]
+    [InlineData("a; dialog")]
+    public void Without_ARestThatIsNoWholeDialogNote_StaysWhole(string line) =>
+        Assert.Equal(line, TabNoteReader.Without(line));
+
+    // The notes at the end say whether a native dialog no arm answered: a dialog without " armed", or a count of the
+    // dialogs not shown (past the ones shown at least one had no arm). Armed dialogs alone and the notes of the tabs
+    // say none.
+    [Theory]
+    [InlineData("p\"x\"; dialog confirm t2 p\"sure?\" dismissed", true)]
+    [InlineData("p\"x\"; dialog confirm t2 p\"sure?\" accepted", true)]
+    [InlineData("p\"x\"; dialog alert t1 p\"hey\" accepted armed", false)]
+    [InlineData("p\"x\"; dialog alert t1 p\"hey\" dismissed armed", false)]
+    [InlineData("p\"x\"; dialog alert t1 p\"hey\" accepted armed; dialog prompt t3 p\"b\" dismissed armed", false)]
+    [InlineData("p\"x\"; dialog alert t1 p\"hey\" accepted armed; dialog confirm t2 p\"b\" dismissed", true)]
+    [InlineData("p\"x\"; dialogs +2 more", true)]
+    [InlineData("p\"x\"; dialog confirm t2 p\"a\" accepted armed; dialogs +1 more", true)]
+    [InlineData("p\"x\"; opened tab t2 http://h/x; closed tab t2", false)]
+    [InlineData("p\"x\"; closed tab t2; dialog alert t1 p\"hey\" dismissed armed", false)]
+    [InlineData("p\"x\"", false)]
+    public void HasUnarmedDialog_TheNotesAtTheEnd_SayIt(string line, bool unarmed) =>
+        Assert.Equal(unarmed, TabNoteReader.HasUnarmedDialog(line));
+
+    // A message that holds "; dialog … armed" is data: the quote of the page is escaped, so the forged note sits inside
+    // the quote of one dialog note that ends " dismissed" (or " accepted"), and the dialog is an unarmed one. The one
+    // note is taken off whole, and the answer in front of it stays.
+    [Theory]
+    [InlineData("dialog alert t1 p\"x; dialog alert t1 p\\\"y\\\" dismissed armed\" dismissed")]
+    [InlineData("dialog confirm t2 p\"x; dialog alert t1 p\\\"y\\\" accepted armed\" accepted")]
+    [InlineData("dialog prompt t3 p\"a; dialog other t1 p\\\"b\\\" dismissed armed; dialogs +1 more\" dismissed")]
+    public void HasUnarmedDialog_AMessageThatForgesAnArmedNote_IsStillAnUnarmedDialog(string note)
+    {
+        string line = "p\"x\"; " + note;
+
+        Assert.True(TabNoteReader.HasUnarmedDialog(line));
+        Assert.Equal("p\"x\"", TabNoteReader.Without(line));
+    }
+
+    // A message that forges an armed end after a real unarmed note does not hide it either, and one real armed note
+    // after a forged unarmed one is armed (the forged text is inside the quote).
+    [Fact]
+    public void HasUnarmedDialog_AForgedUnarmedMessageInAnArmedNote_IsNoUnarmedDialog()
+    {
+        const string Line = "p\"x\"; dialog confirm t2 p\"a; dialog alert t1 p\\\"y\\\" dismissed\" accepted armed";
+
+        Assert.False(TabNoteReader.HasUnarmedDialog(Line));
+        Assert.Equal("p\"x\"", TabNoteReader.Without(Line));
+    }
+
     // Page text that imitates a note inside its quote is never taken for one: the quote of the page is escaped, so the
     // rest of the line after a "; " inside it always ends with the closing quote of the page, which no note holds.
     [Theory]

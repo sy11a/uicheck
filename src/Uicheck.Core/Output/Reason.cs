@@ -47,6 +47,10 @@ public static class Reason
     internal const string Count = "count";
     internal const string Exit = "exit";
 
+    // A native dialog of the page that no arm answered came while the step ran (prediction: the
+    // page's own behaviour, whatever else the step expected).
+    internal const string Dialog = "dialog";
+
     // The word of words the host refused (caller).
     internal const string Usage = "usage";
 
@@ -111,6 +115,7 @@ public static class Reason
         new("judge stale", ReasonMatch.Producer, Exit: null, Stale, ReasonClass.Prediction, CheckOnly: false),
         new("judge count", ReasonMatch.Producer, Exit: null, Count, ReasonClass.Prediction, CheckOnly: false),
         new("judge exit", ReasonMatch.Producer, Exit: null, Exit, ReasonClass.Prediction, CheckOnly: false),
+        new("runner unarmed dialog", ReasonMatch.Producer, Exit: null, Dialog, ReasonClass.Prediction, CheckOnly: false),
     ];
 
     /// <summary>

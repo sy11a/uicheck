@@ -262,6 +262,11 @@ internal static class CacheClear
         // As after a mark: the next mark is given, never the mark 0 again, and the tables
         // start again at it. The refs belong to the old page.
         session.ResetRefs();
+
+        // As after a restart: the arm of the next native dialog was set for the pages that
+        // are gone. The dialogs that came are still said.
+        session.Dialogs.Disarm();
+
         _ = session.NextMark();
         fresh.Reset();
     }

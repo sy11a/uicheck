@@ -8,7 +8,8 @@ using Uicheck.Core.Sites;
 namespace Uicheck.Core.Browser;
 
 /// <summary>
-/// What the answers say of the tabs: the notes at the end of an answer, the answer of a command
+/// What the answers say of the tabs: the notes at the end of an answer (the tabs, then the
+/// native dialogs of the session, whose messages are quoted page text), the answer of a command
 /// whose current tab went, and the URL of a tab as an answer shows it. The URL of a tab is text
 /// of the page: it shows as a reopen shows it (the origin, quoted unless it is the origin of the
 /// site, and the path without its query, its fragment and its matrix parameters, quoted when it
@@ -21,6 +22,11 @@ internal static class TabAnswers
     /// The most notes an answer shows; the rest are counted.
     /// </summary>
     internal const int ShownNotes = 8;
+
+    /// <summary>
+    /// The most notes of native dialogs an answer shows; the rest are counted.
+    /// </summary>
+    internal const int ShownDialogs = 3;
 
     // The page of the browser that loads nothing: the one URL of no site shown as it is.
     private const string Blank = "about:blank";
@@ -80,9 +86,49 @@ internal static class TabAnswers
         return Ended(session, answer, notes, command);
     }
 
-    // The notes of the tabs since the last answer, each after "; ", taken once; null when there
-    // are none (see WithNotesAsync).
+    // The notes of the tabs since the last answer, then the notes of the native dialogs, each
+    // after "; ", taken once; null when there are none (see WithNotesAsync).
     private static async Task<string?> NotesAsync(
+        HostSession session,
+        Answer answer,
+        bool gesture,
+        CancellationToken cancellationToken)
+    {
+        string? tabs = await TabNotesAsync(session, answer, gesture, cancellationToken).ConfigureAwait(false);
+        string? dialogs = DialogNotes(session);
+        return tabs is null && dialogs is null ? null : tabs + dialogs;
+    }
+
+    // The notes of the native dialogs since the last answer, each after "; ", taken once: at most
+    // ShownDialogs, then the count of the rest. Null when none came.
+    private static string? DialogNotes(HostSession session)
+    {
+        (IReadOnlyList<DialogNote> notes, int dropped) = session.Dialogs.TakeNotes();
+        if (notes.Count is 0 && dropped is 0)
+        {
+            return null;
+        }
+
+        StringBuilder text = new();
+        int shown = Math.Min(notes.Count, ShownDialogs);
+        for (int index = 0; index < shown; index++)
+        {
+            DialogNote note = notes[index];
+            _ = text.Append("; dialog ").Append(note.Type).Append(' ').Append(note.Tab).Append(' ').Append(note.Message)
+                .Append(note.Accepted ? " accepted" : " dismissed").Append(note.Armed ? " armed" : string.Empty);
+        }
+
+        int more = dropped + notes.Count - shown;
+        if (more > 0)
+        {
+            _ = text.Append(CultureInfo.InvariantCulture, $"; dialogs +{more} more");
+        }
+
+        return text.ToString();
+    }
+
+    // The notes of the tabs since the last answer (see NotesAsync); null when there are none.
+    private static async Task<string?> TabNotesAsync(
         HostSession session,
         Answer answer,
         bool gesture,

@@ -57,9 +57,10 @@ internal sealed class CheckRouteRun
                 continue;
             }
 
-            // The open of a reopen is no read of the fact: its non-pass is a miss.
+            // The open of a reopen is no read of the fact: its non-pass is a miss. So is a step
+            // that met a native dialog no arm answered: the page did something else meanwhile.
             return record.Status is StepStatus.Fail && record.Step.IsRead
-                && Reason.ClassOf(record.Why) is ReasonClass.Prediction && WasRead(record)
+                && Reason.ClassOf(record.Why) is ReasonClass.Prediction && record.Why is not Reason.Dialog && WasRead(record)
                 ? CheckContract.RouteDiffer
                 : CheckContract.RouteMissed;
         }

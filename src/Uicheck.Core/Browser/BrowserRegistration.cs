@@ -31,6 +31,7 @@ public static class BrowserRegistration
             new TabsCommand(browser),
             new FrameCommand(browser),
             new FramesCommand(browser),
+            new DialogCommand(browser),
             new NetCommand(browser),
             new ErrorsCommand(browser),
             new CacheCommand(browser),

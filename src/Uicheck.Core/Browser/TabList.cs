@@ -533,8 +533,10 @@ public sealed partial class TabList
         Retire(victim);
     }
 
-    // Wires the events of the page of a tab: the net table, the URL of the main frame and its
-    // end (its errors come from the context, see Watch). A page whose URL came before the wiring (a page the site opened is
+    // Wires the events of the page of a tab: the net table, the URL of the main frame, its native
+    // dialogs and its end (its errors come from the context, see Watch). A page the core made is
+    // wired before it navigates, a page of the site on the thread of the events as it is
+    // reported, so a dialog of the page always meets the handler. A page whose URL came before the wiring (a page the site opened is
     // reported once its first document committed) keeps that URL; a page that closed before
     // the wiring is gone at once.
     private void Wire(Tab tab)
@@ -544,6 +546,10 @@ public sealed partial class TabList
         page.FrameNavigated += (_, frame) => Navigated(tab, frame);
         page.Close += (_, _) => Gone(tab, crashed: false);
         page.Crash += (_, _) => Gone(tab, crashed: true);
+        if (_hooks.Dialog is { } dialogged)
+        {
+            page.Dialog += (_, dialog) => Dialogged(dialogged, tab, dialog);
+        }
         if (Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url) && IsPageUrl(url))
         {
             lock (_gate)
@@ -558,6 +564,27 @@ public sealed partial class TabList
         }
 
         Gone(tab, crashed: false);
+    }
+
+    // A page of a tab raised a native dialog: the hook answers it. A handler of an event never
+    // throws: a hook that failed leaves the dialog dismissed, never open.
+    private static void Dialogged(Action<Tab, IDialog> hook, Tab tab, IDialog dialog)
+    {
+        try
+        {
+            hook(tab, dialog);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            try
+            {
+                HandOver.Observe(dialog.DismissAsync());
+            }
+            catch (PlaywrightException)
+            {
+                // The dialog is closed already.
+            }
+        }
     }
 
     // The main frame of a page and its URL without the fragment, read outside the gate; a null

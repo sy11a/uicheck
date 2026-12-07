@@ -1,5 +1,6 @@
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
+using Uicheck.Core.Park;
 
 namespace Uicheck.Core.Plan;
 
@@ -13,6 +14,9 @@ public sealed class PlanRunner
 {
     private readonly CompiledPlan _plan;
     private readonly IPlanHost _host;
+
+    // The want of a step whose answer said a native dialog no arm answered.
+    private const string NoDialog = "no dialog";
 
     // The answer of TopAsync when the run was stopped from outside while the host was asked.
     private static readonly HostReply _stoppedTop = new(Reason.Stopped, (int)ExitCode.Timeout);
@@ -33,6 +37,27 @@ public sealed class PlanRunner
     private long _pausedTicks;
     private bool _inShot;
     private bool _restartPending;
+
+    // A native dialog no arm answered that a shot of a check met: the next step meets it.
+    private bool _dialogPending;
+
+    // The arm a plan dialog step set may still be on the session: it covers the run of the step
+    // that follows it (never the run of a shot); it is gone when that run ends, whatever its
+    // verdict, and one still set at the end of the main phases or of the run is dropped there.
+    private bool _planArm;
+
+    // The site of the run went away in a step (exit 3), not a stop from outside: its host holds no
+    // arm, and no drop is sent to it (a send could start a new host or browser).
+    private bool _hostLost;
+
+    // The polls of the step being sent and the exit code of its last send (below 0 when none came
+    // back): what the end of a step's run reads, however the send loop ended.
+    private int _sentPolls;
+    private int _sentCode = -1;
+
+    // The time a drop of a plan arm may take: its own, never the run's, so a stop of the run still
+    // drops the arm and a host that vanished cannot hang the stop.
+    private static readonly TimeSpan _dropTime = TimeSpan.FromSeconds(5);
 
     private PlanRunner(CompiledPlan plan, IPlanHost host, TimeProvider time, IAskStore? asks)
     {
@@ -80,6 +105,32 @@ public sealed class PlanRunner
         ArgumentNullException.ThrowIfNull(time);
 
         PlanRunner runner = new(plan, host, time, asks) { _afterStep = afterStep };
+        long start;
+        try
+        {
+            start = await runner.PhasesAsync(afterMain, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // The end of the run, however it ends (a stop from outside, a failure nobody foresaw):
+            // a plan arm still set (a dialog step of the evidence or the cleanup whose step never
+            // ran, or one a stop left) is dropped here.
+            await runner.DropPlanArmAsync("run").ConfigureAwait(false);
+        }
+
+        return new PlanRunResult(
+            plan, runner._records, runner._warnings, runner._build, (long)time.GetElapsedTime(start).TotalMilliseconds);
+    }
+
+    // The phases of a run: main, the shots after it, afterMain, evidence, cleanup. Answers the
+    // timestamp the run's time counts from.
+    private async Task<long> PhasesAsync(
+        Func<PlanRunner, IReadOnlyList<StepRecord>, CancellationToken, Task>? afterMain,
+        CancellationToken cancellationToken)
+    {
+        PlanRunner runner = this;
+        CompiledPlan plan = _plan;
+        TimeProvider time = _time;
 
         // A run from its first step starts at the main frame of the current tab; a resumed run
         // (--from) goes on in the tab and the frame the session is in.
@@ -94,6 +145,10 @@ public sealed class PlanRunner
         {
             await runner.NotTopAsync(notTop, cancellationToken).ConfigureAwait(false);
         }
+
+        // The main phases are over: a plan arm still set (the step it covers never ran) is
+        // dropped here, so no second route of a check meets it.
+        await runner.DropPlanArmAsync("main").ConfigureAwait(false);
 
         await runner.AfterStepAsync(record: null, cancellationToken).ConfigureAwait(false);
 
@@ -121,8 +176,7 @@ public sealed class PlanRunner
             runner._records.AddRange(plan.Cleanup.Select(step => StepRecord.Skipped(step, Reason.NoPass)));
         }
 
-        return new PlanRunResult(
-            plan, runner._records, runner._warnings, runner._build, (long)time.GetElapsedTime(start).TotalMilliseconds);
+        return start;
     }
 
     // The steps of the main phases: pre (not on a resume), then steps from the resumed one.
@@ -465,8 +519,59 @@ public sealed class PlanRunner
     }
 
     // One step: sent, judged, and for a read with within_s tried again every 250 ms until it
-    // matches, the site goes away, or its time or the run's time is up.
+    // matches, the site goes away, or its time or the run's time is up. The run of the step is
+    // what the arm of a plan dialog step before it covers (never the run of a shot): whatever
+    // its verdict, the arm is gone when the run ends. A run stopped from outside, or a step whose
+    // send or judgement failed in a way nobody foresaw, leaves no arm behind either.
     private async Task<StepRecord> StepAsync(PlanStep step, long deadline, CancellationToken cancellationToken)
+    {
+        bool covered = !_inShot && _planArm;
+        bool finished = false;
+        _sentPolls = 0;
+        _sentCode = -1;
+        try
+        {
+            StepRecord record = await StepSentAsync(step, deadline, cancellationToken).ConfigureAwait(false);
+            finished = true;
+            return record;
+        }
+        finally
+        {
+            // The end of the run of the step: a dialog step leaves the arm it set to the step that
+            // follows (a send with no reply may have set it), and the step a plan arm covered
+            // leaves no arm behind.
+            bool drop = false;
+            if (step.Command is "dialog")
+            {
+                _planArm = _sentPolls > 0 && _sentCode is (int)ExitCode.Ok or < 0;
+            }
+            else if (covered)
+            {
+                _planArm = false;
+                drop = true;
+            }
+
+            // A stop of the run or a failure of the step: nothing follows that the arm covers.
+            if (_planArm && (!finished || cancellationToken.IsCancellationRequested))
+            {
+                _planArm = false;
+                drop = true;
+            }
+
+            if (drop && await DropArmAsync().ConfigureAwait(false) is { } dropped)
+            {
+                _ = AnswerReading.Own(dropped.Line, out bool restarted);
+                _restartPending |= restarted;
+                _dialogPending |= TabNoteReader.HasUnarmedDialog(dropped.Line);
+            }
+        }
+    }
+
+    // One step sent and judged: for a read with within_s, tried again every 250 ms until it
+    // matches, the site goes away, or its time or the run's time is up. The polls the step took
+    // and the exit code of its last send (below 0 when none came back) are kept in _sentPolls and
+    // _sentCode as they go, so the end of the step reads them however the loop ended.
+    private async Task<StepRecord> StepSentAsync(PlanStep step, long deadline, CancellationToken cancellationToken)
     {
         long start = _time.GetTimestamp();
         TimeSpan within = TimeSpan.FromSeconds(step.Expect.WithinSeconds ?? 0);
@@ -478,7 +583,10 @@ public sealed class PlanRunner
             try
             {
                 polls++;
+                _sentPolls = polls;
+                _sentCode = -1;
                 reply = await _host.SendAsync(step.Command, step.Args, cancellationToken).ConfigureAwait(false);
+                _sentCode = reply.Code;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -499,8 +607,9 @@ public sealed class PlanRunner
                 return Record(step, StepVerdict.Error(Reason.Judge), reply, reply.Line, start, polls, ranOut: false);
             }
 
+            // A dialog the answer said is said once: a read tried again would no longer see it.
             bool retries = verdict.Status is not StepStatus.Pass && step.Expect.WithinSeconds is not null
-                && reply.Code is not (int)ExitCode.Unavailable && verdict.Why is not Reason.Restart;
+                && reply.Code is not (int)ExitCode.Unavailable && verdict.Why is not (Reason.Restart or Reason.Dialog);
             bool inTime = _time.GetElapsedTime(start) + retry <= within;
             bool again = retries && inTime && _time.GetTimestamp() + Ticks(retry) < deadline;
             if (!again)
@@ -518,6 +627,57 @@ public sealed class PlanRunner
                 return Interrupted(step, start, polls);
             }
         }
+    }
+
+    // The arm the run of a plan set is taken away: the session's dialogs are disarmed, and a
+    // dialog or a restart that came since the answer before it (their notes ride the answer of the
+    // drop) is the caller's to read. The send never starts a host (the senders of the executable
+    // send dialog disarm with no start) and has its own short time, never the run's token: a stop
+    // of the run still drops, and a host that vanished cannot hang it. A site the run lost (exit 3)
+    // holds no arm and is sent nothing. Best effort: a host that could not take it drops nothing.
+    private async Task<HostReply?> DropArmAsync()
+    {
+        if (_hostLost)
+        {
+            return null;
+        }
+
+        using CancellationTokenSource own = new(_dropTime, _time);
+        try
+        {
+            return await _host.SendAsync("dialog", ["disarm"], own.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    // The backstop drop of a plan arm still set: at the end of the main phases ("main") and at the
+    // end of the run ("run"), so no arm the plan set outlives the step it covers. A restart its
+    // answer says is the next step's to meet; a native dialog no arm answered that its answer says
+    // is a warning of the run.
+    private async Task DropPlanArmAsync(string where)
+    {
+        if (!_planArm)
+        {
+            return;
+        }
+
+        _planArm = false;
+        if (await DropArmAsync().ConfigureAwait(false) is not { } dropped)
+        {
+            return;
+        }
+
+        _ = AnswerReading.Own(dropped.Line, out bool restarted);
+        _restartPending |= restarted;
+        if (!TabNoteReader.HasUnarmedDialog(dropped.Line))
+        {
+            return;
+        }
+
+        _warnings.Add("dialog unarmed at end of " + where);
     }
 
     // The record of a step the run was stopped in from outside: nothing more runs, the result is
@@ -542,20 +702,26 @@ public sealed class PlanRunner
     // The verdict of one reply: a restart of the browser after a mark of this run is an error that
     // stops the run (its marks are lost), as is any restart in the run of a check whose main steps
     // switch a tab or a frame (its tabs are renumbered and at their top); otherwise it is a warning.
+    // A native dialog no arm answered, said by the notes of the answer, makes the step a fail
+    // (Dialogged); the notes themselves are never judged as the answer.
     private StepVerdict Verdict(PlanStep step, HostReply reply, out string line)
     {
         line = AnswerReading.Own(reply.Line, out bool restarted);
+        bool dialog = TabNoteReader.HasUnarmedDialog(reply.Line);
 
-        // A restart a shot of a check met is the next step's to meet, as if no shot had run: the
-        // shot never changes what the run judges.
+        // A restart or a dialog a shot of a check met is the next step's to meet, as if no shot had
+        // run: the shot never changes what the run judges.
         if (_inShot)
         {
             _restartPending |= restarted;
+            _dialogPending |= dialog;
             return StepJudge.Judge(step, reply.Code, line, _plan.InCheck);
         }
 
         restarted |= _restartPending;
         _restartPending = false;
+        dialog |= _dialogPending;
+        _dialogPending = false;
         if (restarted && (_markTaken || _scoped))
         {
             return StepVerdict.Error(Reason.Restart);
@@ -566,8 +732,15 @@ public sealed class PlanRunner
             _warnings.Add("restarted at " + step.Id);
         }
 
-        return StepJudge.Judge(step, reply.Code, line, _plan.InCheck);
+        StepVerdict verdict = StepJudge.Judge(step, reply.Code, line, _plan.InCheck);
+        return dialog ? Dialogged(verdict) : verdict;
     }
+
+    // The verdict of a step whose answer said a native dialog no arm answered: a fail with the why
+    // dialog, whatever else the step expected (the page did what the step did not foresee). An
+    // error stays the error it is: exit 3 and 4 decide how the run goes on.
+    private static StepVerdict Dialogged(StepVerdict verdict) =>
+        verdict.Status is StepStatus.Error ? verdict : StepVerdict.Fail(Reason.Dialog, NoDialog);
 
     // The record of a step that ran, and what it tells the rest of the run.
     private StepRecord Record(
@@ -580,6 +753,7 @@ public sealed class PlanRunner
         if (siteError && !_inShot)
         {
             _siteGone = true;
+            _hostLost = true;
         }
 
         if (verdict.Status is StepStatus.Pass && step.Command is "mark")

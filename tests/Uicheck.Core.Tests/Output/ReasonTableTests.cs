@@ -37,6 +37,7 @@ public sealed class ReasonTableTests
         ["stale"] = ReasonClass.Prediction,
         ["count"] = ReasonClass.Prediction,
         ["exit"] = ReasonClass.Prediction,
+        ["dialog"] = ReasonClass.Prediction,
         ["usage"] = ReasonClass.Caller,
     };
 

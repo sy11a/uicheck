@@ -15,6 +15,10 @@ internal class FakeContext : DispatchProxy
     // The making of the page the context makes when the core asks for one (NewPageAsync); null: the context makes none.
     public FakeMaking? NewPage { get; set; }
 
+    // The pages the context makes when the core asks for one (NewPageAsync), one per call (a probe makes its own, next
+    // to the page of the session); null: NewPage, the one making, answers.
+    public Func<FakePage>? NewPages { get; set; }
+
     public static FakeContext Make()
     {
         IBrowserContext proxy = Create<IBrowserContext, FakeContext>();
@@ -61,9 +65,39 @@ internal class FakeContext : DispatchProxy
         }
 
         string name = targetMethod.Name;
+        if (name is "NewPageAsync" && NewPages is { } pages)
+        {
+            return FakeMaking.Done(pages());
+        }
+
         if (name is "NewPageAsync" && NewPage is { } making)
         {
             return making.Ask();
+        }
+
+        if (name is "CloseAsync")
+        {
+            return Task.CompletedTask;
+        }
+
+        // The context of a browser a test does not name: no browser (the clear of the cache takes it for chromium), and a
+        // session of the protocol that takes every call and detaches.
+        if (name is "get_Browser")
+        {
+            return null;
+        }
+
+        if (name is "StorageStateAsync")
+        {
+            return Task.FromResult("{}");
+        }
+
+        if (name is "NewCDPSessionAsync")
+        {
+            (ICDPSession cdp, FakeBag bag) = FakeBag.Make<ICDPSession>();
+            _ = bag.On("SendAsync", () => Task.FromResult<System.Text.Json.JsonElement?>(null))
+                .On("DetachAsync", () => Task.CompletedTask);
+            return Task.FromResult(cdp);
         }
 
         if (!name.StartsWith("add_", StringComparison.Ordinal))
