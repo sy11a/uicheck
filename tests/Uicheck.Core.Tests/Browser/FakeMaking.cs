@@ -10,6 +10,7 @@ internal sealed class FakeMaking
     private static readonly Type _page = Type.GetType("Microsoft.Playwright.IPage, Microsoft.Playwright", throwOnError: true)!;
 
     private readonly object _source;
+    private int _asks;
 
     public FakeMaking()
     {
@@ -20,6 +21,20 @@ internal sealed class FakeMaking
 
     // The task of the making, as NewPageAsync gives it.
     public object Task { get; }
+
+    // What the test does when the core asks for the making, before the fake context gives its task (null: nothing).
+    public Action? Asked { get; set; }
+
+    // How many times the core asked for the making.
+    public int Asks => Volatile.Read(ref _asks);
+
+    // The core asks for the making: counted, the test's hook runs, and the task of the making is given.
+    public object Ask()
+    {
+        _ = Interlocked.Increment(ref _asks);
+        Asked?.Invoke();
+        return Task;
+    }
 
     // The making ends with the page.
     public void Complete(FakePage page) =>

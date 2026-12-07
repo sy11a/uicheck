@@ -178,20 +178,26 @@ public sealed class LoginProbeBoundTests
     }
 
     // The command stops while the page is being made: the wait ends at once with the stop, and the page that comes
-    // after it is let go.
+    // after it is let go. The stop is armed once the making was asked for, so it always falls inside the wait.
     [Fact(Timeout = Limit)]
     public async Task Check_StoppedWhileThePageIsMade_EndsAtOnceAndTheLatePageIsLetGoAsync()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         (FakeContext context, FakeMaking making) = Context(page: null);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Stopwatch watch = Stopwatch.StartNew();
-        stop.CancelAfter(_stopAfter);
+        Stopwatch watch = new();
+        making.Asked = () =>
+        {
+            watch.Start();
+            stop.CancelAfter(_stopAfter);
+        };
 
         _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await LoginProbe.CheckAsync(context.Context, _profile, _wait, stop.Token));
 
         TimeSpan took = watch.Elapsed;
+        // A probe that never asked for the making fails here instead of waiting for a let-go that never comes.
+        Assert.Equal(1, making.Asks);
         ProbePage late = ProbePage.Make();
         making.Complete(late.Fake);
         await late.LetGo.Task.WaitAsync(ct);

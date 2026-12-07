@@ -63,7 +63,7 @@ internal class FakeContext : DispatchProxy
         string name = targetMethod.Name;
         if (name is "NewPageAsync" && NewPage is { } making)
         {
-            return making.Task;
+            return making.Ask();
         }
 
         if (!name.StartsWith("add_", StringComparison.Ordinal))

@@ -149,25 +149,26 @@ public sealed class SiteLoginBoundTests : IDisposable
     }
 
     // The command stops while the context is being made: the stop goes up at once, the browser is closed and the
-    // driver ended.
+    // driver ended. The stop is armed once the making of the context was asked for, so it always falls inside the wait.
     [Fact(Timeout = Limit)]
     public async Task Check_StoppedWhileTheContextIsMade_EndsAtOnceAsync()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         HostPaths paths = Saved();
         HeldCall making = HeldCall.Of<IBrowserContext>();
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Stopwatch watch = new();
         int asked = 0;
         FakeDriver driver = new()
         {
             NewContext = () =>
             {
                 _ = Interlocked.Increment(ref asked);
+                watch.Start();
+                stop.CancelAfter(_stopAfter);
                 return making.Task;
             },
         };
-        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Stopwatch watch = Stopwatch.StartNew();
-        stop.CancelAfter(_stopAfter);
 
         _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await SiteLogin.CheckAsync(_profile, paths, _wait, driver.Start, stop.Token));
