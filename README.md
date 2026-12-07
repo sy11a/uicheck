@@ -17,7 +17,8 @@ and their answers ([reference](docs/reference.md)).
   map from `/ui/wrappers/<ScreenID>`, fields by `View.Field`, server-cache checks.
 - **`Uicheck.Testing`**: the NuGet package that parked tests build on.
 
-Status: v0.2.2. `uicheck plan run` executes a compiled plan (`uicheck-plan/1` -> `uicheck-result/1`, with an ask
+Status: v0.3.0. `uicheck dialog` arms the answer of the next native dialog (an unarmed one is dismissed and said
+by the next answer); `uicheck plan run` executes a compiled plan (`uicheck-plan/1` -> `uicheck-result/1`, with an ask
 queue); `uicheck check run` wraps a plan in attempts, a write guard and a second route and answers one verdict
 (`uicheck-check/1` -> `uicheck-verdict/1`); `uicheck check report` prints it for a person. Checked against Acumatica
 2026 R2 (Modern UI). The file formats, the site profile and the reason words are in
