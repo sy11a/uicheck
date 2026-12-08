@@ -1345,6 +1345,81 @@ element are both visible.
 
 Two widgets of one caption are ambiguous even when one of them is not shown; the `#<GUID>` form names one of them.
 
+### The candidates table: the base, the overlay of the site, and the stale note
+
+The reads of the layer compose what they look for from a table of candidates: the container a screen is built on,
+the element of a widget, the tables, rows and cells of a grid, the loader, the empty message, the counter and the
+tabs. The table is the base that ships with the layer, and an overlay of the site on top of it.
+
+The base ships as `AcuuiCandidates.json`, embedded in the `Uicheck.Acuui` assembly, with the contract
+`uicheck-candidates/1`. It carries one capability per concern: `screen-ready`, `dashboard-ready`, `widgets`,
+`widget-content`, `grids`, `loading`, `empty`, `counter`, `tabs`. Each capability holds `rows`; each row has an
+`id` (1-64 characters of `a-z`, `0-9` and `-`) and exactly one payload, a `selector` (a CSS selector, 1-256
+printable ASCII characters) or a `prefix` (a literal prefix, 1-64 printable ASCII characters):
+
+```json
+{
+  "contract": "uicheck-candidates/1",
+  "capabilities": {
+    "grids": {
+      "rows": [
+        { "id": "data-row", "selector": "tr[data-index]", "builds": ["3f9a"] }
+      ]
+    }
+  }
+}
+```
+
+The overlay of the site is `<config-dir>/<site>.candidates.json`, where `<site>` is the site's name as its profile
+in `sites.json` carries it and `<config-dir>` is the config directory (see [Where files live](#where-files-live)).
+It has the format and the contract of the base. It is read fresh for every command (the dashboard's ready wait
+reads it again on every round of the wait) and never kept across commands; a site with no overlay file reads the
+base alone, which is not an error.
+
+The merge is per capability: a row of the overlay whose `id` names a row of the base takes its place with its own
+`builds`; a row with an `id` of its own is added at the end of the capability's rows; no row of the base is
+removed; the capabilities of the overlay carry the same names as the base's, and a capability name that is not
+one of them is refused at load. An overlay row pinned to `builds` leaves the read with no row of that id on every
+other build, and the base row does not stand in for it: those reads then say `; candidates stale <capability>`.
+
+A row may pin `builds`: a non-empty array of build prefixes, each 1-64 printable ASCII characters. The row holds
+only for a page whose scanned build string starts with one of its prefixes, compared case-sensitive; a row without
+`builds` holds for every build. A page's build is the one its marker read scanned, kept for that page and that
+screen. The scanned build string is the hexadecimal hash of the screen's bundle in its file name
+(`/Scripts/Screens/<screen>.<hash>.bundle.js`), so a prefix in `builds` is a prefix of that hash. A page with no
+marker (the dashboard page), a page whose build was never read, and one that moved to another screen since, have
+an unknown build: no row pinned to `builds` holds for them.
+
+A candidates file that does not load refuses the command (exit 2, why `usage`) with one line naming the file, the
+reason and the line, as a `sites.json` refusal does: `lab.candidates.json: unknown property 'x' (line 4)`. A file
+that cannot be read at all is refused as `lab.candidates.json: the file could not be read`. Comments and trailing
+commas are taken, as in `sites.json`; a byte order mark is ignored.
+
+| Refused at load | Exit | Why (`check run`) |
+|---|---|---|
+| Not valid JSON (an empty file too), or tokens after the object | 2 | `usage` |
+| A wrong or missing `contract` | 2 | `usage` |
+| A value of the wrong type, or a missing `capabilities`, `rows` or `id` | 2 | `usage` |
+| An unknown property or capability, or a property, capability or row id named twice | 2 | `usage` |
+| A row with neither or both of `selector` and `prefix` | 2 | `usage` |
+| A payload key present with a null value | 2 | `usage` |
+| An `id` that is not 1-64 characters of `a-z`, `0-9` and `-`, or a payload or build prefix that is empty, too long or not printable ASCII | 2 | `usage` |
+| `builds` that is not a non-empty array of prefixes | 2 | `usage` |
+| A row whose kind does not fit what the layer composes from its capability and id: `widget-element` (of `widgets`) and `type-token` (of `widget-content`) take a prefix; every other id the layer composes (for example `screen-container`, `grid-element`, `data-row`) takes a selector; the `data-row` row of `grids` also ends in `]` and names an attribute without a value, for the read writes the row's place into it | 2 | `usage` |
+
+A broken overlay refuses every command whose read takes the table on a screen or dashboard page of the site —
+`open`, `find`, `get`, `set`, `act`, `press`, `shot`, `tree` — also when the refusal surfaces during the ready
+wait. (A command on a page off the site never loads the table, so it is not refused.)
+
+When a read needs a row the table of that read does not hold, the answer gains one note per capability, in the
+order the reads consume them: `; candidates stale <capability>`. The note reaches the answers of the ready wait of
+a screen or a dashboard (`screen not ready: ...`), of a widget address's answers that carry a line (the text
+answer of `get`, and the `screen not ready:`, `not found:`, `not shown:` and `widget rows not read yet:` answers;
+the element a widget address resolves to for other commands carries no note), of the reads of rows, of
+grid cell addresses (`not found:`, `column not shown:`, `no value element in`), and of the answers about tabs
+(`<n> grids in tab ...`, an ambiguous tab). When every row the reads need covers the build, the answers are as
+before and no note appears.
+
 ## 11. Worked examples
 
 ### A site profile with `build`
