@@ -96,6 +96,7 @@ keeps the browser warm until `uicheck stop`. Each answer is one line. Exit codes
 | `cache` (`cache clear`) | `build=... page=... stale=yes|no ...` |
 | `shot <addr>`, `diff-shot <a.png> <b.png>` | one element's PNG / a pixel diff |
 | `map <ScreenID>` (acuui) | the screen's views and fields |
+| `candidates list\|get\|add\|patch` (client-side, no host) | the table's capabilities, one capability's rows with base/overlay origin, one row / `candidates row added\|patched: <capability> <id>` |
 | `more <seq> [--from n]` | the lines of a spilled long answer |
 | `do <step> ...` | several steps in one call, one line each |
 | `plan run <file> [--from <step>] [--ctrf <path>]` | one summary line for a compiled plan; details in its result file |

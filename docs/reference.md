@@ -1423,6 +1423,44 @@ grid cell addresses (`not found:`, `column not shown:`, `no value element in`), 
 (`<n> grids in tab ...`, an ambiguous tab). When every row the reads need covers the build, the answers are as
 before and no note appears.
 
+### The config commands: list, get, add, patch
+
+The table answers config commands in the client itself, with no host and no browser, so that an agent session promotes a
+fact row with one command and the whole config never reaches a session:
+`uicheck candidates [--site <site>] list [<capability>]`,
+`uicheck candidates [--site <site>] get <capability> <id>`,
+`uicheck candidates [--site <site>] add <capability> <id> (selector=|prefix=)<value> [builds <p1,p2>]`, and `patch` with
+the arguments of `add`.
+
+`candidates list` answers `candidates capabilities <n>: <name>, ...` — the nine names of the base, in its order.
+`candidates list <capability>` answers `candidates rows <capability> <n>: <id> (base), <id> (overlay), ...`: the rows
+after the merge, each with the place it comes from; a capability with no rows answers `candidates rows none:
+<capability>`. `candidates get <capability> <id>` answers `candidates row <capability> <id>: selector <css>` or
+`prefix <text>`, then ` builds <p1,p2>` or ` every build`, then ` (base)` or ` (overlay)`.
+
+`candidates add` writes one row into the overlay — creating the file with the contract `uicheck-candidates/1` and the one
+row when there is none — and answers `candidates row added: <capability> <id>`. The id must not exist in the capability
+after the merge: when it does, the answer is `candidates row exists: <capability> <id> (patch it)` (exit 2, why `usage`).
+`candidates patch` replaces the payload and the builds of an existing row and answers `candidates row patched:
+<capability> <id>`; a patched row of the base is written into the overlay, where the merge rule of the table puts it in
+the base row's place. An id that exists nowhere answers `no candidates row: <capability> <id>` (exit 1).
+
+Every write re-validates the whole resulting file through the schema reader before an atomic move takes its place; a
+refusal of that read leaves the old file as it is and answers its refusal line, as a load refusal does (exit 2, why
+`usage`). A write normalizes the file: the JSON comes out pretty-printed in the reader's order, so comments and trailing
+commas of a hand-edited file are dropped on the first write. The commands never filter by build: the `builds` pins are
+shown as data, and whether a row covers the build of a page stays a question of the page's reads.
+
+A wrong argument shape answers the usage line of its subcommand, and a capability name the table does not carry adds its
+names to it (exit 2, why `usage`): `usage: uicheck candidates [--site <site>] list [<capability>]`,
+`usage: uicheck candidates [--site <site>] get <capability> <id>`,
+`usage: uicheck candidates [--site <site>] add <capability> <id> (selector=|prefix=)<value> [builds <p1,p2>]`,
+`usage: uicheck candidates [--site <site>] patch <capability> <id> (selector=|prefix=)<value> [builds <p1,p2>]`; bare
+`candidates` and a subcommand it does not take answer the family's line
+`usage: uicheck candidates [--site <site>] list [<capability>] | get <capability> <id> | add|patch <capability> <id>
+(selector=|prefix=)<value> [builds <p1,p2>]`. No sites.json, a `sites.json` that does not load, an unknown site or no
+home directory answers the environment words `login` answers (exit 3).
+
 ## 11. Worked examples
 
 ### A site profile with `build`
