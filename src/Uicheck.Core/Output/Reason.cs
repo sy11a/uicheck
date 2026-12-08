@@ -75,6 +75,7 @@ public static class Reason
 
         // The environment, until a human acts.
         new("login expired: ", ReasonMatch.Prefix, (int)ExitCode.Unavailable, Login, ReasonClass.EnvTerminal, CheckOnly: true),
+        new("login renewed: ", ReasonMatch.Prefix, (int)ExitCode.Unavailable, Login, ReasonClass.EnvTerminal, CheckOnly: true),
         new("login state refused: ", ReasonMatch.Prefix, (int)ExitCode.Unavailable, Login, ReasonClass.EnvTerminal, CheckOnly: true),
         new("no profile for site ", ReasonMatch.Prefix, (int)ExitCode.Unavailable, Setup, ReasonClass.EnvTerminal, CheckOnly: true),
         new("browser not installed", ReasonMatch.Prefix, (int)ExitCode.Unavailable, Setup, ReasonClass.EnvTerminal, CheckOnly: true),

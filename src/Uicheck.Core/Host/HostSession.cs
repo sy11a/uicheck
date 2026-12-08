@@ -90,6 +90,13 @@ public sealed class HostSession
     internal string? NotReopened { get; set; }
 
     /// <summary>
+    /// The text of the file of the state of the login as the last open from the file read it;
+    /// null until such an open. A carried open (the swap of a cache clear) keeps the record, and
+    /// the record survives the swaps of the browser of the session with the session.
+    /// </summary>
+    internal string? StateText { get; set; }
+
+    /// <summary>
     /// Tells whether the end command took the session out of its host: a request that got it
     /// before and waited for the queue takes the session of its name anew. It is set under the
     /// gate of the sessions inside the queue of the host and read inside the queue: the queue

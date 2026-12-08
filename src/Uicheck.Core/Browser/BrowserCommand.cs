@@ -521,7 +521,10 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
 
         if (expired is not null)
         {
-            return expired;
+            // A lost login whose file of the state holds other text than the session recorded answers the
+            // renewed login; every other answer of the probe stands.
+            StorageStateUse use = StorageState.TryOpenForUse(session.Context.Paths);
+            return LoginProbe.RenewedOrProbe(expired, use, session.StateText);
         }
 
         session.NoteProbe(now);

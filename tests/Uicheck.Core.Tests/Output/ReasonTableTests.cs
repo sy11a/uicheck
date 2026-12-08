@@ -120,6 +120,8 @@ public sealed class ReasonTableTests
     [InlineData("screen not ready: SO301000", 4, true, "not-ready")]
     [InlineData("login expired: run uicheck login lab", 3, false, "site")]
     [InlineData("login expired: run uicheck login lab", 3, true, "login")]
+    [InlineData("login renewed: rerun after uicheck stop", 3, false, "site")]
+    [InlineData("login renewed: rerun after uicheck stop", 3, true, "login")]
     [InlineData("no profile for site lab", 3, true, "setup")]
     [InlineData("unknown ref: e7", 2, false, "usage")]
     [InlineData("unknown ref: e7", 2, true, "stale-ref")]
@@ -185,6 +187,18 @@ public sealed class ReasonTableTests
         Assert.Equal(ReasonClass.Grounding, Reason.ClassOf(Reason.MissOf(Line)));
     }
 
+    // The renewed login is classed as the lost login is: the same row but for its head.
+    [Fact]
+    public void LoginRenewed_IsClassedAsTheLostLogin()
+    {
+        ReasonRow expired = Assert.Single(Reason.Table, row => row.Producer is "login expired: ");
+        ReasonRow renewed = Assert.Single(Reason.Table, row => row.Producer is "login renewed: ");
+
+        Assert.Equal(expired with { Producer = "login renewed: " }, renewed);
+        Assert.Equal((3, ReasonClass.EnvTerminal), (renewed.Exit, renewed.Class));
+        Assert.Equal(ReasonClass.EnvTerminal, Reason.ClassOf(Reason.Of(3, "login renewed: rerun after uicheck stop", inCheck: true)));
+    }
+
     // plan run's printed why= words for the answers it named before the table: unchanged (exit 4 timeout, exit 3 site,
     // exit 2 usage); an open with a 5xx status stays a pass outside a check, and is site-error inside one.
     [Theory]
@@ -209,6 +223,7 @@ public sealed class ReasonTableTests
     [InlineData("busy: the host runs another command", 4, "s1 error busy")]
     [InlineData("screen not ready: SO301000", 4, "s1 error not-ready")]
     [InlineData("login expired: run uicheck login lab", 3, "s1 error login")]
+    [InlineData("login renewed: rerun after uicheck stop", 3, "s1 error login")]
     [InlineData("unknown ref: e7", 2, "s1 fail stale-ref")]
     [InlineData("2 matches: Save (ambiguous)", 2, "s1 fail ambiguous")]
     [InlineData("opened http://h/SO301000 status=503", 0, "s1 error site-error")]

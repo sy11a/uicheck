@@ -13,6 +13,12 @@ public static class LoginProbe
     // The time the probe waits for its element when the caller names none.
     private static readonly TimeSpan _defaultTimeout = TimeSpan.FromSeconds(10);
 
+    // The head of the answer of a lost login.
+    private const string ExpiredHead = "login expired: ";
+
+    // The head of the answer of a lost login whose saved state was renewed while the session was up.
+    private const string RenewedHead = "login renewed: ";
+
     /// <summary>
     /// Checks the login of a site in a context of a browser. The probe opens a page of
     /// its own, goes to the URL of the probe and waits for the element of the probe to be
@@ -131,7 +137,32 @@ public static class LoginProbe
     public static Answer Expired(SiteProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        return new Answer("login expired: run uicheck login " + profile.Name, ExitCode.Unavailable);
+        return new Answer(ExpiredHead + "run uicheck login " + profile.Name, ExitCode.Unavailable);
+    }
+
+    /// <summary>
+    /// The answer of a lost login whose saved state was renewed while the session was up: the
+    /// file of the state of the login holds other text than the session recorded when it last
+    /// opened from the file, and a restart of the session picks the renewed sign-in up. Every
+    /// other case keeps the answer of the probe: the answer is not a lost login (a site that
+    /// did not answer in time or is not there), the file holds the same state, the file is
+    /// gone or may not be used, or the session recorded no text of the file.
+    /// </summary>
+    /// <param name="probe">The answer of the probe.</param>
+    /// <param name="use">The file of the state of the login, as the reader of the file read it.</param>
+    /// <param name="state">The text of the file of the state as the last open of the session from the file read it; null when no open read it.</param>
+    /// <returns>The answer of the caller.</returns>
+    internal static Answer RenewedOrProbe(Answer probe, StorageStateUse use, string? state)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        ArgumentNullException.ThrowIfNull(use);
+
+        return probe.Line.StartsWith(ExpiredHead, StringComparison.Ordinal)
+            && use.Status is StorageStateStatus.Ready
+            && state is not null
+            && !string.Equals(use.Json, state, StringComparison.Ordinal)
+            ? new Answer(RenewedHead + "rerun after uicheck stop", ExitCode.Unavailable)
+            : probe;
     }
 
     /// <summary>

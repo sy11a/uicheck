@@ -166,8 +166,9 @@ public sealed class SessionBrowser : ISessionBrowser
     /// Makes the context and the page of the session, as <see cref="OpenAsync(SiteProfile, HostPaths, CancellationToken)"/>
     /// does: the file of the state of the login goes through the same checks, and a state
     /// that is carried over from the context this one replaces takes its place when the
-    /// checks pass. Nothing is written. The token stops the wait; a context that comes
-    /// after it is closed, and a context whose page does not come is closed.
+    /// checks pass. The file is not written; an open from the file records its text on the
+    /// session. The token stops the wait; a context that comes after it is closed, and a
+    /// context whose page does not come is closed.
     /// </summary>
     /// <param name="profile">The profile of the site.</param>
     /// <param name="paths">The paths of the state of the site.</param>
@@ -216,6 +217,12 @@ public sealed class SessionBrowser : ISessionBrowser
             }
 
             await MakePageAsync(context!, generation, cancellationToken).ConfigureAwait(false);
+            if (carried is null)
+            {
+                // Only an open from the file records the text of the file on the session.
+                Session.StateText = state;
+            }
+
             return null;
         }
         catch (TimeoutException) when (Host.IsAlive)
