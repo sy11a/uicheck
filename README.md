@@ -82,7 +82,7 @@ uicheck login erp            # opens a headed browser; uicheck login erp --check
 
 Every command takes `--site <name>` and `--session <name>` (both default `default`); a background host per site
 keeps the browser warm until `uicheck stop`. Each answer is one line. Exit codes: 0 ok, 1 check false, 2 usage,
-3 site or host unavailable (login expired, browser missing), 4 timeout or busy.
+3 site or host unavailable (login expired, login renewed, browser missing), 4 timeout or busy.
 
 | Command | Answers |
 |---|---|

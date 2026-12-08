@@ -67,7 +67,10 @@ commands of a site run, the probe opens `url` (relative to `baseUrl`, or absolut
 its own and waits up to 10 s for the first element matching the Playwright selector `selector` to be visible.
 No element: `login expired: run uicheck login <site>` (exit 3). A page that does not come in time answers
 `site timeout: <origin>` (exit 4); a refused or dropped connection is tried once more after 2 s and then answers
-`site unavailable: <origin>` (exit 3).
+`site unavailable: <origin>` (exit 3). When the saved state was renewed since the session
+last read it, the answer is `login renewed: rerun after uicheck stop` (exit 3) instead of
+the expired line: the file holds a fresh sign-in, and a `uicheck stop` and a rerun of the
+command pick it up.
 
 `uicheck login <site>` opens a headed browser at `loginUrl` (or `baseUrl`), waits for you to sign in until the
 probe succeeds, and saves the browser's storage state into `<state>`. No password is stored.
@@ -613,7 +616,7 @@ bad id).
 | 0 | OK. |
 | 1 | Check false: a value differs, nothing found, a stale page, a failed plan step or check verdict. |
 | 2 | Usage: a bad command line, a refused plan or check file, a bad `sites.json`, a state directory inside a git work tree, a bad key, a tab that never came, a frame name the command does not take. |
-| 3 | Site or host unavailable: login expired, site unreachable, browser missing, no profile, the current tab or the tab named closed, a frame on another origin, a frame the browser gives no access to. |
+| 3 | Site or host unavailable: login expired, a login renewed under the running host, site unreachable, browser missing, no profile, the current tab or the tab named closed, a frame on another origin, a frame the browser gives no access to. |
 | 4 | Timeout or busy: a command timed out, the host queue was busy for more than 5 s, the site did not answer in time. |
 
 A host that is stopping (`uicheck stop`, or its idle time is up) takes no new command: a command that reaches it
@@ -643,7 +646,7 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 | `site-error` | env-transient | check: `open` answered `status=` 500-599 and the step did not expect a status. |
 | `restart` | env-transient | The browser restarted after a `mark` (the marks are lost), or at any step of a check with a `tab` or `frame` step. |
 | `run-time` | env-transient | The plan's `run_s` (or cleanup's 60 s) ran out before the step. |
-| `login` | env-terminal | check: the login expired or the saved login was refused. Also covers a session limit or a probe selector that no longer matches. |
+| `login` | env-terminal | check: the login expired, was renewed under the running host, or the saved login was refused. Also covers a session limit or a probe selector that no longer matches. |
 | `setup` | env-terminal | check: no profile for the site, or the browser is not installed. |
 | `site` | env-terminal | Any other exit 3 (in a plain plan run this includes a lost login and a missing browser). |
 | `stopped` | env-terminal | The run was interrupted, or the step was skipped after an earlier stop. |
