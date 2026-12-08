@@ -26,8 +26,9 @@ internal sealed class Candidates
     private const string BaseFileName = "AcuuiCandidates.json";
     private const string BaseResourceName = "Uicheck.Acuui.Candidates.json";
 
-    // The suffix of the file of the overlay of a site in the config directory of the user.
-    private const string OverlaySuffix = ".candidates.json";
+    // The suffix of the file of the overlay of a site in the config directory of the user; the
+    // facade of the config of the table names the overlay of a site with it too.
+    internal const string OverlaySuffix = ".candidates.json";
 
     // The names of the capabilities of the table, as the files carry them and the notes do.
     public const string ScreenReady = "screen-ready";
@@ -296,7 +297,7 @@ internal sealed class Candidates
 
     // The file of the overlay of the site, read fresh, and its capabilities; the refusal of a
     // file that cannot be read or does not load carries the file, the reason and the line.
-    private static IReadOnlyDictionary<string, CandidateCapability> ReadOverlay(string path)
+    internal static IReadOnlyDictionary<string, CandidateCapability> ReadOverlay(string path)
     {
         string fileName = Path.GetFileName(path);
         byte[] bytes;
@@ -354,7 +355,8 @@ internal sealed class Candidates
 
     // The rows of a capability of the site: the rows of the base, each replaced by the row of its
     // id when the overlay carries one, and the rows of new ids of the overlay added at the end.
-    private static IReadOnlyList<CandidateRow> OverRows(IReadOnlyList<CandidateRow> baseRows, IReadOnlyList<CandidateRow> overRows)
+    // The facade of the config of the table reads the rows of the merge out of it too.
+    internal static IReadOnlyList<CandidateRow> OverRows(IReadOnlyList<CandidateRow> baseRows, IReadOnlyList<CandidateRow> overRows)
     {
         List<CandidateRow> rows = [];
         foreach (CandidateRow row in baseRows)

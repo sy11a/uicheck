@@ -518,15 +518,16 @@ internal static class CandidatesReader
         }
     }
 
-    // The names of the properties of a file, of a capability and of a row.
-    private const string FileContractProperty = "contract";
-    private const string FileCapabilitiesProperty = "capabilities";
-    private const string CapabilityRowsProperty = "rows";
+    // The names of the properties of a file, of a capability and of a row; the facade of the
+    // config of the table writes a candidates file with them, in this order.
+    internal const string FileContractProperty = "contract";
+    internal const string FileCapabilitiesProperty = "capabilities";
+    internal const string CapabilityRowsProperty = "rows";
     private const string FileRowsProperty = CapabilityRowsProperty;
-    private const string RowIdProperty = "id";
-    private const string RowBuildsProperty = "builds";
-    private const string RowSelectorProperty = "selector";
-    private const string RowPrefixProperty = "prefix";
+    internal const string RowIdProperty = "id";
+    internal const string RowBuildsProperty = "builds";
+    internal const string RowSelectorProperty = "selector";
+    internal const string RowPrefixProperty = "prefix";
 
     // The rules of a value, as the refusals name them.
     private static string IdRule =>

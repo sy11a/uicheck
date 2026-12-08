@@ -15,7 +15,7 @@ public sealed class SkillCommandTests
     private const int Limit = 6600;
 
     // The commands the client answers itself (or only probes with): the skill does not forward them to the host.
-    private static readonly string[] _clientOnly = ["more", "login", "skill", "install-browsers", "ping", "host"];
+    private static readonly string[] _clientOnly = ["more", "login", "skill", "install-browsers", "ping", "host", "candidates"];
 
     private static string[] SkillFiles(string dir) =>
         Directory.GetFileSystemEntries(dir, "*", SearchOption.AllDirectories);

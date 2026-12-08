@@ -182,31 +182,10 @@ internal static class LoginCommand
     // line of the reason is written then.
     private static async Task<SiteProfile?> FindAsync(string siteName)
     {
-        string? file = SiteConfig.FilePath();
-        if (file is null)
+        (SiteProfile? profile, string? refusal) = SiteConfig.Find(siteName);
+        if (refusal is not null)
         {
-            await Console.Out.WriteLineAsync(Program.NoHomeDirectory).ConfigureAwait(false);
-            return null;
-        }
-
-        if (!File.Exists(file))
-        {
-            await Console.Out.WriteLineAsync("no sites.json: " + file).ConfigureAwait(false);
-            return null;
-        }
-
-        SiteProfilesResult profiles = SiteProfiles.Load(file);
-        if (profiles.Error is { } error)
-        {
-            await Console.Out.WriteLineAsync(error).ConfigureAwait(false);
-            return null;
-        }
-
-        SiteProfile? profile = profiles.Profiles?.Find(siteName);
-        if (profile is null)
-        {
-            await Console.Out.WriteLineAsync("unknown site: " + siteName).ConfigureAwait(false);
-            return null;
+            await Console.Out.WriteLineAsync(refusal).ConfigureAwait(false);
         }
 
         return profile;

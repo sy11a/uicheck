@@ -11,7 +11,7 @@ namespace Uicheck.Acuui;
 /// <param name="Builds">The prefixes of the builds the row holds for; null when it holds for every build.</param>
 /// <param name="IsPrefix">True when the value is a literal prefix; false when it is a CSS selector.</param>
 /// <param name="Value">The selector or the prefix, as the file carries it.</param>
-internal sealed record CandidateRow(string Id, IReadOnlyList<string>? Builds, bool IsPrefix, string Value)
+public sealed record CandidateRow(string Id, IReadOnlyList<string>? Builds, bool IsPrefix, string Value)
 {
     // Tells whether the row holds for a build: builds absent, or the build carries one of the
     // entries as its prefix.
