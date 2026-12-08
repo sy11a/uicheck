@@ -21,16 +21,33 @@ internal sealed class DashboardWatches
 
     private readonly ConditionalWeakTable<IPage, DashboardWatch> _watches = [];
     private readonly Func<Guid, DashboardIdentity?> _listed;
+    private readonly Candidates _candidates;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DashboardWatches"/> class that reads the
+    /// base table alone: the tests of the rules of a dashboard take it, so that no file of a
+    /// user and no build of a page reaches them.
+    /// </summary>
+    /// <param name="targets">The open targets of the layer: the site map they read last names
+    /// the dashboard of a GUID, without reading anything.</param>
+    public DashboardWatches(OpenTargets targets)
+        : this(targets, new Candidates(environment: null))
+    {
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DashboardWatches"/> class.
     /// </summary>
     /// <param name="targets">The open targets of the layer: the site map they read last names
     /// the dashboard of a GUID, without reading anything.</param>
-    public DashboardWatches(OpenTargets targets)
+    /// <param name="candidates">The candidates of the layer: the reads of a page of the
+    /// dashboards take the table of a read of them.</param>
+    public DashboardWatches(OpenTargets targets, Candidates candidates)
     {
         ArgumentNullException.ThrowIfNull(targets);
+        ArgumentNullException.ThrowIfNull(candidates);
         _listed = dashboard => targets.Listed(dashboard);
+        _candidates = candidates;
     }
 
     /// <summary>
@@ -105,7 +122,12 @@ internal sealed class DashboardWatches
                 return await UnnamedAsync(page, site).ConfigureAwait(false);
             }
 
-            (Answer? answer, bool unnamed) = await DashboardPage.WaitAsync(page, watch, site, start, cancellationToken)
+            // The table of a round: the overlay of the site read fresh, and the rows for the
+            // build of the page. The page of the dashboards tells no build, so the rows pinned
+            // to builds wait out, and the answers say so.
+            CandidatesTable table = _candidates.Load(page);
+            (Answer? answer, bool unnamed) = await DashboardPage
+                .WaitAsync(page, watch, site, table, start, cancellationToken)
                 .ConfigureAwait(false);
             if (!unnamed)
             {
@@ -208,7 +230,7 @@ internal sealed class DashboardWatches
     {
         cancellationToken.ThrowIfCancellationRequested();
         AddressResolution? resolution = await WidgetReads
-            .ResolveAsync(page, command, text, site, this, cancellationToken)
+            .ResolveAsync(_candidates, page, command, text, site, this, cancellationToken)
             .ConfigureAwait(false);
         return resolution;
     }

@@ -88,13 +88,15 @@ internal static class ScreenPage
         """;
 
     // The ids of the tabs a word names: the id itself, the id with a tab prefix, or the
-    // caption, in any case.
-    private const string TabsScript = """
+    // caption, in any case. The elements of the tabs are a row of the candidates table; a read
+    // without their row reads as a page with no tab.
+    private const string TabsScriptTemplate = """
         ({ word, max }) => {
           HELPERS
+          MARKERS
           const w = word.toLowerCase();
           const out = [];
-          for (const t of document.querySelectorAll('qp-tab[id]')) {
+          for (const t of (TAB ? document.querySelectorAll(TAB) : [])) {
             const l = t.id.toLowerCase();
             if (l === w || l === 'tab-' + w || l === 'tab_' + w || l === 'tab' + w || caption(t).toLowerCase() === w) {
               out.push(t.id);
@@ -106,6 +108,14 @@ internal static class ScreenPage
           return JSON.stringify(out);
         }
         """;
+
+    // The script of the tabs, out of the candidates of the read.
+    private static string TabsScript(CandidatesTable table)
+    {
+        return TabsScriptTemplate
+            .Replace("HELPERS", Helpers, StringComparison.Ordinal)
+            .Replace("MARKERS", "const TAB = " + CandidatesTable.Literal(table.Selector(Candidates.Tabs, Candidates.TabElement)) + ";", StringComparison.Ordinal);
+    }
 
     // The ids of the grids that are in a tab.
     private const string GridsInTabScript = """
@@ -122,10 +132,17 @@ internal static class ScreenPage
         """;
 
     // The rows of a grid: the data rows of its own table (not of a grid inside it), whether
-    // it still loads, whether it shows its empty message, and its record counter.
-    private const string GridScript = """
+    // it still loads, whether it shows its empty message, and its record counter. The grid, its
+    // tables, its data rows, its loader, its empty message and its counter are rows of the
+    // candidates table; a row the table carries for no build reads as a page that shows none of
+    // its markers, and the containers a grid of a grid is told apart by are the rows of the grid
+    // and of the readiness of a screen together. The read of the rows composes the data row of
+    // the table whatever the shape of the grid: without that row it counts no data rows, as on
+    // a page that shows none.
+    private const string GridScriptTemplate = """
         (id) => {
           HELPERS
+          MARKERS
           const g = document.getElementById(id);
           if (!g) {
             return JSON.stringify({ state: 'missing' });
@@ -134,19 +151,42 @@ internal static class ScreenPage
             const w = where(g);
             return JSON.stringify({ state: 'hidden', t: w.t, c: w.c, s: w.s });
           }
-          const box = 'qp-grid, [wg-container]';
-          const own = e => !g.matches(box) || e.closest(box) === g;
-          const modern = [...g.querySelectorAll('table.grid-content-table')].some(own);
-          const rows = modern
-            ? [...g.querySelectorAll('table.grid-content-table > tbody > tr[data-index]')].filter(own)
-            : [...g.querySelectorAll('tbody > tr')].filter(r => own(r) && r.querySelector(':scope > td'));
-          const loading = [...g.querySelectorAll('qp-loader-indicator')].some(l => own(l) && vis(l));
-          const empty = [...g.querySelectorAll('qp-empty-message')].some(m => own(m) && vis(m));
-          const counter = [...g.querySelectorAll('.records-counter')].find(c => own(c) && vis(c));
+          const own = BOX ? (e => !g.matches(BOX) || e.closest(BOX) === g) : (e => true);
+          const modern = CONTENT ? [...g.querySelectorAll(CONTENT)].some(own) : false;
+          const rows = !ROW
+            ? []
+            : modern
+              ? (CONTENT ? [...g.querySelectorAll(CONTENT + ' > tbody > ' + ROW)].filter(own) : [])
+              : [...g.querySelectorAll('tbody > tr')].filter(r => own(r) && r.querySelector(':scope > td'));
+          const loading = LOADER ? [...g.querySelectorAll(LOADER)].some(l => own(l) && vis(l)) : false;
+          const empty = EMPTY ? [...g.querySelectorAll(EMPTY)].some(m => own(m) && vis(m)) : false;
+          const counter = COUNTER ? [...g.querySelectorAll(COUNTER)].find(c => own(c) && vis(c)) : undefined;
           const state = loading ? 'loading' : (modern && rows.length === 0 && !empty ? 'pending' : 'ok');
           return JSON.stringify({ state, rows: rows.length, counter: counter ? clean(counter.textContent) : null });
         }
         """;
+
+    // The script of a grid, out of the candidates of the read.
+    private static string GridScript(CandidatesTable table)
+    {
+        return GridScriptTemplate
+            .Replace("HELPERS", Helpers, StringComparison.Ordinal)
+            .Replace("MARKERS", GridMarkers(table), StringComparison.Ordinal);
+    }
+
+    // The markers of the read of a grid, as literals of a script.
+    private static string GridMarkers(CandidatesTable table)
+    {
+        string? grid = table.Selector(Candidates.Grids, Candidates.GridElement);
+        string? screenContainer = table.Selector(Candidates.ScreenReady, Candidates.ScreenContainer);
+        return "const BOX = " + CandidatesTable.Literal(CandidatesTable.AnyOf(grid, screenContainer))
+            + ";\n  const CONTENT = " + CandidatesTable.Literal(table.Selector(Candidates.Grids, Candidates.ContentTable))
+            + ";\n  const ROW = " + CandidatesTable.Literal(table.Selector(Candidates.Grids, Candidates.DataRow))
+            + ";\n  const LOADER = " + CandidatesTable.Literal(table.Selector(Candidates.Loading, Candidates.GridLoader))
+            + ";\n  const EMPTY = " + CandidatesTable.Literal(table.Selector(Candidates.Empty, Candidates.GridEmptyMessage))
+            + ";\n  const COUNTER = " + CandidatesTable.Literal(table.Selector(Candidates.Counter, Candidates.RecordsCounter))
+            + ";";
+    }
 
     /// <summary>
     /// The hidden elements of the page whose text holds the text, in the order of the page.
@@ -177,14 +217,19 @@ internal static class ScreenPage
     /// <summary>
     /// The ids of the tabs a word names; only the ids that may reach a selector.
     /// </summary>
+    /// <param name="table">The table of the read: the rows the script takes.</param>
     /// <param name="page">The page of the screen.</param>
     /// <param name="word">The word the agent typed.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The ids of the tabs, in the order of the page.; empty when the script failed.</returns>
     /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
-    public static async Task<IReadOnlyList<string>> TabsAsync(IPage page, string word, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<string>> TabsAsync(
+        CandidatesTable table,
+        IPage page,
+        string word,
+        CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, TabsScript, new { word, max = MaxTabs }, cancellationToken)
+        using JsonDocument? document = await RunAsync(page, TabsScript(table), new { word, max = MaxTabs }, cancellationToken)
             .ConfigureAwait(false);
         return Ids(document);
     }
@@ -212,14 +257,19 @@ internal static class ScreenPage
     /// <summary>
     /// The rows of a grid as the page shows them now.
     /// </summary>
+    /// <param name="table">The table of the read: the rows the script takes.</param>
     /// <param name="page">The page of the screen.</param>
     /// <param name="id">The id of the grid; it must be safe.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The state of the grid; null when the script failed or its answer is not one.</returns>
     /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
-    public static async Task<GridState?> GridAsync(IPage page, string id, CancellationToken cancellationToken)
+    public static async Task<GridState?> GridAsync(
+        CandidatesTable table,
+        IPage page,
+        string id,
+        CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, GridScript, id, cancellationToken).ConfigureAwait(false);
+        using JsonDocument? document = await RunAsync(page, GridScript(table), id, cancellationToken).ConfigureAwait(false);
         if (document?.RootElement is not { ValueKind: JsonValueKind.Object } root)
         {
             return null;
@@ -283,6 +333,8 @@ internal static class ScreenPage
 
     // Runs a script of the layer and parses its JSON; null when the script failed, the answer
     // is too long, or it is not JSON. A page that does not answer in time throws the timeout.
+    // The markers the script takes are literals of the candidates of the read; a script without
+    // the place for them takes none.
     private static async Task<JsonDocument?> RunAsync(IPage page, string script, object arg, CancellationToken cancellationToken)
     {
         string body = script

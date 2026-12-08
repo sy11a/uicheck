@@ -23,8 +23,10 @@ internal sealed class ParkedSite
         "UICHECK_STATE_DIR is now a root: move storage-state.json into UICHECK_STATE_DIR/<site>/";
 
     // The layers compiled into the library; the profile of the site picks one. A layer serves
-    // the origin of the profile it starts with, so each site gets a layer of its own.
-    private static readonly Func<ISiteLayer>[] _layers = [() => new AcuuiLayer()];
+    // the origin of the profile it starts with, so each site gets a layer of its own. A layer
+    // takes the environment of the process, as the process owner gives it to the paths of the
+    // core, so that it reads the config directory of the user too.
+    private static readonly Func<ISiteLayer>[] _layers = [() => new AcuuiLayer(TestEnvironment.Instance, TimeProvider.System)];
 
     // The layer of each site, by the name, the base URL and the layer of its profile: the
     // caches of a layer live across the tests of the site.

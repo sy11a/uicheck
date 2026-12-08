@@ -252,7 +252,7 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
         CancellationToken cancellationToken)
     {
         bool explained = exception is not TimeoutException
-            && (exception is FrameCheckException
+            && (exception is FrameCheckException or LayerRefusedException
                 || SiteLogin.IsBrowserMissing(exception)
                 || TabClosed(exception, session) is not null
                 || IsClosed(exception, session)
@@ -578,6 +578,13 @@ public abstract class BrowserCommand : IHostCommand, IJournaledCommand
     /// <returns>The answer of the caller.</returns>
     private Answer Failure(Exception exception, HostSession session, IFrame? addressed)
     {
+        if (exception is LayerRefusedException refused)
+        {
+            // The layer refused the command: the one line of its refusal is the answer of the
+            // caller (exit 2), as a file of the sites that does not load refuses every command.
+            return new Answer(refused.Message, ExitCode.Usage);
+        }
+
         if (exception is TimeoutException)
         {
             return new Answer("timeout: " + Name, ExitCode.Timeout);

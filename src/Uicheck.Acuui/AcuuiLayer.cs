@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Uicheck.Core;
@@ -45,35 +44,12 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     // page in the background may not get.
     internal const float ReadyPollMilliseconds = 100;
 
-    // Tells whether the screen of the page is built. A Modern UI screen is a script
-    // application on the body (aurelia-app): at its load the body is empty, then a splash
-    // ("Screen is loading...") covers the containers of the screen (wg-container) while
-    // they fill, and the splash goes when the screen is built. A page that is not such an
-    // application is ready as it is. The page may change what the script sees: that moves
-    // the end of the wait only, within its bound.
-    private const string ReadyScript = """
-        () => {
-          const body = document.body;
-          if (!body || !body.hasAttribute('aurelia-app')) {
-            return true;
-          }
-          if (!document.querySelector('[wg-container]')) {
-            return false;
-          }
-          for (const splash of document.querySelectorAll('.splash')) {
-            const shown = typeof splash.checkVisibility === 'function'
-              ? splash.checkVisibility()
-              : splash.getClientRects().length > 0;
-            if (shown) {
-              return false;
-            }
-          }
-          return true;
-        }
-        """;
-
     // The wrappers of the screens, for the life of the host.
     private readonly WrapperCache _wrappers = new();
+
+    // The candidates of the layer: the base table, the overlay of its site and the build of each
+    // page, all its own, so that two layers of one process never share them.
+    private readonly Candidates _candidates;
 
     // The open targets of the layer that need the site: the probe of a screen and the site map.
     private readonly OpenTargets _targets;
@@ -82,22 +58,43 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     private readonly DashboardWatches _dashboards;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="AcuuiLayer"/> class on the clock of the system.
+    /// Initializes a new instance of the <see cref="AcuuiLayer"/> class on the clock of the
+    /// system, without the environment of a host: the layer reads the base table of the markers
+    /// alone, no overlay of a site. For the tests; a host takes the environment, for the
+    /// overlay of its site.
     /// </summary>
-    public AcuuiLayer()
+    internal AcuuiLayer()
         : this(TimeProvider.System)
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="AcuuiLayer"/> class.
+    /// Initializes a new instance of the <see cref="AcuuiLayer"/> class without the environment
+    /// of a host: the layer reads the base table of the markers alone, no overlay of a site. For
+    /// the tests; a host takes the environment, for the overlay of its site.
     /// </summary>
     /// <param name="timeProvider">The clock of the age of the site map the layer keeps.</param>
-    public AcuuiLayer(TimeProvider timeProvider)
+    internal AcuuiLayer(TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
+        _candidates = new Candidates(environment: null);
         _targets = new OpenTargets(timeProvider);
-        _dashboards = new DashboardWatches(_targets);
+        _dashboards = new DashboardWatches(_targets, _candidates);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AcuuiLayer"/> class.
+    /// </summary>
+    /// <param name="environment">The environment of the process that hosts the layer: the
+    /// overlay of a site is read out of its config directory.</param>
+    /// <param name="timeProvider">The clock of the age of the site map the layer keeps.</param>
+    public AcuuiLayer(IUserEnvironment environment, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        _candidates = new Candidates(environment);
+        _targets = new OpenTargets(timeProvider);
+        _dashboards = new DashboardWatches(_targets, _candidates);
     }
 
     // The line of a layer that is asked about a page before it has a site.
@@ -119,7 +116,18 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     {
         ArgumentNullException.ThrowIfNull(profile);
         Uri? kept = Interlocked.CompareExchange(ref _site, profile.BaseUrl, comparand: null);
-        return kept is null || SiteOrigin.Same(kept, profile.BaseUrl);
+        bool taken = kept is null || SiteOrigin.Same(kept, profile.BaseUrl);
+        if (taken)
+        {
+            // The table of the markers of the layer reads the overlay of the site under the name
+            // the layer pinned with its first profile: a second profile of the origin under
+            // another name refuses, so one layer never quietly switches to another site's
+            // overlay. When the origin matches but the name differs, the origin stays pinned
+            // to the first name; only the table refuses the profile.
+            taken = _candidates.ForSite(profile.Name);
+        }
+
+        return taken;
     }
 
     /// <inheritdoc/>
@@ -171,7 +179,27 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(command);
+        try
+        {
+            return await ResolveOfAsync(page, command, text, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException exception) when (Candidates.IsRefusal(exception))
+        {
+            // The table of the markers of the layer does not load: every read of the layer
+            // that takes the table is refused with the file, the reason and the line, as a
+            // file of the sites that does not load refuses the reads that take it.
+            return Failure(exception.Message, ExitCode.Usage);
+        }
+    }
 
+    // The address of the layer a command names: a widget address, else the field, the cell, the
+    // bare word or the tab of a screen.
+    private async Task<AddressResolution?> ResolveOfAsync(
+        IPage page,
+        string command,
+        string text,
+        CancellationToken cancellationToken)
+    {
         // A widget address is the layer's whatever page is open: a malformed one is refused and
         // never becomes a find of the core.
         if (await _dashboards.WidgetAsync(page, command, text, Volatile.Read(ref _site), cancellationToken).ConfigureAwait(false) is { } widget)
@@ -210,7 +238,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         if (address.Field is null)
         {
             // A bare word may be page text: what the layer does not know, the core path answers.
-            return await ScreenTabs.BareAsync(page, command, text, address.View, wrapper, cancellationToken).ConfigureAwait(false);
+            return await ScreenTabs.BareAsync(page, command, text, address.View, wrapper, _candidates, cancellationToken).ConfigureAwait(false);
         }
 
         if (wrapper is null)
@@ -221,7 +249,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         if (address.Row is { } row)
         {
             return await ScreenField
-                .CellAsync(page, command, text, address.View, row, address.Field, wrapper, cancellationToken)
+                .CellAsync(page, command, text, address.View, row, address.Field, wrapper, _candidates, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -365,7 +393,23 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     public async Task<Answer?> ReadyAsync(IPage page, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        try
+        {
+            return await ReadyOfAsync(page, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException exception) when (Candidates.IsRefusal(exception))
+        {
+            // The table of the markers of the layer does not load: every read of the layer
+            // that takes the table is refused with the file, the reason and the line, as a
+            // file of the sites that does not load refuses the reads that take it.
+            return new Answer(exception.Message, ExitCode.Usage);
+        }
+    }
 
+    // The ready wait of the page: the readiness of a screen, else the readiness of the dashboard
+    // the page shows.
+    private async Task<Answer?> ReadyOfAsync(IPage page, CancellationToken cancellationToken)
+    {
         // A layer without a site has no screen to wait for.
         if (Volatile.Read(ref _site) is not { } site)
         {
@@ -384,14 +428,46 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     // Waits until the screen of the page is built, within the bound.
     private async Task<Answer?> ScreenReadyAsync(IPage page, string screen, CancellationToken cancellationToken)
     {
+        // The bound starts here, before the build of the page is read: the scan runs inside it.
         long start = TimeProvider.System.GetTimestamp();
+
+        // The build of the page is read before the wait: the readiness is a row of the table, and
+        // a row pinned to the build of the screen holds for the first open of that screen. A read
+        // that failed leaves the build of the screen unknown, for the page is kept at null; a
+        // read that ran out of time leaves the pair of the screen the page told before.
+        try
+        {
+            _ = await PageBuildAsync(page, screen, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The rows of the wait are picked at the pair the page told before, if any; the
+            // marker read of the open asks the page again, and the next command reads there.
+        }
+
+        // The table of the command is read once, after the build of the page: the wait and the
+        // not-ready answer take the same snapshot of it, so one command never sees two versions
+        // of the file of the overlay.
+        CandidatesTable table = _candidates.Load(page);
+        return await WaitScreenAsync(page, table, screen, start, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The wait itself: asks the page by the script of the table until it is built or the bound
+    // runs out, and answers not ready at the same table the wait read.
+    private async Task<Answer?> WaitScreenAsync(
+        IPage page,
+        CandidatesTable table,
+        string screen,
+        long start,
+        CancellationToken cancellationToken)
+    {
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             TimeSpan left = ReadyTimeout - TimeProvider.System.GetElapsedTime(start);
             if (left.TotalMilliseconds < 1)
             {
-                return NotReady(screen);
+                return Candidates.ScreenNotReady(table, screen);
             }
 
             try
@@ -401,7 +477,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
                 IJSHandle handle = await PageCall
                     .BoundOwnedAsync(
                         page.WaitForFunctionAsync(
-                            ReadyScript,
+                            Candidates.ScreenReadyScript(table),
                             arg: null,
                             new PageWaitForFunctionOptions { Timeout = (float)left.TotalMilliseconds, PollingInterval = ReadyPollMilliseconds }),
                         left,
@@ -412,7 +488,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
             }
             catch (TimeoutException)
             {
-                return NotReady(screen);
+                return Candidates.ScreenNotReady(table, screen);
             }
             catch (PlaywrightException) when (!page.IsClosed)
             {
@@ -448,6 +524,28 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        return await PageBuildAsync(page, screen, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The build of the page for a screen, read and kept for that page and screen: the hash of
+    // the bundle of the screen among the scripts of the page. Null when the page tells none or
+    // its read failed (the pair of the screen is kept at null then); the timeout of the command
+    // when it does not answer in time. The reads of the page pick the rows that hold for
+    // particular builds against the build kept here, so a row pinned to the build of a screen
+    // applies on the screen it was read on, and a page that moved to another screen reads at an
+    // unknown build until a scan names what it shows then.
+    private async Task<string?> PageBuildAsync(IPage page, string screen, CancellationToken cancellationToken)
+    {
+        string? build = await ScanBuildAsync(page, screen, cancellationToken).ConfigureAwait(false);
+        _candidates.Seen(page, screen, build);
+        return build;
+    }
+
+    // The hash of the bundle of a screen among the script srcs of the page; null when the page
+    // carries none or its read failed. A page that does not answer in time throws the timeout
+    // of the command.
+    private static async Task<string?> ScanBuildAsync(IPage page, string screen, CancellationToken cancellationToken)
+    {
         string[]? sources;
         try
         {
@@ -463,8 +561,6 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         }
         catch (PlaywrightException)
         {
-            // The page does not tell it; a page that does not answer in time is the timeout of
-            // the command.
             return null;
         }
 
@@ -501,7 +597,9 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         cancellationToken.ThrowIfCancellationRequested();
         string? serverBuild = await ServerBuildAsync(page.Context, url, screen).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        (long TransferSize, string DeliveryType)? timing = await TimingAsync(page, screen, cancellationToken).ConfigureAwait(false);
+        (long TransferSize, string DeliveryType)? timing = await BundleTiming
+            .ReadAsync(page, screen, cancellationToken)
+            .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         bool stale = pageBuild is not null && serverBuild is not null && pageBuild != serverBuild;
@@ -666,84 +764,6 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         }
     }
 
-    // The timing of the bundle of the screen: the first resource-timing entry whose path
-    // matches it.
-    private static async Task<(long TransferSize, string DeliveryType)?> TimingAsync(
-        IPage page,
-        string screen,
-        CancellationToken cancellationToken)
-    {
-        string glob = "/Scripts/Screens/" + screen + ".*.bundle.js";
-        string? json;
-        try
-        {
-            json = await PageCall
-                .BoundAsync(
-                    page.EvaluateAsync<string>(
-                        "JSON.stringify(performance.getEntriesByType('resource').map(e => ({"
-                        + " name: e.name,"
-                        + " transferSize: typeof e.transferSize === 'number' ? e.transferSize : -1,"
-                        + " deliveryType: e.deliveryType || '' })))"),
-                    PageCall.Bound,
-                    cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (PlaywrightException)
-        {
-            // The page does not tell it; a page that does not answer in time is the timeout of
-            // the command.
-            return null;
-        }
-
-        return string.IsNullOrEmpty(json) ? null : FindTiming(json, glob);
-    }
-
-    // The first entry of the resource timing whose path matches the glob of the bundle.
-    private static (long TransferSize, string DeliveryType)? FindTiming(string json, string glob)
-    {
-        try
-        {
-            using JsonDocument document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind is not JsonValueKind.Array)
-            {
-                return null;
-            }
-
-            foreach (JsonElement entry in document.RootElement.EnumerateArray())
-            {
-                if (entry.ValueKind is not JsonValueKind.Object
-                    || !entry.TryGetProperty("name", out JsonElement name)
-                    || name.ValueKind is not JsonValueKind.String
-                    || !Uri.TryCreate(name.GetString(), UriKind.Absolute, out Uri? uri)
-                    || !UrlGlob.IsMatch(glob, uri.AbsolutePath))
-                {
-                    continue;
-                }
-
-                long size = entry.TryGetProperty("transferSize", out JsonElement transfer)
-                    && transfer.ValueKind is JsonValueKind.Number
-                    && transfer.TryGetInt64(out long value)
-                        ? value
-                        : -1;
-                string delivery = entry.TryGetProperty("deliveryType", out JsonElement kind)
-                    && kind.ValueKind is JsonValueKind.String
-                        ? kind.GetString() ?? string.Empty
-                        : string.Empty;
-                return (size, delivery);
-            }
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return null;
-        }
-
-        return null;
-    }
-
     // The build as the answer shows it: page text is quoted, a missing build is unknown.
     private static string QuoteBuild(string? value) => value is null ? "unknown" : PageText.Quote(value);
 
@@ -783,7 +803,19 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         // hidden matches.
         ScreenWrapper? wrapper = await WrapperAsync(page, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
-        return await ScreenTabs.HiddenAsync(page, hidden, wrapper, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await ScreenTabs
+                .HiddenAsync(page, hidden, wrapper, _candidates, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (InvalidOperationException exception) when (Candidates.IsRefusal(exception))
+        {
+            // The table of the markers of the layer does not load: the find is refused with
+            // the file, the reason and the line, as every read of the layer that takes the
+            // table is (exit 2).
+            throw new LayerRefusedException(exception.Message, exception);
+        }
     }
 
     /// <inheritdoc/>

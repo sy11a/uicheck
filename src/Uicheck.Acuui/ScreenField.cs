@@ -76,23 +76,26 @@ internal static class ScreenField
 
     // The place of the column of a field in a grid: the header th of the grid's own header
     // table whose key is the field name (exact, else in any case), counted among the cells
-    // of its row. Only the grid's own tables count, not those of a grid inside it. A header
-    // row with no th[key] at all names no columns: the grid is flat (td[data-field]).
-    private const string ColumnScript = """
+    // of its row. Only the grid's own tables count, not those of a grid inside it: the grid
+    // and the container of a screen tell a grid of a grid apart, as rows of the candidates
+    // table. A header row with no th[key] at all names no columns: the grid is flat
+    // (td[data-field]). A row the table carries for no build reads as a page that shows none
+    // of its markers, and the grid reads as a flat or a pending one.
+    private const string ColumnScriptTemplate = """
         ({ id, field }) => {
+          MARKERS
           const g = document.getElementById(id);
           if (!g) {
             return JSON.stringify({ s: 'missing' });
           }
-          const box = 'qp-grid, [wg-container]';
-          const isBox = g.matches(box);
-          const own = e => !isBox || e.closest(box) === g;
-          const head = [...g.querySelectorAll('table.grid-header-table')].find(own);
+          const isBox = BOX ? g.matches(BOX) : false;
+          const own = e => !isBox || e.closest(BOX) === g;
+          const head = HEAD ? [...g.querySelectorAll(HEAD)].find(own) : undefined;
           if (!head) {
-            const content = [...g.querySelectorAll('table.grid-content-table')].some(own);
+            const content = CONTENT ? [...g.querySelectorAll(CONTENT)].some(own) : false;
             return JSON.stringify({ s: content ? 'pending' : 'flat' });
           }
-          const all = [...head.querySelectorAll(':scope > thead > tr > th[key]')];
+          const all = CELL ? [...head.querySelectorAll(':scope > thead > tr > ' + CELL)] : [];
           if (all.length === 0) {
             return JSON.stringify({ s: 'flat' });
           }
@@ -107,6 +110,20 @@ internal static class ScreenField
           return JSON.stringify({ s: 'ok', p: [...th.parentElement.children].indexOf(th) + 1, b: isBox });
         }
         """;
+
+    // The script of the column of a grid, out of the candidates of the read.
+    private static string ColumnScript(CandidatesTable table)
+    {
+        string? grid = table.Selector(Candidates.Grids, Candidates.GridElement);
+        string? screenContainer = table.Selector(Candidates.ScreenReady, Candidates.ScreenContainer);
+        return ColumnScriptTemplate.Replace("MARKERS",
+            "const BOX = " + CandidatesTable.Literal(CandidatesTable.AnyOf(grid, screenContainer))
+            + ";\n  const HEAD = " + CandidatesTable.Literal(table.Selector(Candidates.Grids, Candidates.HeaderTable))
+            + ";\n  const CONTENT = " + CandidatesTable.Literal(table.Selector(Candidates.Grids, Candidates.ContentTable))
+            + ";\n  const CELL = " + CandidatesTable.Literal(table.Selector(Candidates.Grids, Candidates.HeaderCell))
+            + ";",
+            StringComparison.Ordinal);
+    }
 
     // The labels of the page whose text holds the text of a find, with the id their for
     // names: a Modern UI field ties its label to the id of the control, which is not a form
@@ -166,7 +183,7 @@ internal static class ScreenField
             return AcuuiLayer.Ok(locator, text, concrete, count);
         }
 
-        return await ResolveAsync(page, command, text, concrete, cell: false, cancellationToken)
+        return await ResolveAsync(page, command, text, concrete, cell: false, string.Empty, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -180,6 +197,7 @@ internal static class ScreenField
         int row,
         string name,
         ScreenWrapper wrapper,
+        Candidates candidates,
         CancellationToken cancellationToken)
     {
         WrapperContainer? grid = wrapper.Grid(view);
@@ -191,47 +209,75 @@ internal static class ScreenField
 
         // The id of a column names its editor (grid-Lines_Memo_editor); the header of the
         // Modern UI grid holds the field name in its key.
-        GridColumn place = await ColumnAsync(page, gridId, column.FieldName ?? name, cancellationToken)
+        CandidatesTable table = candidates.Load(page);
+        GridColumn place = await ColumnAsync(page, table, gridId, column.FieldName ?? name, cancellationToken)
             .ConfigureAwait(false);
         string index = row.ToString(CultureInfo.InvariantCulture);
-        string concrete;
-        switch (place.State)
+        string notes = table.Notes(
+            (Candidates.Grids, Candidates.GridElement),
+            (Candidates.ScreenReady, Candidates.ScreenContainer),
+            (Candidates.Grids, Candidates.HeaderTable),
+            (Candidates.Grids, Candidates.ContentTable),
+            (Candidates.Grids, Candidates.HeaderCell),
+            (Candidates.Grids, Candidates.DataRow));
+        if (place.State is "hidden")
         {
-            case "hidden":
-                return AcuuiLayer.Failure("column not shown: " + text, ExitCode.CheckFalse);
-            case "missing" or "pending" when !string.Equals(command, "shot", StringComparison.Ordinal):
-                return AcuuiLayer.Failure("not found: " + text, ExitCode.CheckFalse);
-            case "ok":
-                {
-                    // The content table of the grid itself, not of a grid inside it; the row by
-                    // its 0-based data-index (buffer rows have none), the cell at the place of
-                    // the header of the column.
-                    string table = place.Box
-                        ? "#" + gridId + " table.grid-content-table:not(#" + gridId + " :is(qp-grid, [wg-container]) table)"
-                        : "#" + gridId + " table.grid-content-table";
-                    concrete = table + " > tbody > tr[data-index=\""
-                        + (row - 1).ToString(CultureInfo.InvariantCulture) + "\"] > td:nth-child("
-                        + place.Position.ToString(CultureInfo.InvariantCulture) + ")";
-                    break;
-                }
-
-            default:
-                {
-                    concrete = "#" + gridId + " tbody tr:nth-child(" + index + ") td[data-field=\"" + columnId + "\"]";
-                    break;
-                }
+            return AcuuiLayer.Failure("column not shown: " + text + notes, ExitCode.CheckFalse);
         }
 
-        if (string.Equals(command, "shot", StringComparison.Ordinal))
+        bool shot = string.Equals(command, "shot", StringComparison.Ordinal);
+        if (place.State is "missing" or "pending" && !shot)
+        {
+            return AcuuiLayer.Failure("not found: " + text + notes, ExitCode.CheckFalse);
+        }
+
+        string? concrete = place.State is "ok"
+            ? CellOfPlace(table, gridId, place, row)
+            : FlatCell(gridId, columnId, index);
+        if (concrete is null)
+        {
+            // The table or the data row of the place is a row the table carries for no build:
+            // the cell of the place is named by no selector, and the address names nothing, as
+            // a cell of a table the page does not show.
+            return AcuuiLayer.Failure("not found: " + text + notes, ExitCode.CheckFalse);
+        }
+
+        if (shot)
         {
             ILocator locator = page.Locator(concrete);
             int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
             return AcuuiLayer.Ok(locator, text, concrete, count);
         }
 
-        return await ResolveAsync(page, command, text, concrete, cell: true, cancellationToken)
+        return await ResolveAsync(page, command, text, concrete, cell: true, notes, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    // The selector of the cell of a place in the grid of the Modern UI: the content table of
+    // the grid itself, not of a grid inside it; the row by its 0-based data-index (buffer rows
+    // have none), the cell at the place of the header of the column. Null when the table carries
+    // no content table or no data row for the build of the page.
+    private static string? CellOfPlace(CandidatesTable candidates, string gridId, GridColumn place, int row)
+    {
+        string? content = candidates.Selector(Candidates.Grids, Candidates.ContentTable);
+        string? at = RowPlace(candidates.Selector(Candidates.Grids, Candidates.DataRow), (row - 1).ToString(CultureInfo.InvariantCulture));
+        if (content is null || at is null)
+        {
+            return null;
+        }
+
+        string? box = CandidatesTable.AnyOf(
+            candidates.Selector(Candidates.Grids, Candidates.GridElement),
+            candidates.Selector(Candidates.ScreenReady, Candidates.ScreenContainer));
+        string table = place.Box && box is not null
+            ? "#" + gridId + " " + content + ":not(#" + gridId + " :is(" + box + ") table)"
+            : "#" + gridId + " " + content;
+        return table + " > tbody > " + at + " > td:nth-child(" + place.Position.ToString(CultureInfo.InvariantCulture) + ")";
+    }
+
+    // The selector of the cell of a flat grid, by the id of its column.
+    private static string FlatCell(string gridId, string columnId, string index) =>
+        "#" + gridId + " tbody tr:nth-child(" + index + ") td[data-field=\"" + columnId + "\"]";
 
     // The place of the column of a field in a grid. A Modern UI grid has a
     // header table of its own: one th per shown column, the field name in its key, after an
@@ -240,6 +286,7 @@ internal static class ScreenField
     // or has its content table but not its header yet, is pending and waited for.
     private static async Task<GridColumn> ColumnAsync(
         IPage page,
+        CandidatesTable table,
         string gridId,
         string field,
         CancellationToken cancellationToken)
@@ -248,7 +295,7 @@ internal static class ScreenField
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            GridColumn? place = await ReadColumnAsync(page, gridId, field, cancellationToken).ConfigureAwait(false);
+            GridColumn? place = await ReadColumnAsync(page, table, gridId, field, cancellationToken).ConfigureAwait(false);
             if (place is null)
             {
                 // The script failed or gave no answer the layer reads: the selector of the flat grid stays, and the wait
@@ -271,11 +318,12 @@ internal static class ScreenField
     // timeout of the command.
     private static async Task<GridColumn?> ReadColumnAsync(
         IPage page,
+        CandidatesTable table,
         string gridId,
         string field,
         CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, ColumnScript, new { id = gridId, field }, cancellationToken)
+        using JsonDocument? document = await RunAsync(page, ColumnScript(table), new { id = gridId, field }, cancellationToken)
             .ConfigureAwait(false);
         if (document?.RootElement is not { ValueKind: JsonValueKind.Object } item
             || !item.TryGetProperty("s", out JsonElement state)
@@ -311,6 +359,7 @@ internal static class ScreenField
     /// <param name="text">The address as the agent typed it.</param>
     /// <param name="concrete">The selector of the element of the field or the cell: a CSS selector of safe ids.</param>
     /// <param name="cell">True for the cell of a grid: a cell without a form control is its own value (the text it shows).</param>
+    /// <param name="notes">The notes of the candidates of the read that had no row for the build, empty when every row holds.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The address, or the answer of the caller.</returns>
     public static async Task<AddressResolution> ResolveAsync(
@@ -319,6 +368,7 @@ internal static class ScreenField
         string text,
         string concrete,
         bool cell,
+        string notes,
         CancellationToken cancellationToken)
     {
         bool needsValue = command is "get" or "set";
@@ -345,7 +395,7 @@ internal static class ScreenField
                 // the command answers.
                 return AcuuiLayer.Ok(own, text, concrete, await PageCall.BoundAsync(own.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false));
             case { State: "missing" }:
-                return AcuuiLayer.Failure("not found: " + text, ExitCode.CheckFalse);
+                return AcuuiLayer.Failure("not found: " + text + notes, ExitCode.CheckFalse);
             case { State: "self" }:
                 return AcuuiLayer.Ok(own, text, concrete, await PageCall.BoundAsync(own.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false));
             case { State: "one" }:
@@ -367,7 +417,7 @@ internal static class ScreenField
                         return AcuuiLayer.Ok(own, text, concrete, await PageCall.BoundAsync(own.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false));
                     }
 
-                    return AcuuiLayer.Failure("no value element in " + text, ExitCode.CheckFalse);
+                    return AcuuiLayer.Failure("no value element in " + text + notes, ExitCode.CheckFalse);
                 }
         }
     }
@@ -391,7 +441,7 @@ internal static class ScreenField
         CancellationToken cancellationToken)
     {
         IReadOnlyDictionary<string, string> pageLabels = await PageLabelsAsync(page, text, cancellationToken).ConfigureAwait(false);
-        List<(string Id, string Label, string Address)> candidates = Candidates(text, wrapper, pageLabels);
+        List<(string Id, string Label, string Address)> candidates = LabeledCandidates(text, wrapper, pageLabels);
         if (candidates.Count is 0)
         {
             return [];
@@ -423,7 +473,7 @@ internal static class ScreenField
     // The fields of the wrapper whose label holds the text, once each: a safe id, and an
     // address of the layer that names this field. The label is the display name of the
     // wrapper, else the label of the page whose for names the id of the field.
-    private static List<(string Id, string Label, string Address)> Candidates(
+    private static List<(string Id, string Label, string Address)> LabeledCandidates(
         string text,
         ScreenWrapper wrapper,
         IReadOnlyDictionary<string, string> pageLabels)
@@ -553,6 +603,14 @@ internal static class ScreenField
     // field, then the form control at its place among the ones in it.
     private static string Inner(string concrete, int index) =>
         concrete + " >> nth=0 >> " + ValueSelector + " >> nth=" + index.ToString(CultureInfo.InvariantCulture);
+
+    // The row of a place in the table of a grid: the row of the candidates with the 0-based
+    // place in the attribute it names, the value between its brackets. Null when the table
+    // carries no row for the build: the reader refuses a data row of another shape, one that
+    // does not end in ] or whose last attribute carries a value, at the line it is on, so the
+    // read writes the place of the row into the row the table carries.
+    private static string? RowPlace(string? row, string index) =>
+        row is null ? null : row[..^1] + "=\"" + index + "\"]";
 
     // The value element of the first element of a selector; null when the script failed or its
     // answer is not one. A page that does not answer in time throws the timeout of the command.

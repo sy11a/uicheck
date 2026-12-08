@@ -119,7 +119,11 @@ public interface ISiteLayer
     /// The elements of the page that hold the text of a find but are not shown: the core
     /// asks when nothing the page shows matches. A layer that knows where its pages hide
     /// content (closed tabs) names each element and the tab that holds it; it never opens
-    /// the tab. A layer that does not know keeps the default: none.
+    /// the tab. A layer that does not know keeps the default: none. A layer whose read of
+    /// the page refuses (a table of its markers that does not load, say) fails the find
+    /// with its refusal where it has no answer to return: it carries the refusal through
+    /// the layer-refused exception of the browser, and the core answers the find with the
+    /// one line of it.
     /// </summary>
     /// <param name="page">The page of the session.</param>
     /// <param name="text">The text of the find, as the agent typed it.</param>

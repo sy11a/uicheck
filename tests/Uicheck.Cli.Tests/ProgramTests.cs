@@ -1,6 +1,11 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using Uicheck.Core;
+using Uicheck.Core.Browser;
+using Uicheck.Core.Host;
+using Uicheck.Core.Output;
+using Uicheck.Core.Sites;
+using Uicheck.Fixture;
 using Xunit;
 
 [assembly: CLSCompliant(false)]
@@ -442,6 +447,110 @@ public sealed class ProgramTests
         ISiteLayer layer = Assert.Single(Program.Layers);
 
         Assert.Equal("acuui", layer.Name);
+    }
+
+    // The overlay of the lab in the test of the layer of the CLI: the counter row of the base
+    // stays, but it holds for no build.
+    private const string StaleCounterOverlay =
+        "{\n\"contract\": \"uicheck-candidates/1\",\n\"capabilities\": {\n"
+        + "\"counter\": { \"rows\": [ { \"id\": \"records-counter\", \"selector\": \".records-counter\", \"builds\": [\"zzzz\"] } ] }\n}\n}";
+
+    // The host of the lab site of the sandbox, signed in and served by the layer of the CLI: the
+    // fixture of the lab, the login state of lab, and a real host of lab in this process that
+    // serves the layer the entry point picks for the profile. Gives the fixture, the running
+    // server, the task that serves it and the switch that stops it.
+    private static async Task<(FixtureServer Fixture, HostServer Server, Task<HostOutcome> Served, CancellationTokenSource Cancel)> ServeAsync(
+        CliSandbox sandbox)
+    {
+        HostPaths paths = new(sandbox.StateOf("lab"), "lab");
+        Assert.SkipWhen(paths.SocketPathTooLongMessage is not null, "the socket path of the sandbox is too long here");
+        FixtureServer fixture = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
+        HostServer? server = null;
+        CancellationTokenSource? cancel = null;
+        try
+        {
+            sandbox.MakeStateDirectory("lab");
+            SiteProfile profile = await SignInAsync(fixture, paths);
+            HostOptions options = new()
+            {
+                Profile = profile,
+                SiteLayer = Program.LayerFor(profile),
+                BrowserFactory = made => BrowserFactory.Create(made, Environment.GetEnvironmentVariables()),
+            };
+            server = new HostServer(paths, options, Environment.ProcessId);
+            cancel = new CancellationTokenSource();
+            Task<HostOutcome> served = Task.Run(async () => await server.RunAsync(cancel.Token), CancellationToken.None);
+            return (fixture, server, served, cancel);
+        }
+        catch
+        {
+            cancel?.Dispose();
+            server?.Dispose();
+            await fixture.DisposeAsync();
+            throw;
+        }
+    }
+
+    // The profile of the lab site on the fixture, with lab signed in on it: the login state lands
+    // in the state directory the paths name.
+    private static async Task<SiteProfile> SignInAsync(FixtureServer fixture, HostPaths paths)
+    {
+        SiteProfile profile = new()
+        {
+            Name = "lab",
+            Layer = "acuui",
+            BaseUrl = fixture.BaseAddress,
+            LoginUrl = new Uri(fixture.BaseAddress, "/__login/auto"),
+            LoginProbe = new SiteLoginProbe { Url = new Uri(fixture.BaseAddress, "/__login/home"), Selector = "#signed-in" },
+        };
+        Answer login = await SiteLogin.SignInAsync(
+            profile, paths, TimeSpan.FromSeconds(30), headless: true, TestContext.Current.CancellationToken);
+        Assert.Equal("login saved: lab", login.Line);
+        return profile;
+    }
+
+    // Stops the host the ServeAsync helper started: the switch first, then the task that serves
+    // the server, the server, the switch itself and the fixture.
+    private static async Task StopAsync(
+        FixtureServer fixture, HostServer server, Task<HostOutcome> served, CancellationTokenSource cancel)
+    {
+        await cancel.CancelAsync();
+        _ = await served.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System, CancellationToken.None);
+        server.Dispose();
+        cancel.Dispose();
+        await fixture.DisposeAsync();
+    }
+
+    // The layer of the CLI is the one the host of a site serves: it reads the overlay of the site
+    // out of the config directory of the user's environment, the environment of this process. With
+    // lab.candidates.json in the temporary config directory of the sandbox, the commands of the
+    // entry point answer by it; without the file they answer by the base.
+    [Fact]
+    public async Task Layers_TheLayerOfTheCli_AnswersByTheOverlayOfTheConfigDirectoryAsync()
+    {
+        using CliSandbox sandbox = new();
+        (FixtureServer fixture, HostServer server, Task<HostOutcome> served, CancellationTokenSource cancel) =
+            await ServeAsync(sandbox);
+        try
+        {
+            (int openCode, string _, string _) = sandbox.Run("--site", "lab", "open", "TS301000");
+            Assert.Equal(0, openCode);
+            (int baseCode, string baseOutput, string _) = sandbox.Run("--site", "lab", "get", "Transactions");
+            Assert.Equal((0, "10 rows"), (baseCode, baseOutput.TrimEnd()));
+
+            Directory.CreateDirectory(sandbox.ConfigPath);
+            await File.WriteAllTextAsync(
+                Path.Combine(sandbox.ConfigPath, "lab.candidates.json"),
+                StaleCounterOverlay,
+                TestContext.Current.CancellationToken);
+
+            (int overlayCode, string overlayOutput, string _) = sandbox.Run("--site", "lab", "get", "Transactions");
+            Assert.Equal((0, "10 rows; candidates stale counter"), (overlayCode, overlayOutput.TrimEnd()));
+        }
+        finally
+        {
+            await StopAsync(fixture, server, served, cancel);
+        }
     }
 
     private static List<string> Items(int count) =>

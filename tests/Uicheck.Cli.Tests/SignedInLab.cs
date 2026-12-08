@@ -108,7 +108,7 @@ internal sealed partial class SignedInLab : IAsyncDisposable
         HostOptions options = new()
         {
             Profile = profile,
-            SiteLayer = new AcuuiLayer(),
+            SiteLayer = LabLayer(),
             BrowserFactory = made => BrowserFactory.Create(made, Environment.GetEnvironmentVariables()),
         };
         HostServer server = new(Paths, options, Environment.ProcessId);
@@ -120,4 +120,19 @@ internal sealed partial class SignedInLab : IAsyncDisposable
 
     [GeneratedRegex(@"\bsessions=(?<count>\d+)\b", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex SessionCount { get; }
+
+    // The layer of the lab, without the environment of a host: it reads the base table alone, no overlay of a site.
+    // The factory keeps the clock of the layer out of the coupling of the lab.
+    private static AcuuiLayer LabLayer() => new(new WithoutUser(), TimeProvider.System);
+
+    // The environment of no user: no variable of the process and no directory of a user, so the layer of the lab reads
+    // the base table of the markers alone, no overlay of a site.
+    private sealed class WithoutUser : IUserEnvironment
+    {
+        public string ApplicationData => string.Empty;
+
+        public string LocalApplicationData => string.Empty;
+
+        public string? Variable(string name) => null;
+    }
 }

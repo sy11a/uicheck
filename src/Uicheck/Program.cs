@@ -35,8 +35,10 @@ internal static partial class Program
     // of the failure never reaches the console or the log.
     internal const string HostFailed = "host failed";
 
-    // The layers compiled into the executable; the site profile picks one.
-    internal static readonly ISiteLayer[] Layers = [new AcuuiLayer()];
+    // The layers compiled into the executable; the site profile picks one. The layer takes the
+    // environment of the process, as the process owner gives it to the core, so that the layer
+    // reads the config directory of the user too.
+    internal static readonly ISiteLayer[] Layers = [new AcuuiLayer(UserEnvironment.Instance, TimeProvider.System)];
 
     private static int Main(string[] args) => Run(args);
 

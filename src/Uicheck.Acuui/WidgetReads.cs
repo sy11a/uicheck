@@ -45,6 +45,8 @@ internal static class WidgetReads
     /// dashboards (<c>not a dashboard page: &lt;addr&gt;</c>, exit 2) and the layer must know
     /// which dashboard it shows (<see cref="DashboardWatches.NotIdentified"/>, exit 3).
     /// </summary>
+    /// <param name="candidates">The candidates of the layer: the read of the widgets takes the
+    /// table of a read of them.</param>
     /// <param name="page">The page of the session.</param>
     /// <param name="command">The name of the command.</param>
     /// <param name="text">The address as the agent typed it.</param>
@@ -55,6 +57,7 @@ internal static class WidgetReads
     /// does not answer the read of its widgets within the bound of the ready wait answers as a
     /// dashboard that is not ready (exit 4).</returns>
     public static async Task<AddressResolution?> ResolveAsync(
+        Candidates candidates,
         IPage page,
         string command,
         string text,
@@ -62,6 +65,7 @@ internal static class WidgetReads
         DashboardWatches dashboards,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(dashboards);
         if (DashboardAddress.Parse(text) is not { } parsed)
@@ -90,12 +94,13 @@ internal static class WidgetReads
             return AcuuiLayer.Failure(DashboardWatches.NotIdentified, ExitCode.Unavailable);
         }
 
-        return await WidgetAsync(page, command, text, address, shown, cancellationToken).ConfigureAwait(false);
+        return await WidgetAsync(candidates, page, command, text, address, shown, cancellationToken).ConfigureAwait(false);
     }
 
     // Resolves a widget address on the page of a dashboard the layer identified. get of a widget
     // answers its visible text, quoted; any other command gets the widget element.
     private static async Task<AddressResolution> WidgetAsync(
+        Candidates candidates,
         IPage page,
         string command,
         string text,
@@ -104,8 +109,9 @@ internal static class WidgetReads
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        CandidatesTable table = candidates.Load(page);
         DashboardWidgetList? list = await DashboardPage
-            .WidgetsAsync(page, AcuuiLayer.ReadyTimeout, cancellationToken)
+            .WidgetsAsync(page, table, AcuuiLayer.ReadyTimeout, cancellationToken)
             .ConfigureAwait(false);
         if (list is null)
         {
@@ -118,14 +124,15 @@ internal static class WidgetReads
             }
 
             Answer notReady = DashboardPage.NotReady(shown);
-            return AcuuiLayer.Failure(notReady.Line, notReady.Code);
+            return AcuuiLayer.Failure(notReady.Line + StaleNotes(table), notReady.Code);
         }
 
+        string notes = StaleNotes(table);
         List<DashboardWidget> matches =
             [.. list.Widgets.Where(widget => widget.Content is not WidgetContent.Empty && address.Names(widget.Guid, widget.Caption))];
         if (matches.Count is 0)
         {
-            return AcuuiLayer.Failure("not found: " + text + " (no such widget)", ExitCode.CheckFalse);
+            return AcuuiLayer.Failure("not found: " + text + " (no such widget)" + notes, ExitCode.CheckFalse);
         }
 
         // Two widgets of one caption are ambiguous even when one is not shown: the GUID form
@@ -138,39 +145,72 @@ internal static class WidgetReads
         DashboardWidget found = matches[0];
         if (!found.Shown)
         {
-            return AcuuiLayer.Failure("not shown: " + text, ExitCode.CheckFalse);
+            return AcuuiLayer.Failure("not shown: " + text + notes, ExitCode.CheckFalse);
         }
 
         if (address.HasRow)
         {
             return found.Content is WidgetContent.Rows
-                ? AcuuiLayer.Failure("widget rows not read yet: " + text, ExitCode.Usage)
-                : AcuuiLayer.Failure("not found: " + text + " (no rows)", ExitCode.CheckFalse);
+                ? AcuuiLayer.Failure("widget rows not read yet: " + text + notes, ExitCode.Usage)
+                : AcuuiLayer.Failure("not found: " + text + " (no rows)" + notes, ExitCode.CheckFalse);
         }
 
         if (command is "get")
         {
-            return new() { Direct = new(PageText.Quote(found.Text), ExitCode.Ok) };
+            return new() { Direct = new(PageText.Quote(found.Text) + notes, ExitCode.Ok) };
         }
 
-        string concrete = WidgetSelector(found.Id);
+        // The locator answer has no line of its own to carry a note: a row the read needed and
+        // the table had not says so in the answers that carry a line.
+        string concrete = WidgetSelector(table, found.Id);
         return AcuuiLayer.Ok(page.Locator(concrete), text, concrete, count: 1);
     }
 
+    // The notes of the read of the widgets: the capabilities a row of which the read needed and
+    // the table had not for the build of the page.
+    private static string StaleNotes(CandidatesTable table)
+    {
+        return table.Notes(
+            (Candidates.Widgets, Candidates.WidgetElement),
+            (Candidates.WidgetContent, Candidates.ContentElement),
+            (Candidates.WidgetContent, Candidates.TypeToken),
+            (Candidates.Grids, Candidates.GridElement));
+    }
+
     /// <summary>
-    /// The selector of the element of a widget.
+    /// The selector of the element of a widget: the id of the widget in the container of the
+    /// dashboards, by the prefix the base table carries for the widgets.
     /// </summary>
     /// <param name="id">The GUID of the widget as the page writes it; it must pass
     /// <see cref="WidgetAddress.IsGuidText"/>.</param>
     /// <returns>The selector, for example <c>#dashboard-container [id="DashboardWidget-&lt;GUID&gt;"]</c>.</returns>
-    public static string WidgetSelector(string id)
+    public static string WidgetSelector(string id) => WidgetSelector(Candidates.Base, id);
+
+    /// <summary>
+    /// The selector of the element of a widget of a read: the id of the widget in the container
+    /// of the dashboards, by the prefix the table of the read carries for the widgets. An
+    /// overlay that replaces the row of the base is read from the same table the read of the
+    /// widgets took its rows from.
+    /// </summary>
+    /// <param name="table">The table of the read.</param>
+    /// <param name="id">The GUID of the widget as the page writes it; it must pass
+    /// <see cref="WidgetAddress.IsGuidText"/>.</param>
+    /// <returns>The selector, for example <c>#dashboard-container [id="DashboardWidget-&lt;GUID&gt;"]</c>.</returns>
+    /// <exception cref="InvalidOperationException">The table of the read carries no prefix for
+    /// the widgets; a read that found a widget had it, so this never fails a command of the
+    /// layer.</exception>
+    public static string WidgetSelector(CandidatesTable table, string id)
     {
+        ArgumentNullException.ThrowIfNull(table);
         if (!WidgetAddress.IsGuidText(id))
         {
             throw new ArgumentException("not a GUID", nameof(id));
         }
 
-        return "#dashboard-container [id=\"DashboardWidget-" + id + "\"]";
+        string? prefix = table.Prefix(Candidates.Widgets, Candidates.WidgetElement)
+            ?? throw new InvalidOperationException(
+                "the table of the read carries no row for the " + Candidates.Widgets + " capability");
+        return "#dashboard-container [id=\"" + prefix + id + "\"]";
     }
 
     // The answer of an address that names more than one widget: their GUIDs, which passed the

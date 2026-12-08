@@ -9,10 +9,17 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Uicheck.Acuui.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Browser.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Cli.Tests" />
+    <InternalsVisibleTo Include="Uicheck.Host.Tests" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="SKILL.acuui.md" LogicalName="Uicheck.Acuui.SKILL.md" />
+    <!-- The table of the markers of the layer is part of the assembly, so every host that loads
+         the layer has it, a host that takes the assembly out of a package or a bundle among
+         them; a file next to the assembly would stay behind in the package. -->
+    <EmbeddedResource Include="AcuuiCandidates.json" LogicalName="Uicheck.Acuui.Candidates.json" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,55 @@
+{
+  "contract": "uicheck-candidates/1",
+  "capabilities": {
+    "screen-ready": {
+      "rows": [
+        { "id": "screen-container", "selector": "[wg-container]" }
+      ]
+    },
+    "dashboard-ready": {
+      "rows": [
+        { "id": "dashboard-container", "selector": "qp-dashboard-container" }
+      ]
+    },
+    "widgets": {
+      "rows": [
+        { "id": "widget-element", "prefix": "DashboardWidget-" }
+      ]
+    },
+    "widget-content": {
+      "rows": [
+        { "id": "content-element", "selector": ".dashboard-widget" },
+        { "id": "type-token", "prefix": "dashboard-widget--" }
+      ]
+    },
+    "grids": {
+      "rows": [
+        { "id": "grid-element", "selector": "qp-grid" },
+        { "id": "content-table", "selector": "table.grid-content-table" },
+        { "id": "header-table", "selector": "table.grid-header-table" },
+        { "id": "header-cell", "selector": "th[key]" },
+        { "id": "data-row", "selector": "tr[data-index]" }
+      ]
+    },
+    "loading": {
+      "rows": [
+        { "id": "grid-loader", "selector": "qp-loader-indicator" }
+      ]
+    },
+    "empty": {
+      "rows": [
+        { "id": "grid-empty-message", "selector": "qp-empty-message" }
+      ]
+    },
+    "counter": {
+      "rows": [
+        { "id": "records-counter", "selector": ".records-counter" }
+      ]
+    },
+    "tabs": {
+      "rows": [
+        { "id": "tab-element", "selector": "qp-tab[id]" }
+      ]
+    }
+  }
+}

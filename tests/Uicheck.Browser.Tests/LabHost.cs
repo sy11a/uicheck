@@ -144,9 +144,9 @@ internal sealed class LabHost : IAsyncDisposable
         LabSite site)
     {
         Fixture = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
-        Paths = new HostPaths(MakeStateDirectory(), "lab");
+        Paths = new HostPaths(MakeStateDirectory(), site.Name);
         _ = LabRoot.Fitting(Paths.SocketPath);
-        SiteProfile profile = LabProfile.Make(site.BaseAddress(Fixture.BaseAddress), withBuild, acuui ? "acuui" : null);
+        SiteProfile profile = LabProfile.Make(site.BaseAddress(Fixture.BaseAddress), withBuild, acuui ? "acuui" : null, site.Name);
 
         if (login)
         {
@@ -156,7 +156,7 @@ internal sealed class LabHost : IAsyncDisposable
                 TimeSpan.FromSeconds(30),
                 headless: true,
                 TestContext.Current.CancellationToken);
-            Assert.Equal("login saved: lab", answer.Line);
+            Assert.Equal("login saved: " + site.Name, answer.Line);
         }
 
         if (shape is not null)
@@ -178,7 +178,7 @@ internal sealed class LabHost : IAsyncDisposable
         HostOptions options = new()
         {
             Profile = profile,
-            SiteLayer = site.Layer ?? (acuui ? new AcuuiLayer() : null),
+            SiteLayer = site.Layer ?? (acuui ? new AcuuiLayer(new WithoutUser(), TimeProvider.System) : null),
             BrowserFactory = made =>
             {
                 // The same pair as BrowserFactory.Create gives with the environment of the process (as the host of the
@@ -254,5 +254,16 @@ internal sealed class LabHost : IAsyncDisposable
                 _ => new InvalidOperationException("no such kind"),
             };
         }
+    }
+
+    // The environment of no user: no variable of the process and no directory of a user, so the layer the host of the
+    // lab is given reads the base table of the markers alone, no overlay of a site.
+    private sealed class WithoutUser : IUserEnvironment
+    {
+        public string ApplicationData => string.Empty;
+
+        public string LocalApplicationData => string.Empty;
+
+        public string? Variable(string name) => null;
     }
 }

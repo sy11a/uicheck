@@ -22,34 +22,36 @@ internal static class DashboardPage
     /// least one widget, no loader in it is shown, and no shown stock grid in it waits for its
     /// rows (a content table, no data row and no empty message shown: the state <c>pending</c>
     /// of the grid reads of a screen). A grid or a loader that is not shown never holds the wait.
+    /// The containers, the widgets, the loaders and the tables are rows of the candidates table;
+    /// a row the table carries for no build reads as a page that shows none of its markers.
     /// </summary>
-    public const string ReadyScript = """
+    private const string ReadyScriptTemplate = """
         () => {
           const vis = e => typeof e.checkVisibility === 'function' ? e.checkVisibility() : e.getClientRects().length > 0;
-          if (!document.querySelector('qp-dashboard-container')) {
+          MARKERS
+          if (DASH ? !document.querySelector(DASH) : true) {
             return false;
           }
           const box = document.getElementById('dashboard-container');
-          if (!box || !box.querySelector('[id^="DashboardWidget-"]')) {
+          if (!box || (WIDGET ? !box.querySelector(WIDGET) : true)) {
             return false;
           }
-          for (const loader of box.querySelectorAll('qp-loader-indicator')) {
+          for (const loader of (LOADER ? box.querySelectorAll(LOADER) : [])) {
             if (vis(loader)) {
               return false;
             }
           }
-          const grids = 'qp-grid, [wg-container]';
-          for (const g of box.querySelectorAll('qp-grid')) {
+          for (const g of (GRID ? box.querySelectorAll(GRID) : [])) {
             if (!vis(g)) {
               continue;
             }
-            const own = e => e.closest(grids) === g;
-            const modern = [...g.querySelectorAll('table.grid-content-table')].some(own);
+            const own = e => e.closest(BOX) === g;
+            const modern = CONTENT ? [...g.querySelectorAll(CONTENT)].some(own) : false;
             if (!modern) {
               continue;
             }
-            const rows = [...g.querySelectorAll('table.grid-content-table > tbody > tr[data-index]')].some(own);
-            const empty = [...g.querySelectorAll('qp-empty-message')].some(m => own(m) && vis(m));
+            const rows = CONTENT && ROW ? [...g.querySelectorAll(CONTENT + ' > tbody > ' + ROW)].some(own) : false;
+            const empty = EMPTY ? [...g.querySelectorAll(EMPTY)].some(m => own(m) && vis(m)) : false;
             if (!rows && !empty) {
               return false;
             }
@@ -58,11 +60,48 @@ internal static class DashboardPage
         }
         """;
 
+    // The script of the readiness of a dashboard, out of the candidates of the read.
+    private static string ReadyScript(CandidatesTable table)
+    {
+        return ReadyScriptTemplate
+            .Replace("MARKERS", Markers(table), StringComparison.Ordinal);
+    }
+
+    // The markers of the reads of a dashboard, as literals of a script: the container of the page
+    // of the dashboards, the elements of the widgets, the loader of a grid, the grid and its own
+    // tables (a grid of a grid is told apart by the container of a screen), the data rows, the
+    // empty message. A marker the table carries for no build is nothing: the query it serves
+    // matches nothing, as it matches nothing on a page that shows no such element.
+    private static string Markers(CandidatesTable table)
+    {
+        string? grid = table.Selector(Candidates.Grids, Candidates.GridElement);
+        string? screenContainer = table.Selector(Candidates.ScreenReady, Candidates.ScreenContainer);
+        return "const DASH = " + CandidatesTable.Literal(table.Selector(Candidates.DashboardReady, Candidates.DashboardContainer))
+            + ";\n  const WIDGET = " + CandidatesTable.Literal(WidgetMarker(table))
+            + ";\n  const LOADER = " + CandidatesTable.Literal(table.Selector(Candidates.Loading, Candidates.GridLoader))
+            + ";\n  const GRID = " + CandidatesTable.Literal(grid)
+            + ";\n  const BOX = " + CandidatesTable.Literal(CandidatesTable.AnyOf(grid, screenContainer))
+            + ";\n  const CONTENT = " + CandidatesTable.Literal(table.Selector(Candidates.Grids, Candidates.ContentTable))
+            + ";\n  const ROW = " + CandidatesTable.Literal(table.Selector(Candidates.Grids, Candidates.DataRow))
+            + ";\n  const EMPTY = " + CandidatesTable.Literal(table.Selector(Candidates.Empty, Candidates.GridEmptyMessage))
+            + ";";
+    }
+
+    // The selector of the elements of the widgets of a dashboard, out of the prefix the table
+    // carries: an id that starts with it. Null when the table carries no prefix.
+    private static string? WidgetMarker(CandidatesTable table)
+    {
+        string? prefix = table.Prefix(Candidates.Widgets, Candidates.WidgetElement);
+        return prefix is null ? null : "[id^=\"" + prefix + "\"]";
+    }
+
     // The fingerprint of the dashboard: a 32-bit hash of the text of the container, the number
     // of its widgets and the number of its rows (table rows and ARIA rows). Text alone is
-    // hashed, so an animation or a chart that draws changes nothing.
-    private const string FingerprintScript = """
+    // hashed, so an animation or a chart that draws changes nothing. The widgets are the rows
+    // of the candidates table; a read without their row counts none.
+    private const string FingerprintScriptTemplate = """
         () => {
+          MARKERS
           const box = document.getElementById('dashboard-container');
           if (!box) {
             return '-';
@@ -73,7 +112,7 @@ internal static class DashboardPage
             h ^= text.charCodeAt(i);
             h = Math.imul(h, 0x01000193) >>> 0;
           }
-          const widgets = box.querySelectorAll('[id^="DashboardWidget-"]').length;
+          const widgets = WIDGET ? box.querySelectorAll(WIDGET).length : 0;
           const rows = box.querySelectorAll('tr, [role="row"]').length;
           return h.toString(16) + ':' + widgets + ':' + rows;
         }
@@ -86,10 +125,13 @@ internal static class DashboardPage
     // shown (the widget element and its content element both), the class dashboard-widget--<token> of its content element (.dashboard-widget, else
     // the widget element), whether that element holds a table-like structure, and its visible
     // text without the caption element. The text is the rendered text of each part that is shown;
-    // an SVG part gives the text of its text nodes. Every text is cut in the page as well.
-    private const string WidgetsScript = """
+    // an SVG part gives the text of its text nodes. Every text is cut in the page as well. The
+    // elements, the content and the token of a widget are rows of the candidates table; a row the
+    // table carries for no build reads as a page that shows none of its markers.
+    private const string WidgetsScriptTemplate = """
         (arg) => {
           const vis = e => typeof e.checkVisibility === 'function' ? e.checkVisibility() : e.getClientRects().length > 0;
+          MARKERS
           const box = document.getElementById('dashboard-container');
           const out = [];
           let skipped = 0;
@@ -97,7 +139,6 @@ internal static class DashboardPage
             return JSON.stringify({ w: out, k: skipped });
           }
           const guid = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
-          const prefix = 'DashboardWidget-';
           const read = (root, cap) => {
             const parts = [];
             let size = 0;
@@ -130,8 +171,8 @@ internal static class DashboardPage
             walk(root);
             return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, arg.text);
           };
-          for (const el of box.querySelectorAll('[id^="DashboardWidget-"]')) {
-            const g = el.id.slice(prefix.length);
+          for (const el of (WSEL ? box.querySelectorAll(WSEL) : [])) {
+            const g = el.id.slice(WPREFIX.length);
             if (!guid.test(g)) {
               skipped++;
               continue;
@@ -141,13 +182,13 @@ internal static class DashboardPage
             }
             const capId = 'DashboardWidgetCaption-' + g;
             const cap = el.querySelector('[id="' + capId + '"]') || document.getElementById(capId);
-            const content = el.matches('.dashboard-widget') ? el : (el.querySelector('.dashboard-widget') || el);
-            const token = [...content.classList].find(c => c.startsWith('dashboard-widget--'));
+            const content = WCONTENT && el.matches(WCONTENT) ? el : ((WCONTENT && el.querySelector(WCONTENT)) || el);
+            const token = WTOKEN ? [...content.classList].find(c => c.startsWith(WTOKEN)) : undefined;
             out.push({
               g,
               c: cap ? (cap.getAttribute('title') || '').slice(0, arg.caption + 1) : '',
               s: vis(el) && vis(content),
-              k: token ? token.slice('dashboard-widget--'.length, 'dashboard-widget--'.length + 65) : '',
+              k: token ? token.slice(WTOKEN.length, WTOKEN.length + 65) : '',
               t: !!content.querySelector(arg.tables),
               x: read(content, cap && content.contains(cap) ? cap : null),
             });
@@ -156,11 +197,35 @@ internal static class DashboardPage
         }
         """;
 
+    // The markers of the read of the widgets: the elements of the widgets by the prefix of the
+    // table, the content element and the prefix of the type token of a widget. The prefix is
+    // there whenever the selector is: both are the one row of the table.
+    private static string WidgetMarkers(CandidatesTable table)
+    {
+        string? prefix = table.Prefix(Candidates.Widgets, Candidates.WidgetElement);
+        return "const WPREFIX = " + CandidatesTable.Literal(prefix)
+            + ";\n  const WSEL = " + CandidatesTable.Literal(prefix is null ? null : WidgetMarker(table))
+            + ";\n  const WCONTENT = " + CandidatesTable.Literal(table.Selector(Candidates.WidgetContent, Candidates.ContentElement))
+            + ";\n  const WTOKEN = " + CandidatesTable.Literal(table.Prefix(Candidates.WidgetContent, Candidates.TypeToken))
+            + ";";
+    }
+
     /// <summary>
     /// The elements in a widget that make it hold rows: a stock grid, an HTML table, or an
-    /// element with the ARIA role of a grid or a table.
+    /// element with the ARIA role of a grid or a table. The stock grid is a row of the candidates
+    /// table; the rest is the HTML and the ARIA of every page.
     /// </summary>
-    public const string TableSelector = "qp-grid, table, [role=\"grid\"], [role=\"table\"]";
+    public static string TableSelector =>
+        TableSelectorOf(Candidates.Base.Selector(Candidates.Grids, Candidates.GridElement));
+
+    // The tables of a widget out of the stock grid of a row of the table: the grid when it is
+    // there, else the HTML and the ARIA tables alone, as a page with no stock grid shows them.
+    private static string TableSelectorOf(string? grid) =>
+        grid is null ? GridTableTail : grid + ", " + GridTableTail;
+
+    // The parts of the tables of a widget that are no row of the table: the HTML tables and the
+    // elements of the ARIA roles of a grid and a table.
+    private const string GridTableTail = "table, [role=\"grid\"], [role=\"table\"]";
 
     /// <summary>
     /// The most widgets the layer reads from a dashboard.
@@ -215,7 +280,10 @@ internal static class DashboardPage
     /// passed first.</returns>
     public static async Task<Answer?> ReadyAsync(IPage page, DashboardWatch watch, Uri site, CancellationToken cancellationToken)
     {
-        (Answer? answer, bool unnamed) = await WaitAsync(page, watch, site, TimeProvider.System.GetTimestamp(), cancellationToken)
+        // The reads of the wait take the base table the layer ships: the callers that hold the
+        // candidates of a layer hand the table of the read over to the wait.
+        (Answer? answer, bool unnamed) = await WaitAsync(
+            page, watch, site, Candidates.Base, TimeProvider.System.GetTimestamp(), cancellationToken)
             .ConfigureAwait(false);
         return unnamed ? NotIdentified() : answer;
     }
@@ -228,6 +296,7 @@ internal static class DashboardPage
     /// <param name="page">The page of the dashboard.</param>
     /// <param name="watch">The watch of the page.</param>
     /// <param name="site">The base URL of the site.</param>
+    /// <param name="table">The table of the read: the rows the scripts of the wait take.</param>
     /// <param name="start">The timestamp of the system clock the bound runs from.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of <see cref="ReadyAsync"/>, with no answer and Unnamed true when the
@@ -236,6 +305,7 @@ internal static class DashboardPage
         IPage page,
         DashboardWatch watch,
         Uri site,
+        CandidatesTable table,
         long start,
         CancellationToken cancellationToken)
     {
@@ -267,7 +337,7 @@ internal static class DashboardPage
                     break;
             }
 
-            Round round = await RoundAsync(page, watch, start, missed, cancellationToken).ConfigureAwait(false);
+            Round round = await RoundAsync(table, page, watch, start, missed, cancellationToken).ConfigureAwait(false);
             if (round is Round.Ready)
             {
                 return (null, false);
@@ -275,9 +345,27 @@ internal static class DashboardPage
 
             if (Ended(round, page, watch, shown, missed) is { } answer)
             {
-                return (answer, false);
+                return (WithStaleNotes(table, answer), false);
             }
         }
+    }
+
+    // The answer of a wait that did not end ready, with the note of every row of its reads the
+    // table had not for the build of the page: the wait then answers as it answers a page that
+    // shows none of the markers of the row.
+    private static Answer WithStaleNotes(CandidatesTable table, Answer answer)
+    {
+        return new Answer(
+            answer.Line + table.Notes(
+                (Candidates.DashboardReady, Candidates.DashboardContainer),
+                (Candidates.Widgets, Candidates.WidgetElement),
+                (Candidates.Grids, Candidates.GridElement),
+                (Candidates.ScreenReady, Candidates.ScreenContainer),
+                (Candidates.Grids, Candidates.ContentTable),
+                (Candidates.Grids, Candidates.DataRow),
+                (Candidates.Loading, Candidates.GridLoader),
+                (Candidates.Empty, Candidates.GridEmptyMessage)),
+            answer.Code);
     }
 
     // The answer a round that did not end ready gives the wait; null when the wait goes on. A
@@ -495,6 +583,7 @@ internal static class DashboardPage
     // change in the middle of the round (a document restored in place under the quiet reads)
     // starts it over.
     private static async Task<Round> RoundAsync(
+        CandidatesTable table,
         IPage page,
         DashboardWatch watch,
         long start,
@@ -516,7 +605,7 @@ internal static class DashboardPage
             IJSHandle handle = await PageCall
                 .BoundOwnedAsync(
                     page.WaitForFunctionAsync(
-                        ReadyScript,
+                        ReadyScript(table),
                         arg: null,
                         new PageWaitForFunctionOptions { Timeout = (float)left.TotalMilliseconds, PollingInterval = AcuuiLayer.ReadyPollMilliseconds }),
                     left,
@@ -551,7 +640,7 @@ internal static class DashboardPage
         }
 
         // The quiet rule, then the state of the watch as one snapshot.
-        return await QuietAsync(page, watch, start, cancellationToken).ConfigureAwait(false) switch
+        return await QuietAsync(table, page, watch, start, cancellationToken).ConfigureAwait(false) switch
         {
             true => watch.Settled(generation) ? Round.Ready : Round.Again,
             false => Round.Again,
@@ -600,12 +689,13 @@ internal static class DashboardPage
     // the dashboard is not quiet yet; null when the bound passed. The round asks the watch once
     // more after it (DashboardWatch.Settled).
     private static async Task<bool?> QuietAsync(
+        CandidatesTable table,
         IPage page,
         DashboardWatch watch,
         long start,
         CancellationToken cancellationToken)
     {
-        string? first = await FingerprintAsync(page, Left(start) ?? TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        string? first = await FingerprintAsync(page, table, Left(start) ?? TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
         if (first is null)
         {
             return false;
@@ -619,7 +709,7 @@ internal static class DashboardPage
             }
 
             await Task.Delay(_quietPause, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-            string? next = await FingerprintAsync(page, Left(start) ?? TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+            string? next = await FingerprintAsync(page, table, Left(start) ?? TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(first, next, StringComparison.Ordinal))
             {
                 return false;
@@ -633,12 +723,18 @@ internal static class DashboardPage
     /// The fingerprint of the dashboard of the page as it shows now.
     /// </summary>
     /// <param name="page">The page of the dashboard.</param>
+    /// <param name="table">The table of the read: the row the script takes for the widgets.</param>
     /// <param name="wait">The time the page may take to answer.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The fingerprint; null when the page did not answer in time, or answered beyond the bound.</returns>
-    public static async Task<string?> FingerprintAsync(IPage page, TimeSpan wait, CancellationToken cancellationToken)
+    public static async Task<string?> FingerprintAsync(
+        IPage page,
+        CandidatesTable table,
+        TimeSpan wait,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(table);
         if (wait <= TimeSpan.Zero)
         {
             return null;
@@ -648,7 +744,14 @@ internal static class DashboardPage
         try
         {
             fingerprint = await PageCall
-                .BoundAsync(page.EvaluateAsync<string?>(FingerprintScript), wait, cancellationToken)
+                .BoundAsync(
+                    page.EvaluateAsync<string?>(
+                        FingerprintScriptTemplate.Replace(
+                            "MARKERS",
+                            "const WIDGET = " + CandidatesTable.Literal(WidgetMarker(table)) + ";",
+                            StringComparison.Ordinal)),
+                    wait,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
@@ -704,12 +807,18 @@ internal static class DashboardPage
     /// The widgets of the dashboard of the page as it shows them now, in one read.
     /// </summary>
     /// <param name="page">The page of the dashboard.</param>
+    /// <param name="table">The table of the read: the rows the script takes for the widgets.</param>
     /// <param name="wait">The time the page may take to answer.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The widgets; null when the page did not answer in time, or answered beyond the bound.</returns>
-    public static async Task<DashboardWidgetList?> WidgetsAsync(IPage page, TimeSpan wait, CancellationToken cancellationToken)
+    public static async Task<DashboardWidgetList?> WidgetsAsync(
+        IPage page,
+        CandidatesTable table,
+        TimeSpan wait,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(table);
         if (wait <= TimeSpan.Zero)
         {
             return null;
@@ -718,11 +827,14 @@ internal static class DashboardPage
         string? json;
         try
         {
+            // The tables a widget may hold are the stock grid of the candidates and the HTML and
+            // ARIA tables of every page.
+            string tables = TableSelectorOf(table.Selector(Candidates.Grids, Candidates.GridElement));
             json = await PageCall
                 .BoundAsync(
                     page.EvaluateAsync<string?>(
-                        WidgetsScript,
-                        new { max = MaxWidgets, caption = MaxCaption, text = MaxWidgetText, tables = TableSelector }),
+                        WidgetsScriptTemplate.Replace("MARKERS", WidgetMarkers(table), StringComparison.Ordinal),
+                        new { max = MaxWidgets, caption = MaxCaption, text = MaxWidgetText, tables }),
                     wait,
                     cancellationToken)
                 .ConfigureAwait(false);

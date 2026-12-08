@@ -172,6 +172,20 @@ public sealed class AcuuiLayerTests
         Assert.True(layer.ForSite(Profile(text)));
     }
 
+    // The name of the site is pinned with the first profile, as the origin is: a second profile of the same origin
+    // under another name refuses, so one layer never quietly switches to the overlay of another site.
+    [Fact]
+    public void ForSite_TheSameOriginUnderAnotherName_IsFalseAndTheFirstNameStays()
+    {
+        AcuuiLayer layer = new();
+        Assert.True(layer.ForSite(Profile()));
+
+        Assert.False(layer.ForSite(Profile() with { Name = "alt" }));
+
+        Assert.True(layer.ForSite(Profile()));
+        Assert.Equal(new Uri("http://127.0.0.1:41234/Scripts/Screens/SO301000.html"), layer.OpenUrl(Profile(), "SO301000"));
+    }
+
     [Fact]
     public void ForSite_AnotherHostCaseAndTheDefaultPort_IsTheSameOrigin()
     {

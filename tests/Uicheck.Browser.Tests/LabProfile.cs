@@ -5,11 +5,11 @@ namespace Uicheck.Browser.Tests;
 // The profile of the fixture site: its login, its probe and its build settings.
 internal static class LabProfile
 {
-    public static SiteProfile Make(Uri baseAddress, bool withBuild, string? layer = null)
+    public static SiteProfile Make(Uri baseAddress, bool withBuild, string? layer = null, string name = "lab")
     {
         return new SiteProfile
         {
-            Name = "lab",
+            Name = name,
             Layer = layer,
             BaseUrl = baseAddress,
             LoginUrl = new Uri(baseAddress, "/__login/auto"),
