@@ -29,8 +29,8 @@ public static class AddressResolver
     /// <summary>
     /// Resolves the address of an element of the frame the command addresses. A session holds
     /// the references of its last find or tree; without one (a parked test) a reference is a
-    /// usage failure, and the bare text publishes no references. The layer of the site is asked
-    /// in the main frame of the page only (see <see cref="FrameScope"/>); an address in a frame
+    /// usage failure, and the bare text publishes no references. The layer of the site reads
+    /// the frame the command addresses (see <see cref="FrameScope"/>); an address in a frame
     /// that went, or whose document is on another origin than the page, names nothing.
     /// </summary>
     /// <param name="frame">The frame of the session or of the test: the main frame of its page, or its current frame.</param>
@@ -62,30 +62,36 @@ public static class AddressResolver
         }
 
         // The layer of the site is asked first: it owns the addresses of its own site, and
-        // a null answer means that the text is not one of them. It reads the main frame only.
+        // a null answer means that the text is not one of them. It reads the frame of the
+        // command, the one the checks of the frame gave the read.
         IPage page = frame.Page;
-        ISiteLayer? scoped = FrameScope.Layer(frame, siteLayer);
-        if (scoped is { } layer)
+        if (siteLayer is { } layer)
         {
             // A page of the layer that is still building itself is waited for: an address
-            // read before it is built names nothing yet.
-            if (await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false) is { } notReady)
+            // read before it is built names nothing yet. A frame that went, or moved to
+            // another origin, while the layer waited, gives no not-ready answer of its own.
+            if (await layer.ReadyAsync(frame, cancellationToken).ConfigureAwait(false) is { } notReady)
             {
-                return Failure(notReady.Line, notReady.Code);
+                Answer? gone = await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false);
+                return gone is null ? Failure(notReady.Line, notReady.Code) : Failure(gone.Line, gone.Code);
             }
 
             AddressResolution? resolved = await layer
-                .ResolveAsync(page, command, text, cancellationToken)
+                .ResolveAsync(frame, command, text, cancellationToken)
                 .ConfigureAwait(false);
             if (resolved is not null)
             {
-                return resolved;
+                // The frame may have gone, or moved to another origin, while the layer read
+                // the address: what the layer read there is not given.
+                return await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } moved
+                    ? Failure(moved.Line, moved.Code)
+                    : resolved;
             }
         }
 
         try
         {
-            AddressResolution resolution = await SelectorAsync(frame, text, session, scoped, command, seal, cancellationToken)
+            AddressResolution resolution = await SelectorAsync(frame, text, session, siteLayer, command, seal, cancellationToken)
                 .ConfigureAwait(false);
 
             // The frame may have gone, or moved to another origin, while the address was read:
@@ -272,7 +278,6 @@ public static class AddressResolver
         FrameSeal seal,
         CancellationToken cancellationToken)
     {
-        IPage page = frame.Page;
         IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch.FindAsync(frame, text).ConfigureAwait(false);
 
         // The matches of a frame that went, or moved to another origin, while it was read give
@@ -288,11 +293,11 @@ public static class AddressResolver
         }
 
         IReadOnlyList<LabeledMatch> labeled = await SnapshotSearch
-            .LabeledAsync(siteLayer, page, text, cancellationToken)
+            .LabeledAsync(siteLayer, frame, text, cancellationToken)
             .ConfigureAwait(false);
         if (labeled.Count > 0)
         {
-            return await LabeledBareAsync(page, text, session, siteLayer!, command, matches, labeled, cancellationToken)
+            return await LabeledBareAsync(frame, text, session, siteLayer!, command, matches, labeled, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -334,7 +339,7 @@ public static class AddressResolver
     // element of the address of the layer, the answer keeps the text of the agent; more
     // are a question the agent has to narrow down.
     private static async Task<AddressResolution> LabeledBareAsync(
-        IPage page,
+        IFrame frame,
         string text,
         HostSession? session,
         ISiteLayer siteLayer,
@@ -358,7 +363,7 @@ public static class AddressResolver
         }
 
         AddressResolution? resolved = await siteLayer
-            .ResolveAsync(page, command, labeled[0].Address, cancellationToken)
+            .ResolveAsync(frame, command, labeled[0].Address, cancellationToken)
             .ConfigureAwait(false);
         if (resolved is null)
         {

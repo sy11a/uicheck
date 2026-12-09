@@ -11,7 +11,7 @@ namespace Uicheck.Core.Browser;
 /// document: the current frame stays until a command sets another), whose document is on
 /// another origin than the page or one the page may not reach, or whose document the tool
 /// cannot read names nothing: no other frame is read in its place. The layer of the site reads
-/// the main frame only.
+/// the frame its command addresses.
 /// </summary>
 internal static class FrameScope
 {
@@ -77,15 +77,6 @@ internal static class FrameScope
     /// <param name="frame">The frame.</param>
     /// <returns>True for the main frame.</returns>
     internal static bool IsTop(IFrame frame) => frame.ParentFrame is null;
-
-    /// <summary>
-    /// The layer of the site for a command in a frame: the layer reads the main frame of the page
-    /// only, so a command in another frame has no layer.
-    /// </summary>
-    /// <param name="frame">The frame of the command.</param>
-    /// <param name="layer">The layer of the site; null when the site has none.</param>
-    /// <returns>The layer, or null.</returns>
-    internal static ISiteLayer? Layer(IFrame frame, ISiteLayer? layer) => IsTop(frame) ? layer : null;
 
     /// <summary>
     /// The answer of an address in a frame that may not be read, as the check of the frame decides

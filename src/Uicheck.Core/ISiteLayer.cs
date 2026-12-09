@@ -45,6 +45,29 @@ public interface ISiteLayer
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Resolves an address of the layer in the document of a frame: the frame-aware read
+    /// of <see cref="ResolveAsync(IPage, string, string, CancellationToken)"/>. The core hands
+    /// the frame its command addresses: the main frame of the page at <c>top</c>, the current
+    /// frame of the tab in it. A layer that does not follow the frames of its pages keeps the
+    /// default: the read of the page alone.
+    /// </summary>
+    /// <param name="frame">The frame the command addresses: its document is the one the read reads.</param>
+    /// <param name="command">The name of the command that asks for the address.</param>
+    /// <param name="text">The address as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The address of the layer, or null when the text is not one of it.</returns>
+    [CLSCompliant(false)]
+    async Task<AddressResolution?> ResolveAsync(
+        IFrame frame,
+        string command,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        AddressResolution? resolved = await ResolveAsync(frame.Page, command, text, cancellationToken).ConfigureAwait(false);
+        return resolved;
+    }
+
+    /// <summary>
     /// The URL of a target of the layer: it is asked before the URL of the core, and a
     /// null answer means that the text is not an open target of the layer.
     /// </summary>
@@ -92,6 +115,23 @@ public interface ISiteLayer
     Task<string?> BuildMarkerAsync(IPage page, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The build of the document of a frame: the frame-aware read of
+    /// <see cref="BuildMarkerAsync(IPage, CancellationToken)"/>. The core hands the frame its
+    /// command addresses: the main frame of the page at <c>top</c>, the current frame of the tab
+    /// in it. A layer that does not follow the frames of its pages keeps the default: the build
+    /// of the page.
+    /// </summary>
+    /// <param name="frame">The frame the command addresses: its document is the one the read reads.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The marker of the build, or null when the document has none.</returns>
+    [CLSCompliant(false)]
+    async Task<string?> BuildMarkerAsync(IFrame frame, CancellationToken cancellationToken)
+    {
+        string? build = await BuildMarkerAsync(frame.Page, cancellationToken).ConfigureAwait(false);
+        return build;
+    }
+
+    /// <summary>
     /// The answer of the cache command of the layer: it is asked before the path of the
     /// core, and a null answer means that the core answers the command.
     /// </summary>
@@ -100,6 +140,23 @@ public interface ISiteLayer
     /// <returns>The answer of the command, or null when the core answers it.</returns>
     [CLSCompliant(false)]
     Task<Answer?> CacheAsync(IPage page, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The answer of the cache command of the layer in the document of a frame: the
+    /// frame-aware read of <see cref="CacheAsync(IPage, CancellationToken)"/>. The core hands
+    /// the frame its command addresses: the main frame of the page at <c>top</c>, the current
+    /// frame of the tab in it. A layer that does not follow the frames of its pages keeps the
+    /// default: the verdict of the page.
+    /// </summary>
+    /// <param name="frame">The frame the command addresses: its document is the one the read reads.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command, or null when the core answers it.</returns>
+    [CLSCompliant(false)]
+    async Task<Answer?> CacheAsync(IFrame frame, CancellationToken cancellationToken)
+    {
+        Answer? answer = await CacheAsync(frame.Page, cancellationToken).ConfigureAwait(false);
+        return answer;
+    }
 
     /// <summary>
     /// Waits until the open page is ready for a command: a page of the layer that builds
@@ -114,6 +171,23 @@ public interface ISiteLayer
     /// answer of the caller when the page did not get ready within the bound.</returns>
     [CLSCompliant(false)]
     Task<Answer?> ReadyAsync(IPage page, CancellationToken cancellationToken) => Task.FromResult<Answer?>(null);
+
+    /// <summary>
+    /// Waits until the document of a frame is ready for a command: the frame-aware wait of
+    /// <see cref="ReadyAsync(IPage, CancellationToken)"/>. The core hands the frame its command
+    /// addresses: the main frame of the page at <c>top</c>, the current frame of the tab in it.
+    /// A layer whose pages are ready at their load keeps the default: ready at once.
+    /// </summary>
+    /// <param name="frame">The frame the command addresses: its document is the one the wait watches.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>Null when the document is ready, or is not one the layer waits for; the one-line
+    /// answer of the caller when it did not get ready within the bound.</returns>
+    [CLSCompliant(false)]
+    async Task<Answer?> ReadyAsync(IFrame frame, CancellationToken cancellationToken)
+    {
+        Answer? notReady = await ReadyAsync(frame.Page, cancellationToken).ConfigureAwait(false);
+        return notReady;
+    }
 
     /// <summary>
     /// The elements of the page that hold the text of a find but are not shown: the core
@@ -134,6 +208,24 @@ public interface ISiteLayer
         Task.FromResult<IReadOnlyList<HiddenMatch>>([]);
 
     /// <summary>
+    /// The elements of the document of a frame that hold the text of a find but are not
+    /// shown: the frame-aware read of <see cref="HiddenAsync(IPage, string, CancellationToken)"/>.
+    /// The core hands the frame its command addresses: the main frame of the page at
+    /// <c>top</c>, the current frame of the tab in it. A layer that does not know keeps the
+    /// default: none.
+    /// </summary>
+    /// <param name="frame">The frame the command addresses: its document is the one the read reads.</param>
+    /// <param name="text">The text of the find, as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The hidden elements, in the order of the document; empty when there are none.</returns>
+    [CLSCompliant(false)]
+    async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IFrame frame, string text, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<HiddenMatch> hidden = await HiddenAsync(frame.Page, text, cancellationToken).ConfigureAwait(false);
+        return hidden;
+    }
+
+    /// <summary>
     /// The elements the page shows whose label holds the text of a find, but whose
     /// accessible name does not: the page does not tie the label to them, so the snapshot of
     /// the page does not find them. A find and a bare-text address count them
@@ -147,6 +239,24 @@ public interface ISiteLayer
     [CLSCompliant(false)]
     Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IPage page, string text, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<LabeledMatch>>([]);
+
+    /// <summary>
+    /// The elements the document of a frame shows whose label holds the text of a find, but
+    /// whose accessible name does not: the frame-aware read of
+    /// <see cref="LabeledAsync(IPage, string, CancellationToken)"/>. The core hands the frame
+    /// its command addresses: the main frame of the page at <c>top</c>, the current frame of
+    /// the tab in it. A layer that does not know keeps the default: none.
+    /// </summary>
+    /// <param name="frame">The frame the command addresses: its document is the one the read reads.</param>
+    /// <param name="text">The text of the find, as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The labeled elements, in the order the layer knows them; empty when there are none.</returns>
+    [CLSCompliant(false)]
+    async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IFrame frame, string text, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<LabeledMatch> labeled = await LabeledAsync(frame.Page, text, cancellationToken).ConfigureAwait(false);
+        return labeled;
+    }
 
     /// <summary>
     /// Tells why an address may not be the answer of an ask:

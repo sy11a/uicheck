@@ -360,10 +360,14 @@ public sealed class PressCommand : ElementCommand
         }
 
         IPage page = frame.Page;
-        if (FrameScope.Layer(frame, layer) is { } scoped
-            && await scoped.ReadyAsync(page, cancellationToken).ConfigureAwait(false) is { } notReady)
+        if (layer is not null
+            && await layer.ReadyAsync(frame, cancellationToken).ConfigureAwait(false) is { } notReady)
         {
-            return notReady;
+            // The frame may have gone, or moved to another origin, while the layer waited:
+            // the not-ready answer is given only from the document the checks checked.
+            return await FrameScope.RefusalAsync(frame, "press", seal, cancellationToken).ConfigureAwait(false) is { } gone
+                ? gone
+                : notReady;
         }
 
         // The key goes where the focus of the page is: in a frame, it is pressed only when the

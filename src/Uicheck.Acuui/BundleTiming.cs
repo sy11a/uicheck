@@ -13,15 +13,15 @@ namespace Uicheck.Acuui;
 internal static class BundleTiming
 {
     /// <summary>
-    /// The timing of the bundle of the screen as the page shows it now; null when the page does
+    /// The timing of the bundle of the screen as the document shows it now; null when it does
     /// not tell it, or tells it beyond the bounds.
     /// </summary>
-    /// <param name="page">The page of the screen.</param>
+    /// <param name="frame">The frame of the screen: the document that fetched the bundle.</param>
     /// <param name="screen">The screen id, as the glob of the bundle carries it.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The bytes over the wire and the way the bundle came; null without a timing.</returns>
     public static async Task<(long TransferSize, string DeliveryType)?> ReadAsync(
-        IPage page,
+        IFrame frame,
         string screen,
         CancellationToken cancellationToken)
     {
@@ -31,7 +31,7 @@ internal static class BundleTiming
         {
             json = await PageCall
                 .BoundAsync(
-                    page.EvaluateAsync<string>(
+                    frame.EvaluateAsync<string>(
                         "JSON.stringify(performance.getEntriesByType('resource').map(e => ({"
                         + " name: e.name,"
                         + " transferSize: typeof e.transferSize === 'number' ? e.transferSize : -1,"

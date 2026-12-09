@@ -368,4 +368,12 @@ public sealed partial class FixtureServer
     /// A document that replaces itself at once with the URL its query names (to=&lt;the URL&gt;): #who shows "trip away".
     /// </summary>
     public const string FramesTripAwayPath = FramesPath + "/trip-away";
+
+    /// <summary>
+    /// The shell of a site that shows its screen in a frame, the path and a screen id (capital letters and digits, at
+    /// most 16): #who shows "shell", #shell-menu is a button of the shell alone ("Shell menu"), iframe#main (no name)
+    /// holds the screen itself, /Scripts/Screens/&lt;id&gt;.html. #shell-drop removes iframe#main 1.5 s later. The URL
+    /// of the shell names no screen.
+    /// </summary>
+    public const string FramesShellPath = FramesPath + "/shell/";
 }

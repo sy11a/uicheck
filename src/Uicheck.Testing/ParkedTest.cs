@@ -470,7 +470,9 @@ public abstract class ParkedTest : PageTest
 
     /// <summary>
     /// Asserts that the page is fresh as the cache command without arguments judges it:
-    /// exit 0 with <c>stale=no</c>. Any other answer fails the test with its line.
+    /// exit 0 with <c>stale=no</c>. Any other answer fails the test with its line. A site
+    /// with a layer has the read of its frame refused first, as the command refuses it
+    /// (see <see cref="CacheCommand.FrameRefusalAsync"/>): no verdict is of a frame that went.
     /// </summary>
     /// <returns>The task of the step.</returns>
     protected internal async Task ExpectFreshAsync()
@@ -479,9 +481,19 @@ public abstract class ParkedTest : PageTest
         CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
         Answer answer = await StepAsync(
             "cache",
-            async () => await CacheCommand
-                .RunOnPageAsync(Current(), site.Profile.Name, site.Profile, site.Layer, cancellationToken)
-                .ConfigureAwait(false))
+            async () =>
+            {
+                IFrame frame = CurrentFrame();
+                if (site.Layer is not null
+                    && await CacheCommand.FrameRefusalAsync(frame, cancellationToken).ConfigureAwait(false) is { } refused)
+                {
+                    return refused;
+                }
+
+                return await CacheCommand
+                    .RunOnPageAsync(frame, site.Profile.Name, site.Profile, site.Layer, cancellationToken)
+                    .ConfigureAwait(false);
+            })
             .ConfigureAwait(false);
         if (CacheCommand.IsFresh(answer))
         {

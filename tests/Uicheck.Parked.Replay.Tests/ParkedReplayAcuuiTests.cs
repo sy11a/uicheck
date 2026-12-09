@@ -1,5 +1,6 @@
 using Uicheck.Browser.Tests;
 using Uicheck.Core.Host;
+using Uicheck.Fixture;
 using Uicheck.Testing;
 using Xunit;
 
@@ -153,6 +154,21 @@ public sealed class ParkedReplayAcuuiTests(ParkedAcuuiLab fixture) : IClassFixtu
         await run.Test.OpenAsync("/");
 
         await run.Test.ExpectFreshAsync();
+    }
+
+    // A current frame that went gives no verdict: the fresh step fails with the line of the cache command of the host.
+    [Fact]
+    public async Task ExpectFresh_AfterTheCurrentFrameWent_FailsWithFrameGoneAsync()
+    {
+        await using ParkedRun run = await ParkedRun.StartAsync(_world);
+        await run.Test.OpenAsync(FixtureServer.FramesShellPath + "SO301000");
+        await run.Test.ActAsync("css:#shell-drop");
+        await run.Test.FrameAsync("main");
+        await Task.Delay(TimeSpan.FromSeconds(3), TimeProvider.System, TestContext.Current.CancellationToken);
+
+        string message = await ParkedAssert.FailureAsync(async () => await run.Test.ExpectFreshAsync());
+
+        Assert.Equal("frame gone: cache", message);
     }
 
     // A deploy moves the build for good, and a page that is opened afterwards is fresh again: the tests

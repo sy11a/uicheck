@@ -103,6 +103,15 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     // The line of a layer that is given a profile on another origin than its site.
     private const string OtherSite = "the layer serves another site";
 
+    // The name the layer gives the frame of the shell that shows the screen: the shell shows
+    // the screen in the frame element with the id main. The answers the layer reads there say
+    // the frame by this name.
+    internal const string MainFrameName = "main";
+
+    // The note of an answer that was read in the frame of the tab, not in the main document of
+    // the page: it names the frame as the layer knows it.
+    private const string FrameNoteSuffix = " (in frame " + MainFrameName + ")";
+
     // The base URL of the site, from the profile the layer starts with; null until then.
     // Only a page on its origin is a screen of the layer: a page elsewhere gets no fetch and
     // no build.
@@ -165,6 +174,19 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         return true;
     }
 
+    /// <summary>
+    /// The selector of the frame elements of a frame name of the layer: the shell of the
+    /// stand shows the screen in the frame element with the id <c>main</c>, and the name
+    /// <c>main</c> answers its selector. Any other name is not one of the layer.
+    /// </summary>
+    /// <param name="name">The name of the frame, as the agent typed it.</param>
+    /// <returns>The selector of the frame elements of the shell; null for any other name.</returns>
+    public string? FrameSelector(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return string.Equals(name, MainFrameName, StringComparison.Ordinal) ? "iframe#main" : null;
+    }
+
     /// <inheritdoc/>
     [CLSCompliant(false)]
     public IReadOnlyList<IHostCommand> Commands(IHostBrowser host) => [new AcuuiMapCommand(host, this)];
@@ -178,10 +200,31 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        return await ResolveAsync(page.MainFrame, command, text, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<AddressResolution?> ResolveAsync(
+        IFrame frame,
+        string command,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(command);
         try
         {
-            return await ResolveOfAsync(page, command, text, cancellationToken).ConfigureAwait(false);
+            // A widget address is the layer's whatever page is open: a malformed one is refused
+            // and never becomes a find of the core. The widget is read from the page, not from
+            // the screen document of the frame: its answers carry no note of a frame.
+            if (await _dashboards.WidgetAsync(frame.Page, command, text, Volatile.Read(ref _site), cancellationToken).ConfigureAwait(false) is { } widget)
+            {
+                return widget;
+            }
+
+            AddressResolution? resolved = await ResolveOfAsync(frame, command, text, cancellationToken).ConfigureAwait(false);
+            return resolved is null ? null : Noted(resolved, frame);
         }
         catch (InvalidOperationException exception) when (Candidates.IsRefusal(exception))
         {
@@ -192,21 +235,14 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         }
     }
 
-    // The address of the layer a command names: a widget address, else the field, the cell, the
-    // bare word or the tab of a screen.
+    // The address of the layer a command names: the field, the cell, the bare word or the
+    // tab of a screen. The widget addresses are resolved before this, unnoted.
     private async Task<AddressResolution?> ResolveOfAsync(
-        IPage page,
+        IFrame frame,
         string command,
         string text,
         CancellationToken cancellationToken)
     {
-        // A widget address is the layer's whatever page is open: a malformed one is refused and
-        // never becomes a find of the core.
-        if (await _dashboards.WidgetAsync(page, command, text, Volatile.Read(ref _site), cancellationToken).ConfigureAwait(false) is { } widget)
-        {
-            return widget;
-        }
-
         // A text that is not an address of the layer is never fetched for.
         if (AddressOf(command, text) is not { } address)
         {
@@ -215,20 +251,20 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
 
         // A dashboard has no fields and no wrapper: a field address names nothing on it, and a
         // bare word or an action name is left to the core.
-        if (OnDashboardPath(page))
+        if (OnDashboardPath(frame.Page))
         {
             return address.Field is null
                 ? null
                 : Failure("unknown field: " + text + " (a dashboard has no fields; use Widget[...])", ExitCode.CheckFalse);
         }
 
-        if (SiteScreen(page) is not (Uri site, string screen, Uri url))
+        if (SiteScreen(frame) is not (Uri site, string screen, Uri url))
         {
             return null;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        ScreenWrapper? wrapper = await WrapperAsync(page, url, site, screen, cancellationToken)
+        ScreenWrapper? wrapper = await WrapperAsync(frame, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
         if (wrapper is null && address.Field is not null)
         {
@@ -238,7 +274,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         if (address.Field is null)
         {
             // A bare word may be page text: what the layer does not know, the core path answers.
-            return await ScreenTabs.BareAsync(page, command, text, address.View, wrapper, _candidates, cancellationToken).ConfigureAwait(false);
+            return await ScreenTabs.BareAsync(frame, command, text, address.View, wrapper, _candidates, cancellationToken).ConfigureAwait(false);
         }
 
         if (wrapper is null)
@@ -249,12 +285,12 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         if (address.Row is { } row)
         {
             return await ScreenField
-                .CellAsync(page, command, text, address.View, row, address.Field, wrapper, _candidates, cancellationToken)
+                .CellAsync(frame, command, text, address.View, row, address.Field, wrapper, _candidates, cancellationToken)
                 .ConfigureAwait(false);
         }
 
         return await ScreenField
-            .FieldAsync(page, command, text, address.View, address.Field, wrapper, cancellationToken)
+            .FieldAsync(frame, command, text, address.View, address.Field, wrapper, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -393,9 +429,17 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     public async Task<Answer?> ReadyAsync(IPage page, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        return await ReadyAsync(page.MainFrame, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<Answer?> ReadyAsync(IFrame frame, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
         try
         {
-            return await ReadyOfAsync(page, cancellationToken).ConfigureAwait(false);
+            return await ReadyOfAsync(frame, cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidOperationException exception) when (Candidates.IsRefusal(exception))
         {
@@ -406,9 +450,9 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         }
     }
 
-    // The ready wait of the page: the readiness of a screen, else the readiness of the dashboard
-    // the page shows.
-    private async Task<Answer?> ReadyOfAsync(IPage page, CancellationToken cancellationToken)
+    // The ready wait of a document: the readiness of a screen in the frame, else the readiness
+    // of the dashboard the page shows.
+    private async Task<Answer?> ReadyOfAsync(IFrame frame, CancellationToken cancellationToken)
     {
         // A layer without a site has no screen to wait for.
         if (Volatile.Read(ref _site) is not { } site)
@@ -416,17 +460,18 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
             return null;
         }
 
-        if (SiteScreen(page) is (_, string screen, _))
+        if (SiteScreen(frame) is (_, string screen, _))
         {
-            return await ScreenReadyAsync(page, screen, cancellationToken).ConfigureAwait(false);
+            Answer? notReady = await ScreenReadyAsync(frame, screen, cancellationToken).ConfigureAwait(false);
+            return notReady is null ? null : Noted(notReady, frame);
         }
 
         // The page of the dashboards waits for the dashboard it shows.
-        return await _dashboards.ReadyAsync(page, site, cancellationToken).ConfigureAwait(false);
+        return await _dashboards.ReadyAsync(frame.Page, site, cancellationToken).ConfigureAwait(false);
     }
 
-    // Waits until the screen of the page is built, within the bound.
-    private async Task<Answer?> ScreenReadyAsync(IPage page, string screen, CancellationToken cancellationToken)
+    // Waits until the screen of the frame is built, within the bound.
+    private async Task<Answer?> ScreenReadyAsync(IFrame frame, string screen, CancellationToken cancellationToken)
     {
         // The bound starts here, before the build of the page is read: the scan runs inside it.
         long start = TimeProvider.System.GetTimestamp();
@@ -437,7 +482,7 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         // read that ran out of time leaves the pair of the screen the page told before.
         try
         {
-            _ = await PageBuildAsync(page, screen, cancellationToken).ConfigureAwait(false);
+            _ = await PageBuildAsync(frame, screen, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -448,19 +493,20 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         // The table of the command is read once, after the build of the page: the wait and the
         // not-ready answer take the same snapshot of it, so one command never sees two versions
         // of the file of the overlay.
-        CandidatesTable table = _candidates.Load(page);
-        return await WaitScreenAsync(page, table, screen, start, cancellationToken).ConfigureAwait(false);
+        CandidatesTable table = _candidates.Load(frame.Page);
+        return await WaitScreenAsync(frame, table, screen, start, cancellationToken).ConfigureAwait(false);
     }
 
-    // The wait itself: asks the page by the script of the table until it is built or the bound
-    // runs out, and answers not ready at the same table the wait read.
+    // The wait itself: asks the document of the frame by the script of the table until it is
+    // built or the bound runs out, and answers not ready at the same table the wait read.
     private async Task<Answer?> WaitScreenAsync(
-        IPage page,
+        IFrame frame,
         CandidatesTable table,
         string screen,
         long start,
         CancellationToken cancellationToken)
     {
+        IPage page = frame.Page;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -476,10 +522,10 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
                 // keeps it from saying so, and the bound ends the wait then.
                 IJSHandle handle = await PageCall
                     .BoundOwnedAsync(
-                        page.WaitForFunctionAsync(
+                        frame.WaitForFunctionAsync(
                             Candidates.ScreenReadyScript(table),
                             arg: null,
-                            new PageWaitForFunctionOptions { Timeout = (float)left.TotalMilliseconds, PollingInterval = ReadyPollMilliseconds }),
+                            new FrameWaitForFunctionOptions { Timeout = (float)left.TotalMilliseconds, PollingInterval = ReadyPollMilliseconds }),
                         left,
                         cancellationToken)
                     .ConfigureAwait(false);
@@ -492,10 +538,11 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
             }
             catch (PlaywrightException) when (!page.IsClosed)
             {
-                // The page went to another document in the wait, or its script failed: a page
-                // that left the screens has nothing to wait for, and a screen is asked again
-                // while the bound lasts. A closed page fails the command as it is.
-                if (SiteScreen(page) is null)
+                // The document of the frame went to another one in the wait, or its script
+                // failed: a document that left the screens has nothing to wait for, and a
+                // screen is asked again while the bound lasts. A closed page fails the
+                // command as it is.
+                if (SiteScreen(frame) is null)
                 {
                     return null;
                 }
@@ -517,41 +564,49 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     public async Task<string?> BuildMarkerAsync(IPage page, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        return await BuildMarkerAsync(page.MainFrame, cancellationToken).ConfigureAwait(false);
+    }
 
-        if (SiteScreen(page) is not (_, string screen, _))
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<string?> BuildMarkerAsync(IFrame frame, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+
+        if (SiteScreen(frame) is not (_, string screen, _))
         {
             return null;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return await PageBuildAsync(page, screen, cancellationToken).ConfigureAwait(false);
+        return await PageBuildAsync(frame, screen, cancellationToken).ConfigureAwait(false);
     }
 
-    // The build of the page for a screen, read and kept for that page and screen: the hash of
-    // the bundle of the screen among the scripts of the page. Null when the page tells none or
-    // its read failed (the pair of the screen is kept at null then); the timeout of the command
-    // when it does not answer in time. The reads of the page pick the rows that hold for
-    // particular builds against the build kept here, so a row pinned to the build of a screen
-    // applies on the screen it was read on, and a page that moved to another screen reads at an
-    // unknown build until a scan names what it shows then.
-    private async Task<string?> PageBuildAsync(IPage page, string screen, CancellationToken cancellationToken)
+    // The build of the document of a frame for a screen, read and kept for that page and
+    // screen: the hash of the bundle of the screen among the scripts of the document. Null
+    // when the document tells none or its read failed (the pair of the screen is kept at null
+    // then); the timeout of the command when it does not answer in time. The reads of the page
+    // pick the rows that hold for particular builds against the build kept here, so a row
+    // pinned to the build of a screen applies on the screen it was read on, and a page that
+    // moved to another screen reads at an unknown build until a scan names what it shows then.
+    private async Task<string?> PageBuildAsync(IFrame frame, string screen, CancellationToken cancellationToken)
     {
-        string? build = await ScanBuildAsync(page, screen, cancellationToken).ConfigureAwait(false);
-        _candidates.Seen(page, screen, build);
+        string? build = await ScanBuildAsync(frame, screen, cancellationToken).ConfigureAwait(false);
+        _candidates.Seen(frame.Page, screen, build);
         return build;
     }
 
-    // The hash of the bundle of a screen among the script srcs of the page; null when the page
-    // carries none or its read failed. A page that does not answer in time throws the timeout
-    // of the command.
-    private static async Task<string?> ScanBuildAsync(IPage page, string screen, CancellationToken cancellationToken)
+    // The hash of the bundle of a screen among the script srcs of the document of a frame;
+    // null when the document carries none or its read failed. A document that does not answer
+    // in time throws the timeout of the command.
+    private static async Task<string?> ScanBuildAsync(IFrame frame, string screen, CancellationToken cancellationToken)
     {
         string[]? sources;
         try
         {
             sources = await PageCall
                 .BoundAsync(
-                    page.EvaluateAsync<string[]>(
+                    frame.EvaluateAsync<string[]>(
                         "Array.from(document.scripts).slice(0, " + MaxScripts.ToString(CultureInfo.InvariantCulture)
                         + ").map(s => (s.getAttribute('src') || '').slice(0, "
                         + MaxScriptSource.ToString(CultureInfo.InvariantCulture) + "))"),
@@ -586,25 +641,35 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     public async Task<Answer?> CacheAsync(IPage page, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
+        return await CacheAsync(page.MainFrame, cancellationToken).ConfigureAwait(false);
+    }
 
-        if (SiteScreen(page) is not (_, string screen, Uri url))
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<Answer?> CacheAsync(IFrame frame, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+
+        if (SiteScreen(frame) is not (_, string screen, Uri url))
         {
             // Not a screen of the site: the core path of the cache answers.
             return null;
         }
 
-        string? pageBuild = await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false);
+        string? pageBuild = await BuildMarkerAsync(frame, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        string? serverBuild = await ServerBuildAsync(page.Context, url, screen).ConfigureAwait(false);
+        string? serverBuild = await ServerBuildAsync(frame.Page.Context, url, screen).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         (long TransferSize, string DeliveryType)? timing = await BundleTiming
-            .ReadAsync(page, screen, cancellationToken)
+            .ReadAsync(frame, screen, cancellationToken)
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         bool stale = pageBuild is not null && serverBuild is not null && pageBuild != serverBuild;
         string line = CacheLine(serverBuild, pageBuild, timing?.TransferSize, timing?.DeliveryType);
-        return stale ? new Answer(line + StaleHints, ExitCode.CheckFalse) : new Answer(line, ExitCode.Ok);
+        return stale
+            ? Noted(new Answer(line + StaleHints, ExitCode.CheckFalse), frame)
+            : Noted(new Answer(line, ExitCode.Ok), frame);
     }
 
     /// <summary>
@@ -657,16 +722,17 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     /// <summary>
     /// The wrapper of a screen through the cache of the layer, fetched through the context
     /// of a page: the login cookies apply. A new build of the screen fetches its wrapper
-    /// again; the build marker is read only from a page that showed that screen of the site.
+    /// again; the build marker is read only from a document of the site that showed that
+    /// screen.
     /// </summary>
-    /// <param name="page">The page of the session: its context fetches, its build keys the cache.</param>
-    /// <param name="url">The address of the page as it was checked; null when it is none.</param>
+    /// <param name="frame">The frame of the session whose document is checked. Its page fetches, its build keys the cache.</param>
+    /// <param name="url">The address of the document as it was checked; null when it is none.</param>
     /// <param name="site">The base URL of the stand: the cache keys on its origin.</param>
     /// <param name="screen">The screen id.</param>
     /// <param name="cancellationToken">The token that stops the fetch.</param>
     /// <returns>The wrapper, or null when there is none.</returns>
     internal async Task<ScreenWrapper?> WrapperAsync(
-        IPage page,
+        IFrame frame,
         Uri? url,
         Uri site,
         string screen,
@@ -675,14 +741,14 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         string build = url is not null
             && SiteOrigin.Same(url, site)
             && string.Equals(ScreenAddress.ScreenFromUrl(url), screen, StringComparison.Ordinal)
-            ? await BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false) ?? string.Empty
+            ? await BuildMarkerAsync(frame, cancellationToken).ConfigureAwait(false) ?? string.Empty
             : string.Empty;
         cancellationToken.ThrowIfCancellationRequested();
         return await _wrappers
             .GetAsync(
                 SiteOrigin.Of(site),
                 screen,
-                async () => await FetchAsync(page.Context, ScreenAddress.WrapperUrl(site, screen)).ConfigureAwait(false),
+                async () => await FetchAsync(frame.Page.Context, ScreenAddress.WrapperUrl(site, screen)).ConfigureAwait(false),
                 build,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -704,14 +770,15 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         return Volatile.Read(ref _site)!;
     }
 
-    // The site and the screen of the page, or null when the page is not a screen on the
+    // The site and the screen of a document, or null when the document is not a screen on the
     // origin of the site. A layer without a site refuses: the host starts it with the profile.
-    // The url is the one that was checked: a later read of page.Url may name another place.
-    private (Uri Site, string Screen, Uri Url)? SiteScreen(IPage page)
+    // The url is the one that was checked: a later read of the document's URL may name another
+    // place.
+    private (Uri Site, string Screen, Uri Url)? SiteScreen(IFrame frame)
     {
         Uri site = Volatile.Read(ref _site) ?? throw new InvalidOperationException(NoSite);
         // The page of the dashboards is no screen: it gets no wrapper, no build and no bundle.
-        if (!Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url)
+        if (!Uri.TryCreate(frame.Url, UriKind.Absolute, out Uri? url)
             || !SiteOrigin.Same(url, site)
             || ScreenAddress.IsDashboardPage(url, site))
         {
@@ -768,13 +835,14 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     private static string QuoteBuild(string? value) => value is null ? "unknown" : PageText.Quote(value);
 
     // The site, the screen and the address a search of the text looks in: null when the
-    // text is empty or the page is no screen of the site. A cancelled search throws.
-    private (Uri Site, string Screen, Uri Url)? SearchScreen(IPage page, string text, CancellationToken cancellationToken)
+    // text is empty or the document of the frame is no screen of the site. A cancelled
+    // search throws.
+    private (Uri Site, string Screen, Uri Url)? SearchScreen(IFrame frame, string text, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(text);
 
-        if (text.Length is 0 || SiteScreen(page) is not { } target)
+        if (text.Length is 0 || SiteScreen(frame) is not { } target)
         {
             return null;
         }
@@ -787,12 +855,21 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     [CLSCompliant(false)]
     public async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken)
     {
-        if (SearchScreen(page, text, cancellationToken) is not (Uri site, string screen, Uri url))
+        ArgumentNullException.ThrowIfNull(page);
+        return await HiddenAsync(page.MainFrame, text, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(IFrame frame, string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (SearchScreen(frame, text, cancellationToken) is not (Uri site, string screen, Uri url))
         {
             return [];
         }
 
-        IReadOnlyList<HiddenElement> hidden = await ScreenPage.HiddenAsync(page, text, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<HiddenElement> hidden = await ScreenPage.HiddenAsync(frame, text, cancellationToken).ConfigureAwait(false);
         if (hidden.Count is 0)
         {
             return [];
@@ -801,12 +878,12 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         // The wrapper tells whether the word of a tab is an action as well: act takes the
         // action first, so such a tab is named by its id. It is fetched only when something
         // hidden matches.
-        ScreenWrapper? wrapper = await WrapperAsync(page, url, site, screen, cancellationToken)
+        ScreenWrapper? wrapper = await WrapperAsync(frame, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
         try
         {
             return await ScreenTabs
-                .HiddenAsync(page, hidden, wrapper, _candidates, cancellationToken)
+                .HiddenAsync(frame, hidden, wrapper, _candidates, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (InvalidOperationException exception) when (Candidates.IsRefusal(exception))
@@ -822,16 +899,25 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     [CLSCompliant(false)]
     public async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IPage page, string text, CancellationToken cancellationToken)
     {
-        if (SearchScreen(page, text, cancellationToken) is not (Uri site, string screen, Uri url))
+        ArgumentNullException.ThrowIfNull(page);
+        return await LabeledAsync(page.MainFrame, text, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(IFrame frame, string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (SearchScreen(frame, text, cancellationToken) is not (Uri site, string screen, Uri url))
         {
             return [];
         }
 
-        ScreenWrapper? wrapper = await WrapperAsync(page, url, site, screen, cancellationToken)
+        ScreenWrapper? wrapper = await WrapperAsync(frame, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
         return wrapper is null
             ? []
-            : await ScreenField.LabeledAsync(page, text, wrapper, cancellationToken).ConfigureAwait(false);
+            : await ScreenField.LabeledAsync(frame, text, wrapper, cancellationToken).ConfigureAwait(false);
     }
 
     // The wrapper of a screen through the context of the page: the login cookies apply.
@@ -881,4 +967,40 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     // The answer of the caller: the address names no element.
     internal static AddressResolution Failure(string line, ExitCode code) =>
         new() { Failure = new(line, code) };
+
+    // The note of an answer that was read in the frame of the tab, not in the main document
+    // of the page: an answer read there names the frame it read, by the name the layer knows
+    // it by. Empty at the main frame, where no answer says a frame.
+    private static string FrameNote(IFrame frame) =>
+        frame.ParentFrame is null ? string.Empty : FrameNoteSuffix;
+
+    // The one-line answer of a read, with the note of the frame the read ran in.
+    private static Answer Noted(Answer answer, IFrame frame)
+    {
+        string note = FrameNote(frame);
+        return note.Length is 0 ? answer : answer with { Line = answer.Line + note };
+    }
+
+    // The resolution of a read, its one-line answers with the note of the frame the read ran
+    // in; an address resolution carries no line of the layer.
+    private static AddressResolution Noted(AddressResolution resolution, IFrame frame)
+    {
+        string note = FrameNote(frame);
+        if (note.Length is 0)
+        {
+            return resolution;
+        }
+
+        if (resolution.Direct is { } direct)
+        {
+            resolution = resolution with { Direct = direct with { Line = direct.Line + note } };
+        }
+
+        if (resolution.Failure is { } failure)
+        {
+            resolution = resolution with { Failure = failure with { Line = failure.Line + note } };
+        }
+
+        return resolution;
+    }
 }

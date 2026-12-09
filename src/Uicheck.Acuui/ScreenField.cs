@@ -149,7 +149,7 @@ internal static class ScreenField
     // element of the control: the value is read and written in the value element of it;
     // a shot shows the field as it is.
     public static async Task<AddressResolution> FieldAsync(
-        IPage page,
+        IFrame frame,
         string command,
         string text,
         string view,
@@ -164,11 +164,11 @@ internal static class ScreenField
         }
 
         string concrete = "#" + id;
-        ILocator locator = page.Locator(concrete);
+        ILocator locator = frame.Locator(concrete);
         int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
         if (count is 0 && !string.IsNullOrEmpty(field.DisplayName))
         {
-            ILocator label = page.GetByLabel(field.DisplayName, new() { Exact = true });
+            ILocator label = frame.GetByLabel(field.DisplayName, new() { Exact = true });
             int labelCount = await PageCall.BoundAsync(label.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
             if (labelCount > 0)
             {
@@ -183,14 +183,14 @@ internal static class ScreenField
             return AcuuiLayer.Ok(locator, text, concrete, count);
         }
 
-        return await ResolveAsync(page, command, text, concrete, cell: false, string.Empty, cancellationToken)
+        return await ResolveAsync(frame, command, text, concrete, cell: false, string.Empty, cancellationToken)
             .ConfigureAwait(false);
     }
 
     // The cell of a row of a grid: View[row].Field. A cell with a form control in it (an
     // open editor, a check box) is read and written there; else the cell shows its value.
     public static async Task<AddressResolution> CellAsync(
-        IPage page,
+        IFrame frame,
         string command,
         string text,
         string view,
@@ -209,8 +209,8 @@ internal static class ScreenField
 
         // The id of a column names its editor (grid-Lines_Memo_editor); the header of the
         // Modern UI grid holds the field name in its key.
-        CandidatesTable table = candidates.Load(page);
-        GridColumn place = await ColumnAsync(page, table, gridId, column.FieldName ?? name, cancellationToken)
+        CandidatesTable table = candidates.Load(frame.Page);
+        GridColumn place = await ColumnAsync(frame, table, gridId, column.FieldName ?? name, cancellationToken)
             .ConfigureAwait(false);
         string index = row.ToString(CultureInfo.InvariantCulture);
         string notes = table.Notes(
@@ -244,12 +244,12 @@ internal static class ScreenField
 
         if (shot)
         {
-            ILocator locator = page.Locator(concrete);
+            ILocator locator = frame.Locator(concrete);
             int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
             return AcuuiLayer.Ok(locator, text, concrete, count);
         }
 
-        return await ResolveAsync(page, command, text, concrete, cell: true, notes, cancellationToken)
+        return await ResolveAsync(frame, command, text, concrete, cell: true, notes, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -285,7 +285,7 @@ internal static class ScreenField
     // header table, or whose own header row has no th[key], names its cells by data-field (flat). A grid that is not on the page yet,
     // or has its content table but not its header yet, is pending and waited for.
     private static async Task<GridColumn> ColumnAsync(
-        IPage page,
+        IFrame frame,
         CandidatesTable table,
         string gridId,
         string field,
@@ -295,7 +295,7 @@ internal static class ScreenField
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            GridColumn? place = await ReadColumnAsync(page, table, gridId, field, cancellationToken).ConfigureAwait(false);
+            GridColumn? place = await ReadColumnAsync(frame, table, gridId, field, cancellationToken).ConfigureAwait(false);
             if (place is null)
             {
                 // The script failed or gave no answer the layer reads: the selector of the flat grid stays, and the wait
@@ -317,13 +317,13 @@ internal static class ScreenField
     // script failed or the answer is not one; a page that does not answer in time throws the
     // timeout of the command.
     private static async Task<GridColumn?> ReadColumnAsync(
-        IPage page,
+        IFrame frame,
         CandidatesTable table,
         string gridId,
         string field,
         CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, ColumnScript(table), new { id = gridId, field }, cancellationToken)
+        using JsonDocument? document = await RunAsync(frame, ColumnScript(table), new { id = gridId, field }, cancellationToken)
             .ConfigureAwait(false);
         if (document?.RootElement is not { ValueKind: JsonValueKind.Object } item
             || !item.TryGetProperty("s", out JsonElement state)
@@ -354,7 +354,7 @@ internal static class ScreenField
     /// for as the core waits for an element; a field without a form control is waited for
     /// as well when the command reads or writes a value.
     /// </summary>
-    /// <param name="page">The page of the screen.</param>
+    /// <param name="frame">The frame of the screen: its document holds the field or the cell.</param>
     /// <param name="command">The name of the command that asks for the address.</param>
     /// <param name="text">The address as the agent typed it.</param>
     /// <param name="concrete">The selector of the element of the field or the cell: a CSS selector of safe ids.</param>
@@ -363,7 +363,7 @@ internal static class ScreenField
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The address, or the answer of the caller.</returns>
     public static async Task<AddressResolution> ResolveAsync(
-        IPage page,
+        IFrame frame,
         string command,
         string text,
         string concrete,
@@ -377,7 +377,7 @@ internal static class ScreenField
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            element = await ValueAsync(page, concrete, cancellationToken).ConfigureAwait(false);
+            element = await ValueAsync(frame, concrete, cancellationToken).ConfigureAwait(false);
             bool waiting = element is { State: "missing" } || (element is { State: "none" } && needsValue && !cell);
             if (!waiting || TimeProvider.System.GetElapsedTime(start) >= AddressResolver.ElementWait)
             {
@@ -387,7 +387,7 @@ internal static class ScreenField
             await Task.Delay(AcuuiLayer.ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
         }
 
-        ILocator own = page.Locator(concrete);
+        ILocator own = frame.Locator(concrete);
         switch (element)
         {
             case null:
@@ -401,7 +401,7 @@ internal static class ScreenField
             case { State: "one" }:
                 {
                     string inner = Inner(concrete, element.Index);
-                    return AcuuiLayer.Ok(page.Locator(inner), text, inner, 1);
+                    return AcuuiLayer.Ok(frame.Locator(inner), text, inner, 1);
                 }
 
             case { State: "many" }:
@@ -429,18 +429,18 @@ internal static class ScreenField
     /// so the snapshot of the page does not find it. Each one by its <c>View.Field</c>
     /// address; the columns of the grids are not fields of the form.
     /// </summary>
-    /// <param name="page">The page of the screen.</param>
+    /// <param name="frame">The frame of the screen.</param>
     /// <param name="text">The text of the find.</param>
     /// <param name="wrapper">The wrapper of the screen.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The labeled fields, in the order of the wrapper.</returns>
     public static async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(
-        IPage page,
+        IFrame frame,
         string text,
         ScreenWrapper wrapper,
         CancellationToken cancellationToken)
     {
-        IReadOnlyDictionary<string, string> pageLabels = await PageLabelsAsync(page, text, cancellationToken).ConfigureAwait(false);
+        IReadOnlyDictionary<string, string> pageLabels = await PageLabelsAsync(frame, text, cancellationToken).ConfigureAwait(false);
         List<(string Id, string Label, string Address)> candidates = LabeledCandidates(text, wrapper, pageLabels);
         if (candidates.Count is 0)
         {
@@ -448,7 +448,7 @@ internal static class ScreenField
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<ValueElement?> elements = await ValuesAsync(page, [.. candidates.Select(c => c.Id)], cancellationToken)
+        IReadOnlyList<ValueElement?> elements = await ValuesAsync(frame, [.. candidates.Select(c => c.Id)], cancellationToken)
             .ConfigureAwait(false);
         List<LabeledMatch> found = [];
         for (int index = 0; index < candidates.Count && index < elements.Count; index++)
@@ -461,7 +461,7 @@ internal static class ScreenField
                 { State: "one", Visible: true } element => Inner("#" + id, element.Index),
                 _ => null,
             };
-            if (selector is not null && !await NamedAsync(page, selector, text, cancellationToken).ConfigureAwait(false))
+            if (selector is not null && !await NamedAsync(frame, selector, text, cancellationToken).ConfigureAwait(false))
             {
                 found.Add(new(label, address));
             }
@@ -541,12 +541,12 @@ internal static class ScreenField
     // The labels of the page that hold the text, by the id their for names: only safe ids,
     // the first label of an id.
     private static async Task<IReadOnlyDictionary<string, string>> PageLabelsAsync(
-        IPage page,
+        IFrame frame,
         string text,
         CancellationToken cancellationToken)
     {
         Dictionary<string, string> labels = [with(StringComparer.Ordinal)];
-        using JsonDocument? document = await RunAsync(page, LabelsScript, new { text, max = MaxPageLabels }, cancellationToken)
+        using JsonDocument? document = await RunAsync(frame, LabelsScript, new { text, max = MaxPageLabels }, cancellationToken)
             .ConfigureAwait(false);
         foreach (JsonElement item in ScriptAnswer.Items(document, MaxPageLabels))
         {
@@ -573,9 +573,9 @@ internal static class ScreenField
     // checked by a short count, as the wait of an element is: a page that does not answer it is
     // the command's timeout, never a field left out; a page that answers counts the element as
     // named, whether it went (re-rendered or detached) or is there with no snapshot in time.
-    private static async Task<bool> NamedAsync(IPage page, string selector, string text, CancellationToken cancellationToken)
+    private static async Task<bool> NamedAsync(IFrame frame, string selector, string text, CancellationToken cancellationToken)
     {
-        ILocator locator = page.Locator(selector);
+        ILocator locator = frame.Locator(selector);
         string snapshot;
         try
         {
@@ -614,20 +614,20 @@ internal static class ScreenField
 
     // The value element of the first element of a selector; null when the script failed or its
     // answer is not one. A page that does not answer in time throws the timeout of the command.
-    private static async Task<ValueElement?> ValueAsync(IPage page, string selector, CancellationToken cancellationToken)
+    private static async Task<ValueElement?> ValueAsync(IFrame frame, string selector, CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, ValueScript, selector, cancellationToken).ConfigureAwait(false);
+        using JsonDocument? document = await RunAsync(frame, ValueScript, selector, cancellationToken).ConfigureAwait(false);
         return document is null ? null : Read(document.RootElement);
     }
 
     // The value elements of the elements of ids, in their order; empty when the script failed. A
     // page that does not answer in time throws the timeout of the command.
     private static async Task<IReadOnlyList<ValueElement?>> ValuesAsync(
-        IPage page,
+        IFrame frame,
         string[] ids,
         CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, ValuesScript, ids, cancellationToken).ConfigureAwait(false);
+        using JsonDocument? document = await RunAsync(frame, ValuesScript, ids, cancellationToken).ConfigureAwait(false);
         return [.. ScriptAnswer.Items(document, ids.Length).Select(item => Read(item))];
     }
 
@@ -667,14 +667,14 @@ internal static class ScreenField
 
     // Runs a script of the layer and parses its JSON; null when the script failed, the answer
     // is too long, or it is not JSON. A page that does not answer in time throws the timeout.
-    private static async Task<JsonDocument?> RunAsync(IPage page, string script, object arg, CancellationToken cancellationToken)
+    private static async Task<JsonDocument?> RunAsync(IFrame frame, string script, object arg, CancellationToken cancellationToken)
     {
         string? json;
         try
         {
             json = await PageCall
                 .BoundAsync(
-                    page.EvaluateAsync<string?>(script.Replace("HELPERS", Helpers, StringComparison.Ordinal), arg),
+                    frame.EvaluateAsync<string?>(script.Replace("HELPERS", Helpers, StringComparison.Ordinal), arg),
                     PageCall.Bound,
                     cancellationToken)
                 .ConfigureAwait(false);

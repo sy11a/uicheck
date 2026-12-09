@@ -59,7 +59,7 @@ internal sealed class AcuuiMapCommand : Uicheck.Core.Browser.BrowserCommand
         Uri site = _layer.SiteFor(profile);
         _ = Uri.TryCreate(page.Url, UriKind.Absolute, out Uri? url);
         ScreenWrapper? wrapper = await _layer
-            .WrapperAsync(page, url, site, screen, cancellationToken)
+            .WrapperAsync(page.MainFrame, url, site, screen, cancellationToken)
             .ConfigureAwait(false);
         if (wrapper is null)
         {

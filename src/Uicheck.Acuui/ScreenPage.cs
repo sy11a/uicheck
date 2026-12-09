@@ -189,17 +189,17 @@ internal static class ScreenPage
     }
 
     /// <summary>
-    /// The hidden elements of the page whose text holds the text, in the order of the page.
+    /// The hidden elements of the document whose text holds the text, in the order of the document.
     /// </summary>
-    /// <param name="page">The page of the screen.</param>
+    /// <param name="frame">The frame of the screen.</param>
     /// <param name="text">The text of the find.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The hidden elements; empty when there are none or the script failed.</returns>
     /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
-    public static async Task<IReadOnlyList<HiddenElement>> HiddenAsync(IPage page, string text, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<HiddenElement>> HiddenAsync(IFrame frame, string text, CancellationToken cancellationToken)
     {
         List<HiddenElement> found = [];
-        using JsonDocument? document = await RunAsync(page, HiddenScript, new { text, max = MaxHidden }, cancellationToken)
+        using JsonDocument? document = await RunAsync(frame, HiddenScript, new { text, max = MaxHidden }, cancellationToken)
             .ConfigureAwait(false);
         foreach (JsonElement item in ScriptAnswer.Items(document, MaxHidden))
         {
@@ -218,18 +218,18 @@ internal static class ScreenPage
     /// The ids of the tabs a word names; only the ids that may reach a selector.
     /// </summary>
     /// <param name="table">The table of the read: the rows the script takes.</param>
-    /// <param name="page">The page of the screen.</param>
+    /// <param name="frame">The frame of the screen.</param>
     /// <param name="word">The word the agent typed.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
-    /// <returns>The ids of the tabs, in the order of the page.; empty when the script failed.</returns>
+    /// <returns>The ids of the tabs, in the order of the document.; empty when the script failed.</returns>
     /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
     public static async Task<IReadOnlyList<string>> TabsAsync(
         CandidatesTable table,
-        IPage page,
+        IFrame frame,
         string word,
         CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, TabsScript(table), new { word, max = MaxTabs }, cancellationToken)
+        using JsonDocument? document = await RunAsync(frame, TabsScript(table), new { word, max = MaxTabs }, cancellationToken)
             .ConfigureAwait(false);
         return Ids(document);
     }
@@ -237,39 +237,39 @@ internal static class ScreenPage
     /// <summary>
     /// The ids of the grids that are in a tab, of the ids the layer asks about.
     /// </summary>
-    /// <param name="page">The page of the screen.</param>
+    /// <param name="frame">The frame of the screen.</param>
     /// <param name="tab">The id of the tab; it must be safe.</param>
     /// <param name="ids">The ids of the grids; they must be safe.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The ids of the grids in the tab.; empty when the script failed.</returns>
     /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
     public static async Task<IReadOnlyList<string>> GridsInTabAsync(
-        IPage page,
+        IFrame frame,
         string tab,
         IReadOnlyList<string> ids,
         CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, GridsInTabScript, new { tab, ids }, cancellationToken)
+        using JsonDocument? document = await RunAsync(frame, GridsInTabScript, new { tab, ids }, cancellationToken)
             .ConfigureAwait(false);
         return [.. Ids(document).Where(id => ids.Contains(id, StringComparer.Ordinal))];
     }
 
     /// <summary>
-    /// The rows of a grid as the page shows them now.
+    /// The rows of a grid as the document shows them now.
     /// </summary>
     /// <param name="table">The table of the read: the rows the script takes.</param>
-    /// <param name="page">The page of the screen.</param>
+    /// <param name="frame">The frame of the screen.</param>
     /// <param name="id">The id of the grid; it must be safe.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The state of the grid; null when the script failed or its answer is not one.</returns>
     /// <exception cref="TimeoutException">The page did not answer within the bound of a call into the page.</exception>
     public static async Task<GridState?> GridAsync(
         CandidatesTable table,
-        IPage page,
+        IFrame frame,
         string id,
         CancellationToken cancellationToken)
     {
-        using JsonDocument? document = await RunAsync(page, GridScript(table), id, cancellationToken).ConfigureAwait(false);
+        using JsonDocument? document = await RunAsync(frame, GridScript(table), id, cancellationToken).ConfigureAwait(false);
         if (document?.RootElement is not { ValueKind: JsonValueKind.Object } root)
         {
             return null;
@@ -335,7 +335,7 @@ internal static class ScreenPage
     // is too long, or it is not JSON. A page that does not answer in time throws the timeout.
     // The markers the script takes are literals of the candidates of the read; a script without
     // the place for them takes none.
-    private static async Task<JsonDocument?> RunAsync(IPage page, string script, object arg, CancellationToken cancellationToken)
+    private static async Task<JsonDocument?> RunAsync(IFrame frame, string script, object arg, CancellationToken cancellationToken)
     {
         string body = script
             .Replace("HELPERS", Helpers, StringComparison.Ordinal)
@@ -344,7 +344,7 @@ internal static class ScreenPage
         try
         {
             json = await PageCall
-                .BoundAsync(page.EvaluateAsync<string?>(body, arg), PageCall.Bound, cancellationToken)
+                .BoundAsync(frame.EvaluateAsync<string?>(body, arg), PageCall.Bound, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (PlaywrightException)

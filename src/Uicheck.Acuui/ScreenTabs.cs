@@ -17,15 +17,15 @@ internal static class ScreenTabs
     /// <summary>
     /// The hidden matches of a find, with the word that opens the tab of each one.
     /// </summary>
-    /// <param name="page">The page of the screen.</param>
-    /// <param name="hidden">The hidden elements the text of the find matched, in the order of the page.</param>
+    /// <param name="frame">The frame of the screen.</param>
+    /// <param name="hidden">The hidden elements the text of the find matched, in the order of the document.</param>
     /// <param name="wrapper">The wrapper of the screen; null when there is none.</param>
     /// <param name="candidates">The candidates of the layer: the words of the tabs take the table of one read of them.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
-    /// <returns>The hidden matches, in the order of the page.</returns>
+    /// <returns>The hidden matches, in the order of the document.</returns>
     /// <exception cref="CandidatesException">The overlay of the site does not load.</exception>
     public static async Task<IReadOnlyList<HiddenMatch>> HiddenAsync(
-        IPage page,
+        IFrame frame,
         IReadOnlyList<HiddenElement> hidden,
         ScreenWrapper? wrapper,
         Candidates candidates,
@@ -47,8 +47,8 @@ internal static class ScreenTabs
             {
                 // One read of the table for the whole find: the words of the tabs come from the
                 // same file the rows of the read came from.
-                table ??= candidates.Load(page);
-                act = await TabWordAsync(page, id, wrapper, table, cancellationToken).ConfigureAwait(false);
+                table ??= candidates.Load(frame.Page);
+                act = await TabWordAsync(frame, id, wrapper, table, cancellationToken).ConfigureAwait(false);
                 words[id] = act;
             }
 
@@ -66,7 +66,7 @@ internal static class ScreenTabs
     // addressable action comes back from the wrapper: one candidate at least. The commands
     // that read the table of the layer load it once and pass the snapshot on.
     public static async Task<AddressResolution?> BareAsync(
-        IPage page,
+        IFrame frame,
         string command,
         string text,
         string word,
@@ -78,13 +78,13 @@ internal static class ScreenTabs
         {
             if (wrapper?.Grid(word)?.Id is { } gridId)
             {
-                return await RowsAsync(page, text, gridId, wrapper, candidates.Load(page), cancellationToken)
+                return await RowsAsync(frame, text, gridId, wrapper, candidates.Load(frame.Page), cancellationToken)
                     .ConfigureAwait(false);
             }
 
             return wrapper is null
                 ? null
-                : await TabGridAsync(page, text, word, wrapper, candidates.Load(page), cancellationToken)
+                : await TabGridAsync(frame, text, word, wrapper, candidates.Load(frame.Page), cancellationToken)
                     .ConfigureAwait(false);
         }
 
@@ -95,7 +95,7 @@ internal static class ScreenTabs
 
         if (wrapper?.Action(word) is not { } action)
         {
-            return await TabHeaderAsync(page, text, word, candidates.Load(page), cancellationToken)
+            return await TabHeaderAsync(frame, text, word, candidates.Load(frame.Page), cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -114,7 +114,7 @@ internal static class ScreenTabs
 
         foreach (string candidate in selectors)
         {
-            ILocator found = page.Locator(candidate);
+            ILocator found = frame.Locator(candidate);
             int count = await PageCall.BoundAsync(found.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
             if (count > 0)
             {
@@ -123,14 +123,14 @@ internal static class ScreenTabs
         }
 
         string concrete = selectors[0];
-        return AcuuiLayer.Ok(page.Locator(concrete), text, concrete, 0);
+        return AcuuiLayer.Ok(frame.Locator(concrete), text, concrete, 0);
     }
 
     // The word that opens a tab with act: the id without its tab prefix (tab-Shipping is
     // Shipping), else the id itself; only a word that names this one tab and no action of
     // the screen. Null when there is none.
     private static async Task<string?> TabWordAsync(
-        IPage page,
+        IFrame frame,
         string id,
         ScreenWrapper? wrapper,
         CandidatesTable table,
@@ -146,7 +146,7 @@ internal static class ScreenTabs
                 continue;
             }
 
-            IReadOnlyList<string> tabs = await ScreenPage.TabsAsync(table, page, word, cancellationToken)
+            IReadOnlyList<string> tabs = await ScreenPage.TabsAsync(table, frame, word, cancellationToken)
                 .ConfigureAwait(false);
             if (tabs.Count is 1 && string.Equals(tabs[0], id, StringComparison.Ordinal))
             {
@@ -173,13 +173,13 @@ internal static class ScreenTabs
 
     // The header of the tab a word names, for act; null when no tab has the word.
     public static async Task<AddressResolution?> TabHeaderAsync(
-        IPage page,
+        IFrame frame,
         string text,
         string word,
         CandidatesTable table,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<string> tabs = await ScreenPage.TabsAsync(table, page, word, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string> tabs = await ScreenPage.TabsAsync(table, frame, word, cancellationToken).ConfigureAwait(false);
         if (tabs.Count is 0)
         {
             // A stale tabs row reads as a page with no tab: the word falls through to the core,
@@ -193,7 +193,7 @@ internal static class ScreenTabs
         }
 
         string concrete = ScreenPage.HeaderSelector(tabs[0]);
-        ILocator locator = page.Locator(concrete);
+        ILocator locator = frame.Locator(concrete);
         int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
         return AcuuiLayer.Ok(locator, text, concrete, count);
     }
@@ -203,14 +203,14 @@ internal static class ScreenTabs
     // that the agent picks one in one step. Null when no tab has the word or no grid of the
     // wrapper is in it.
     public static async Task<AddressResolution?> TabGridAsync(
-        IPage page,
+        IFrame frame,
         string text,
         string word,
         ScreenWrapper wrapper,
         CandidatesTable table,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<string> tabs = await ScreenPage.TabsAsync(table, page, word, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string> tabs = await ScreenPage.TabsAsync(table, frame, word, cancellationToken).ConfigureAwait(false);
         if (tabs.Count is 0)
         {
             // A stale tabs row reads as a page with no tab: the word falls through to the core,
@@ -241,7 +241,7 @@ internal static class ScreenTabs
             return null;
         }
 
-        IReadOnlyList<string> grids = await ScreenPage.GridsInTabAsync(page, tabs[0], [.. views.Keys], cancellationToken)
+        IReadOnlyList<string> grids = await ScreenPage.GridsInTabAsync(frame, tabs[0], [.. views.Keys], cancellationToken)
             .ConfigureAwait(false);
         if (grids.Count is 0)
         {
@@ -250,7 +250,7 @@ internal static class ScreenTabs
 
         if (grids.Count is 1)
         {
-            return await RowsAsync(page, text, grids[0], wrapper, table, cancellationToken).ConfigureAwait(false);
+            return await RowsAsync(frame, text, grids[0], wrapper, table, cancellationToken).ConfigureAwait(false);
         }
 
         string names = string.Join(", ", grids.Select(id => views[id]).Distinct(StringComparer.Ordinal));
@@ -264,7 +264,7 @@ internal static class ScreenTabs
     // not counted, the closed tab that holds it is named. The reads of the wait, and the
     // notes of the answer, take the table of one read of the candidates.
     public static async Task<AddressResolution> RowsAsync(
-        IPage page,
+        IFrame frame,
         string text,
         string gridId,
         ScreenWrapper wrapper,
@@ -276,7 +276,7 @@ internal static class ScreenTabs
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            state = await ScreenPage.GridAsync(table, page, gridId, cancellationToken).ConfigureAwait(false);
+            state = await ScreenPage.GridAsync(table, frame, gridId, cancellationToken).ConfigureAwait(false);
             bool settling = state is { State: "loading" or "pending" };
             if (!settling || TimeProvider.System.GetElapsedTime(start) >= AddressResolver.ElementWait)
             {
@@ -294,7 +294,7 @@ internal static class ScreenTabs
         if (state.State is "hidden")
         {
             string where = state.Tab is { } tab
-                ? " on tab " + PageText.Quote(tab.Caption) + await ActHintAsync(page, tab, wrapper, table, cancellationToken).ConfigureAwait(false)
+                ? " on tab " + PageText.Quote(tab.Caption) + await ActHintAsync(frame, tab, wrapper, table, cancellationToken).ConfigureAwait(false)
                 : string.Empty;
             return AcuuiLayer.Failure("not shown: " + text + where + StaleNotes(table), ExitCode.CheckFalse);
         }
@@ -338,14 +338,14 @@ internal static class ScreenTabs
 
     // The act hint of a closed tab, as a grid that is not shown gives it.
     private static async Task<string> ActHintAsync(
-        IPage page,
+        IFrame frame,
         ClosedTab tab,
         ScreenWrapper wrapper,
         CandidatesTable table,
         CancellationToken cancellationToken)
     {
         string? word = tab is { Id: { } id, HeaderShown: true }
-            ? await TabWordAsync(page, id, wrapper, table, cancellationToken).ConfigureAwait(false)
+            ? await TabWordAsync(frame, id, wrapper, table, cancellationToken).ConfigureAwait(false)
             : null;
         return word is null ? " (tab header not shown)" : " (act " + word + ")";
     }

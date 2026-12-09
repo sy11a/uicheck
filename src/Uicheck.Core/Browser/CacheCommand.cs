@@ -94,11 +94,30 @@ public sealed class CacheCommand : BrowserCommand
                 .ConfigureAwait(false);
         }
 
+        IFrame? frame = AddressedFrame(session);
+        if (frame is null)
+        {
+            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        ISiteLayer? layer = session.Context.Options.SiteLayer;
+
+        // The frame the layer reads is refused first, as the reads of the addresses are: a
+        // frame that went keeps its old URL, and a verdict of it would be the verdict of a
+        // frame that is not there. The answer names the command, as a command the frame going
+        // cuts. A site without a layer reads the page, which is still there, and answers its
+        // own line.
+        if (layer is not null
+            && await FrameRefusalAsync(frame, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
         return await RunOnPageAsync(
-            session.Page,
+            frame,
             session.Context.Site,
             session.Context.Options.Profile,
-            session.Context.Options.SiteLayer,
+            layer,
             cancellationToken)
             .ConfigureAwait(false);
     }
@@ -106,7 +125,8 @@ public sealed class CacheCommand : BrowserCommand
     /// <summary>
     /// Runs the cache command without arguments on a page without a session: the direct
     /// answer of the layer when it gives one, the build of the page and of the server
-    /// otherwise, and the answer line. The caller owes the probe of
+    /// otherwise, and the answer line. The layer of the site reads the main document of the
+    /// page. The caller owes the probe of
     /// the login and the map of the exceptions that <see cref="BrowserCommand"/> gives the host.
     /// </summary>
     /// <param name="page">The page of the step; null when the browser is gone.</param>
@@ -123,6 +143,32 @@ public sealed class CacheCommand : BrowserCommand
         ISiteLayer? layer,
         CancellationToken cancellationToken)
     {
+        Answer answer = await RunOnPageAsync(page?.MainFrame, site, profile, layer, cancellationToken).ConfigureAwait(false);
+        return answer;
+    }
+
+    /// <summary>
+    /// Runs the cache command without arguments in the frame of a tab: the direct answer of
+    /// the layer when it gives one (it reads the document of the frame), the build of the
+    /// page and of the server otherwise, and the answer line. The caller owes the probe of
+    /// the login, the refusal of a frame that may not be read
+    /// (see <see cref="FrameRefusalAsync"/>) and the map of the exceptions that
+    /// <see cref="BrowserCommand"/> gives the host.
+    /// </summary>
+    /// <param name="frame">The frame of the tab the command addresses; null when the browser is gone.</param>
+    /// <param name="site">The name of the site.</param>
+    /// <param name="profile">The profile of the site; null when there is none.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the command.</returns>
+    [CLSCompliant(false)]
+    public static async Task<Answer> RunOnPageAsync(
+        IFrame? frame,
+        string site,
+        SiteProfile? profile,
+        ISiteLayer? layer,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(site);
 
         if (layer is null && profile?.Build is null)
@@ -131,16 +177,17 @@ public sealed class CacheCommand : BrowserCommand
             return NoBuild(site);
         }
 
-        if (page is null)
+        if (frame is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
+        IPage page = frame.Page;
         if (layer is not null)
         {
             // The layer of the site owns the cache of its own site: its answer is the
             // answer of the command.
-            Answer? answer = await layer.CacheAsync(page, cancellationToken).ConfigureAwait(false);
+            Answer? answer = await layer.CacheAsync(frame, cancellationToken).ConfigureAwait(false);
             if (answer is not null)
             {
                 return answer;
@@ -163,6 +210,32 @@ public sealed class CacheCommand : BrowserCommand
         // A stale page is a check that failed.
         ExitCode code = Stale(pageBuild, serverBuild) is "yes" ? ExitCode.CheckFalse : ExitCode.Ok;
         return new Answer(line, code);
+    }
+
+    /// <summary>
+    /// The answer of a cache read of the layer in a frame that may not be read, as the command
+    /// answers it before it hands the frame to the layer (see
+    /// <see cref="FrameScope.RefusalAsync(IFrame, string, CancellationToken)"/>): a frame that
+    /// went (exit 1), one whose document is on another origin than the page now, or that the
+    /// page may not reach, or one whose document the tool cannot read (exit 3). Null for the
+    /// main frame, at once and without a call of the browser, and for a frame that may be
+    /// read. A frame that went keeps its old URL: without the refusal the layer would judge it
+    /// as the screen it was. A site without a layer reads the page, and asks for no refusal. A
+    /// parked test asks for it before its cache step of a layer, for the same refusal the
+    /// command of the host answers. The caller owes the map of the exceptions, as for
+    /// <see cref="RunOnPageAsync(IFrame?, string, SiteProfile?, ISiteLayer?, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="frame">The frame of the tab the command addresses.</param>
+    /// <param name="cancellationToken">The token that stops the check.</param>
+    /// <returns>The answer of the caller; null when the frame may be read.</returns>
+    /// <exception cref="TimeoutException">The page did not answer the check in time.</exception>
+    [CLSCompliant(false)]
+    public static async Task<Answer?> FrameRefusalAsync(IFrame frame, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+
+        Answer? refused = await FrameScope.RefusalAsync(frame, "cache", cancellationToken).ConfigureAwait(false);
+        return refused;
     }
 
     /// <summary>
@@ -250,7 +323,22 @@ public sealed class CacheCommand : BrowserCommand
             return Left();
         }
 
-        Answer answer = await RunOnPageAsync(page, session.Context.Site, profile, layer, cancellationToken)
+        IFrame? frame = AddressedFrame(session);
+        if (frame is null)
+        {
+            return new Answer("browser closed: run the command again", ExitCode.Unavailable);
+        }
+
+        // The read the verdict is of is refused in a frame that may not be read, as the read
+        // without a target is: no verdict is of a frame that went. A site without a layer
+        // reads the page, which is still there.
+        if (layer is not null
+            && await FrameRefusalAsync(frame, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
+        Answer answer = await RunOnPageAsync(frame, session.Context.Site, profile, layer, cancellationToken)
             .ConfigureAwait(false);
         return page is not null && !IsOn(page, expected, path) ? Left() : answer;
     }

@@ -108,7 +108,7 @@ public static class SnapshotSearch
     /// <param name="session">The session the command runs in: its writer holds the spill.</param>
     /// <param name="text">The text the agent looks for.</param>
     /// <param name="matches">The matches of the page.</param>
-    /// <param name="labeled">The labeled elements of the layer; their addresses passed <see cref="LabeledAsync"/>.</param>
+    /// <param name="labeled">The labeled elements of the layer; their addresses passed the read of the labeled fields.</param>
     /// <param name="code">The exit code of the answer.</param>
     /// <returns>The answer of the caller.</returns>
     public static Answer FindAnswer(
@@ -168,7 +168,41 @@ public static class SnapshotSearch
             return [];
         }
 
-        IReadOnlyList<LabeledMatch> found = await layer.LabeledAsync(page, text, cancellationToken).ConfigureAwait(false);
+        return Kept(await layer.LabeledAsync(page, text, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// The labeled elements of the layer for the text of a find, read in the document of a
+    /// frame: the frame-aware read of <see cref="LabeledAsync(ISiteLayer?, IPage, string, CancellationToken)"/>,
+    /// with the same filter.
+    /// </summary>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
+    /// <param name="frame">The frame the command addresses: the layer reads its document.</param>
+    /// <param name="text">The text of the find.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The labeled elements; empty when there are none.</returns>
+    [CLSCompliant(false)]
+    public static async Task<IReadOnlyList<LabeledMatch>> LabeledAsync(
+        ISiteLayer? layer,
+        IFrame frame,
+        string text,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        ArgumentNullException.ThrowIfNull(text);
+
+        if (layer is null || text.Length is 0)
+        {
+            return [];
+        }
+
+        return Kept(await layer.LabeledAsync(frame, text, cancellationToken).ConfigureAwait(false));
+    }
+
+    // The labeled elements the answer takes: a label that is not empty, and an address that
+    // is a word of the layer.
+    private static IReadOnlyList<LabeledMatch> Kept(IReadOnlyList<LabeledMatch>? found)
+    {
         List<LabeledMatch> kept = [];
         foreach (LabeledMatch match in found ?? [])
         {
@@ -191,7 +225,7 @@ public static class SnapshotSearch
     /// each one; without any, the answer is <c>0 matches</c>. Both are exit 1.
     /// </summary>
     /// <param name="session">The session the command runs in: its layer and its writer.</param>
-    /// <param name="frame">The frame the command addresses: the layer is asked in the main frame only.</param>
+    /// <param name="frame">The frame the command addresses: the layer reads its document.</param>
     /// <param name="text">The text the agent looks for.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the caller.</returns>
@@ -206,8 +240,8 @@ public static class SnapshotSearch
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(text);
 
-        IReadOnlyList<HiddenMatch> hidden = FrameScope.Layer(frame, session.Context.Options.SiteLayer) is { } layer
-            ? await layer.HiddenAsync(frame.Page, text, cancellationToken).ConfigureAwait(false)
+        IReadOnlyList<HiddenMatch> hidden = session.Context.Options.SiteLayer is { } layer
+            ? await layer.HiddenAsync(frame, text, cancellationToken).ConfigureAwait(false)
             : [];
         if (hidden.Count is 0)
         {

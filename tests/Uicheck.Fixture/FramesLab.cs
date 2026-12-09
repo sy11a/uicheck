@@ -482,8 +482,25 @@ internal static class FramesLab
             FixtureServer.FramesTripperPath => TripperPage,
             FixtureServer.FramesTripAwayPath => TripAwayPage,
             _ when path.StartsWith(FixtureServer.FramesDocPath, StringComparison.Ordinal) => DocPage(Name(path[FixtureServer.FramesDocPath.Length..])),
+            _ when path.StartsWith(FixtureServer.FramesShellPath, StringComparison.Ordinal) => ShellPage(path[FixtureServer.FramesShellPath.Length..]),
             _ => null,
         };
+    }
+
+    // The shell that shows the screen of the id in iframe#main; null for a text that is no screen id.
+    private static string? ShellPage(string id)
+    {
+        if (id.Length is 0 or > 16 || !id.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c)))
+        {
+            return null;
+        }
+
+        return "<!doctype html><html><head><title>frames shell</title></head><body><p id=\"who\">shell</p>" +
+            "<button id=\"shell-menu\" type=\"button\">Shell menu</button>" +
+            "<button id=\"shell-drop\" type=\"button\">Shell drop</button>" +
+            "<iframe id=\"main\" src=\"/Scripts/Screens/" + id + ".html\" style=\"width:900px;height:600px\"></iframe>" +
+            "<script>document.getElementById('shell-drop').addEventListener('click',function(){" +
+            "setTimeout(function(){document.getElementById('main').remove();},1500);});</script></body></html>";
     }
 
     // The document of a frame of the given name.

@@ -1,9 +1,9 @@
 using System.Globalization;
 using Uicheck.Core.Host;
-using Uicheck.Core.Output;
 using Uicheck.Core.Plan;
 using Uicheck.Fixture;
 using Xunit;
+using static Uicheck.Browser.Tests.AcuuiDashboardKit;
 
 namespace Uicheck.Browser.Tests;
 
@@ -12,13 +12,10 @@ namespace Uicheck.Browser.Tests;
 // reads. The dashboard stays known when the page drops its query in place, a link to a second dashboard switches it, a
 // form screen leaves it. A dashboard has no fields, and the layer asks the site for no wrapper on it. The tests of the
 // class share the lab and its layer, one after the other; each puts the switches of the fixture back first, so a test
-// that sets one leaves no trace in the next.
+// that sets one leaves no trace in the next. The tests of the dashboards that never get ready are in
+// AcuuiDashboardNotReadyTests.
 public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassFixture<LoggedInAcuuiLab>
 {
-    private const string OrderCell = "css:#grid-OpenOrders tr[data-index=\"0\"] > td:nth-child(2)";
-    private const string OrderCounter = "css:#grid-OpenOrders .record-counter";
-    private const string StockCell = "css:#grid-PendingStock tr[data-index=\"0\"] > td:nth-child(2)";
-    private const string NotReadyA = "screen not ready: " + DashboardLab.CustomerViewId + " after 20s";
     // The most reads of the edge burst's state, each up to the layer's 20 s wait, before it must read settled.
     private const int EdgeReads = 4;
     private const string NoFields = "unknown field: Order.Status (a dashboard has no fields; use Widget[...])";
@@ -29,20 +26,11 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
 
     private readonly LabHost _lab = fixture.Lab;
 
-    private static string Lower(string guid) => guid.ToLowerInvariant();
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // The requests of the fixture since the given count of its log whose path ends with the tail.
     private int RequestsSince(int seen, string tail) =>
         _lab.Fixture.RequestLog.Skip(seen).Count(request => request.Path.EndsWith(tail, StringComparison.Ordinal));
-
-    // A session on DB000031 with the switches of the fixture off: the open answered ready.
-    private async Task OpenCustomerViewAsync(string session)
-    {
-        HostReply open = await _lab.AskAsync(session, "open", DashboardLab.CustomerViewId);
-        Assert.True(open.Code is 0, open.Line);
-    }
 
     // Asks the address until its answer is the expected one or the wait of a link is over: the document a link led to
     // has come.
@@ -61,6 +49,8 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
         }
     }
 
+    // The open of the customer view waits out the loader over its rows: the get right after sees them, and the loader
+    // is gone.
     [Fact]
     public async Task Open_ADashboardWithItsRowsBehindALoader_TheGetRightAfterSeesTheRowsAsync()
     {
@@ -106,31 +96,13 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
         Assert.Equal(new HostReply("p\"settled\"", 0), ticker);
     }
 
-    // A refresh whose answer never comes holds the next read for the bound of the layer; a check reads the answer as
-    // not-ready.
-    [Fact]
-    public async Task Get_WhileARequestOfTheDashboardNeverEnds_IsNotReadyAsync()
-    {
-        await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-stuck");
-        await _lab.Fixture.StickDashboardsAsync();
-
-        HostReply act = await _lab.AskAsync("r-stuck", "act", "css:#refresh");
-        HostReply get = await _lab.AskAsync("r-stuck", "get", "css:#refreshed");
-        await _lab.Fixture.ResetSwitchesAsync();
-
-        Assert.Equal(0, act.Code);
-        Assert.Equal(new HostReply(NotReadyA, 4), get);
-        Assert.Equal("not-ready", Reason.Of(get.Code, get.Line, inCheck: true));
-    }
-
     // The page dropped its query in place as it loaded; the dashboard is still known: a refresh under its prefix, with no
     // loader, is waited for.
     [Fact]
     public async Task Refresh_AfterThePageDroppedItsQuery_IsWaitedForAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-drop");
+        await OpenCustomerViewAsync(_lab, "r-drop");
         HostReply state = await _lab.AskAsync("r-drop", "get", "css:#query-state");
         int seen = _lab.Fixture.RequestLog.Count;
 
@@ -149,7 +121,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task LinkToTheSecondDashboard_SwitchesTheDashboardTheLayerWaitsForAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-link");
+        await OpenCustomerViewAsync(_lab, "r-link");
 
         HostReply link = await _lab.AskAsync("r-link", "act", "css:#to-b");
         HostReply board = await UntilAsync("r-link", "css:#board", new HostReply("p\"board b\"", 0));
@@ -172,7 +144,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task OpenOfAFormScreen_AfterADashboard_ReadsTheFormAgainAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-form");
+        await OpenCustomerViewAsync(_lab, "r-form");
 
         HostReply onDashboard = await _lab.AskAsync("r-form", "get", "Order.Status");
         HostReply cell = await _lab.AskAsync("r-form", "get", "Details[3].Quantity");
@@ -191,7 +163,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task LinkToAFormScreen_LeavesTheDashboardAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-leave");
+        await OpenCustomerViewAsync(_lab, "r-leave");
 
         HostReply link = await _lab.AskAsync("r-leave", "act", "css:#to-screen");
         HostReply onForm = await UntilAsync("r-leave", "Order.Status", new HostReply("p\"Open\"", 0));
@@ -206,7 +178,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task Find_OnADashboard_AsksForNoWrapperAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-find");
+        await OpenCustomerViewAsync(_lab, "r-find");
         int seen = _lab.Fixture.RequestLog.Count;
 
         HostReply find = await _lab.AskAsync("r-find", "find", "Refresh");
@@ -229,7 +201,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task Get_WhileManyRequestsFinishTogether_WaitsForAllOfThemAndNothingStaysPendingAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-burst");
+        await OpenCustomerViewAsync(_lab, "r-burst");
         int seen = _lab.Fixture.RequestLog.Count;
 
         HostReply act = await _lab.AskAsync("r-burst", "act", "css:#burst");
@@ -254,7 +226,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task Get_AfterAsManyRequestsAtOnceAsTheLayerCounts_IsReadyOnceTheyEndAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-edge");
+        await OpenCustomerViewAsync(_lab, "r-edge");
         HostReply notReady = new(NotReadyA, 4);
 
         HostReply act = await _lab.AskAsync("r-edge", "act", "css:#burst-edge");
@@ -274,42 +246,6 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
         Assert.Equal(new HostReply("p\"249,900\"", 0), next);
     }
 
-    // One request more on its way at once than the layer counts, started together 1 s after the click under a shown
-    // loader and all aborted together 1 s later: the count fails closed, so the dashboard is not ready although nothing
-    // is on its way any more, until the page shows another dashboard.
-    [Fact]
-    public async Task Get_AfterMoreRequestsAtOnceThanTheLayerCounts_IsNotReadyUntilTheDashboardChangesAsync()
-    {
-        await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-overflow");
-
-        HostReply act = await _lab.AskAsync("r-overflow", "act", "css:#burst-max");
-        HostReply get = await _lab.AskAsync("r-overflow", "get", "css:#revenue");
-        HostReply other = await _lab.AskAsync("r-overflow", "open", DashboardLab.SecondId);
-        HostReply cell = await _lab.AskAsync("r-overflow", "get", StockCell);
-
-        Assert.Equal(0, act.Code);
-        Assert.Equal(new HostReply(NotReadyA, 4), get);
-        Assert.Equal(0, other.Code);
-        Assert.Equal(new HostReply("p\"AALEGO500\"", 0), cell);
-    }
-
-    // A dashboard page that builds its container and no widget never gets ready; with no screen id the answer names the
-    // GUID.
-    [Fact]
-    public async Task Open_ADashboardWithNoWidget_IsNotReadyByItsGuidAsync()
-    {
-        await _lab.Fixture.ResetSwitchesAsync();
-
-        HostReply open = await _lab.AskAsync("r-empty", "open", DashboardLab.PagePath + "?id=" + DashboardLab.EmptyGuid);
-
-        Assert.Equal(4, open.Code);
-        Assert.EndsWith(
-            " dashboard=unknown guid=" + DashboardLab.EmptyGuid + "; screen not ready: dashboard " + DashboardLab.EmptyGuid + " after 20s",
-            open.Line,
-            StringComparison.Ordinal);
-    }
-
     // The tile Late Total shows 0 and gets its value from a request outside the prefixes, with no loader, after the page
     // went quiet: the layer cannot tell the placeholder from a value, so a plain read sees 0. A read with within_s and
     // the real value passes.
@@ -318,7 +254,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     {
         await _lab.Fixture.ResetSwitchesAsync();
         await _lab.Fixture.SetLateTotalDelayAsync(TimeSpan.FromSeconds(3));
-        await OpenCustomerViewAsync("r-late");
+        await OpenCustomerViewAsync(_lab, "r-late");
 
         HostReply plain = await _lab.AskAsync("r-late", "get", "css:#late-total");
         PlanRunResult within = await LabPlan.RunAsync(
@@ -356,7 +292,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task OpenAgain_OfTheSameDashboard_StartsTheCountOverAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-again");
+        await OpenCustomerViewAsync(_lab, "r-again");
         int seen = _lab.Fixture.RequestLog.Count;
 
         HostReply act = await _lab.AskAsync("r-again", "act", "css:#refresh-keep");
@@ -380,7 +316,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     {
         await _lab.Fixture.ResetSwitchesAsync();
         string session = "r-history-" + button[^4..];
-        await OpenCustomerViewAsync(session);
+        await OpenCustomerViewAsync(_lab, session);
         int seen = _lab.Fixture.RequestLog.Count;
 
         HostReply act = await _lab.AskAsync(session, "act", button);
@@ -400,7 +336,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task Refresh_WithALeaveAndAReturnInPlace_IsWaitedForAndTheDashboardStaysReadyAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-away");
+        await OpenCustomerViewAsync(_lab, "r-away");
         int seen = _lab.Fixture.RequestLog.Count;
 
         HostReply act = await _lab.AskAsync("r-away", "act", "css:#refresh-away");
@@ -424,7 +360,7 @@ public sealed class AcuuiDashboardReadyTests(LoggedInAcuuiLab fixture) : IClassF
     public async Task LinkToTheBarePage_EveryWaitingCommandAnswersNotIdentifiedAsync()
     {
         await _lab.Fixture.ResetSwitchesAsync();
-        await OpenCustomerViewAsync("r-bare");
+        await OpenCustomerViewAsync(_lab, "r-bare");
         HostReply notIdentified = new(NotIdentified, 3);
 
         HostReply link = await _lab.AskAsync("r-bare", "act", "css:#to-bare");
