@@ -4,9 +4,9 @@
     "net10.0": {
       "Sy11a.Analyzers": {
         "type": "Direct",
-        "requested": "[0.46.1, 0.46.1]",
-        "resolved": "0.46.1",
-        "contentHash": "ICi3n/vvsOBv34MPSgcy1W3LXFsRdB6UDsch76BzyhmBHFMkLA4yBrPLKP9TUFILKKNwmuxQoVPR+wAdeH0wSA==",
+        "requested": "[0.46.2, 0.46.2]",
+        "resolved": "0.46.2",
+        "contentHash": "G+mIG2oP+xWAA6FCw+6b/JIewcPhy78/B2dJfxmZXG9TicnDXCQiclsKuz086UHiKOd0N/c9eAsZCBlPiLc5YQ==",
         "dependencies": {
           "Meziantou.Analyzer": "[3.0.340]",
           "Microsoft.CodeAnalysis.BannedApiAnalyzers": "[5.6.0]",
