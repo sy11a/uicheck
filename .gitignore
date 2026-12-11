@@ -11,3 +11,4 @@ TestResults/
 .lean-worker/
 .claude/
 CLAUDE.local.md
+docs/handoff/
