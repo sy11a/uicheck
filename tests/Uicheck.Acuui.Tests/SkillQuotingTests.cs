@@ -90,11 +90,13 @@ public sealed partial class SkillQuotingTests
 
         if (tokens.Count > 0 && _arity.TryGetValue(tokens[0].Text, out int most))
         {
+            // An option (--shell) is not an argument: only the other tokens count toward the arity.
+            int arguments = tokens.Skip(1).Count(token => !token.Text.StartsWith('-'));
             Assert.True(
-                tokens.Count - 1 <= most,
+                arguments <= most,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{file}: `{example}`: {tokens.Count - 1} arguments for {tokens[0].Text} (at most {most}): one has a space and is not quoted"));
+                    $"{file}: `{example}`: {arguments} arguments for {tokens[0].Text} (at most {most}): one has a space and is not quoted"));
         }
 
         if (!IsAddress(example))
