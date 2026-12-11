@@ -86,9 +86,10 @@ keeps the browser warm until `uicheck stop`. Each answer is one line. Exit codes
 
 | Command | Answers |
 |---|---|
-| `open <url>` (acuui: `open SO301000`) | `opened <url> status=404 build=p"b7"` |
+| `open <url>` (acuui: `open SO301000`, `open --shell SO301000` for the shell frame) | `opened <url> status=404 build=p"b7"` |
 | `get <addr>` / `set <addr> <value>` / `act <addr>` | the value / `set ...` / `clicked ...` |
 | `press <key> [<addr>]` | `pressed Escape on <addr>`, or `on focused p"..."` without an address |
+| `menu 'File > Recent > Budget'` | `menu path ok (3)` — walks visible menu items to the leaf; stopped: `menu stopped at "Absent" (2 of 3), items: ...` |
 | `tab <n>`, `tab new <target>`, `tab close <n>`, `tabs` | `switched to t2 <url>` / `new tab t2: opened ...` / `closed tab t2; current t1` / the open tabs |
 | `frame <name>` (`top`, `#<id>`), `frames` | `frame #panel <url>`: addresses, `find` and `tree` then work inside that frame / the frames of the tab |
 | `find <text>`, `tree <region> [--depth n]` | matches with refs (`e12`) / the region's aria tree |

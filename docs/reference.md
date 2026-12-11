@@ -762,7 +762,19 @@ In a plan a `press` is a write unless a check marks it `"effect": "read"` (see [
 | `not found: <addr>`, `0 matches: "<text>"`, `not shown: <addr>`, `no focus: <addr>` | 1 | `miss`, `hidden` (files an ask) |
 | `timeout: press` | 4 | `timeout` |
 
-## 6. Tabs
+## 6. Menus: `menu`
+
+`menu 'File > Recent > Budget'` walks a path of visible menu items, `>`-separated, and acts on the leaf. Matching
+is case- and space-tolerant per segment; each segment names a visible item of the level it opens.
+
+- The walk answers `menu path ok (3)` — the segment count — exit 0, and the leaf did its work (`#hit` records it:
+  `p"File/Recent/Budget"`).
+- A stop answers exactly `menu stopped at "Absent" (2 of 3), items: p"Report", p"Budget"` and exit 1: the levels
+  completed, the segment as typed, and the items of that level in page order. The leaf is never acted on.
+- No page open: `menu stopped at "a" (0 of 2), items: none`, exit 1. Not a walk (`menu`, `menu ""`, a stray `>`):
+  `menu needs a path`, exit 2.
+
+## 7. Tabs
 
 Every page of a session's browser context is a tab: the page of the session is `t1`, and each page the site opens
 (a `target="_blank"` link, with or without `rel="noopener"`, a `window.open`, a popup window) or `tab new` opens is
@@ -921,7 +933,7 @@ popups of a parked test.
 - A request a popup makes before the browser reports the popup, other than its document, is not in its table (this
   is rare); nor is a service worker's request in any tab's table.
 
-## 7. Frames
+## 8. Frames
 
 A page may hold frames (`iframe` elements), and a frame its own. Each tab has a current frame: the main frame of its
 page (`top`) until a `frame` command sets another. Every address of `get`, `set`, `act`, `press`, `shot`, and `find`
@@ -1068,8 +1080,10 @@ current tab. A `frames` step is not replayed.
 - The question whether a frame can be reached is answered in the page that holds the frame: script of that page
   can make its own sandboxed frame readable. A frame on a URL of another origin stays refused whatever a page does.
 - On a main page that is itself sandboxed by a header no frame is read.
+- The acuui shell opens its screen in frame `main` (see the shell under Dashboards); `no frame main` right after
+  `open --shell` means the site did not serve the shell page (exit 1).
 
-## 8. Native dialogs
+## 9. Native dialogs
 
 A page can open a native dialog (`alert`, `confirm`, `prompt`, `beforeunload`, or another form the browser reports
 as `other`). uicheck never lets one hold a command: a dialog is answered at once — with the session's arm when one
@@ -1118,7 +1132,7 @@ In a plan a `dialog` step takes `accept` or `dismiss` alone (see [Steps](#steps)
 dialog no arm answered fails with why `dialog`, and in a check that is `unverified reason=dialog` at once (see
 [Reason words](#4-reason-words-and-exit-codes)).
 
-## 9. A page that does not answer
+## 10. A page that does not answer
 
 A page whose script is stuck, or a response whose body the page never reads, does not hold a command: every call
 into the page has a limit (the time left of the command's own wait, or 10 s).
@@ -1134,7 +1148,7 @@ into the page has a limit (the time left of the command's own wait, or 10 s).
 - `open` still answers; it leaves out the build it could not read. A navigation the browser driver does not end
   within its 30 s and 5 s more answers `site timeout: <origin>` (exit 4).
 
-## 10. Dashboards (`acuui`)
+## 11. Dashboards (`acuui`)
 
 On a site whose profile has `"layer": "acuui"`, the layer opens Modern UI dashboards, waits until a dashboard is
 ready, and reads its widgets with `Widget[...]` addresses. A dashboard is shown by the page
@@ -1148,6 +1162,15 @@ dashboard, and the rows and cells of a widget are not read yet.
 |---|---|
 | A screen id: `DB000031`, `DB000031?<query>`, `Main?ScreenId=DB000031` | Resolved as below: the screen itself, or the dashboard the site map lists for the id. |
 | The dashboard page: `Scripts/Screens/Dashboard.html?id=<GUID>` relative to the application root, path-absolute (`/AcuDemo/Scripts/Screens/Dashboard.html?id=<GUID>`), or absolute on the origin of the site | That dashboard. The path is compared ignoring case and the fragment is ignored. The query must hold exactly one `id` (the name in any case) with a GUID in the 8-4-4-4-12 form. |
+
+### The shell (`open --shell`)
+
+`open --shell SO301000` opens the application shell page and lets it load the screen into its frame `main`: the
+answer notes `opened the shell, screen in frame main`, and addresses of `get`, `act`, `find` land inside that frame
+(`25 rows (in frame main)`). `frame top` goes back to the shell document, `frame main` in again. Extra query keys
+survive into the shell URL; a bare id behaves the same asked or not. Without the flag the screen itself opens as
+before (`opened the screen, not the shell`). A dashboard target never takes the shell. A site that does not serve
+the shell page answers `opened Main status=404; no frame main`, exit 1.
 
 The layer builds the URL it opens itself, `<root>Scripts/Screens/Dashboard.html?id=<guid>` with the GUID in lower
 case; it never opens a URL of the site map or of the target as written. Any query other than the `id` is dropped.
@@ -1461,7 +1484,7 @@ names to it (exit 2, why `usage`): `usage: uicheck candidates [--site <site>] li
 (selector=|prefix=)<value> [builds <p1,p2>]`. No sites.json, a `sites.json` that does not load, an unknown site or no
 home directory answers the environment words `login` answers (exit 3).
 
-## 11. Worked examples
+## 12. Worked examples
 
 ### A site profile with `build`
 

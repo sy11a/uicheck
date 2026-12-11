@@ -1,6 +1,7 @@
 ## acuui (Acumatica Modern UI)
 For a site with `"layer": "acuui"`.
 - `open SO301000` (a ScreenID; `open 'SO301000?OrderNbr=X'` too) opens the screen itself, never build its URL;
+  `open --shell SO301000` opens the shell frame `main` with the screen inside (`frame top` goes back);
   `screen not ready: ...` is exit 4. A step given to you (a plan, a `do`) runs with its address as written.
 - `map SO301000`, once per screen -> a spill of `View.Field <id> p"<label>"`, `actions: Save ...`, `net ...`
 - Addresses come from `map`, never guessed: `View.Field`, `'View[row].Field'` (rows from 1); for `get` a grid
