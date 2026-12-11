@@ -16,9 +16,9 @@
       },
       "Sy11a.Analyzers": {
         "type": "Direct",
-        "requested": "[0.44.0, 0.44.0]",
-        "resolved": "0.44.0",
-        "contentHash": "XtB/ABXvRkjGLOzW52bex9sl5GDPfFUIwJhun+eLi2NHotARzNTYOJQWHGAtEFwGhrr98mvVK7EiYggVNrSrng==",
+        "requested": "[0.46.0, 0.46.0]",
+        "resolved": "0.46.0",
+        "contentHash": "HeaSBH7cNC654SF/DaX8RD9MNmoL6ztRLosRc0hGEd3pDh+7uVniS9zg9Yrx5dwnr5sNZwfSt9qKP3pf+hrbxg==",
         "dependencies": {
           "Meziantou.Analyzer": "[3.0.340]",
           "Microsoft.CodeAnalysis.BannedApiAnalyzers": "[5.6.0]",
@@ -259,14 +259,6 @@
           "xunit.v3.runner.common": "[4.0.3]"
         }
       },
-      "uicheck": {
-        "type": "Project",
-        "dependencies": {
-          "System.CommandLine": "[2.0.15, 2.0.15]",
-          "Uicheck.Acuui": "[1.0.0, )",
-          "Uicheck.Core": "[1.0.0, )"
-        }
-      },
       "uicheck.acuui": {
         "type": "Project",
         "dependencies": {
@@ -291,12 +283,6 @@
           "Microsoft.Bcl.AsyncInterfaces": "6.0.0",
           "System.ComponentModel.Annotations": "5.0.0"
         }
-      },
-      "System.CommandLine": {
-        "type": "CentralTransitive",
-        "requested": "[2.0.15, 2.0.15]",
-        "resolved": "2.0.15",
-        "contentHash": "zsnY7Ex2dPmbS/Nrg5RUKJFCEMbHeP9TdzmTJrsNh59mgr8ulba1SHmE1SVgmVqivvr79kV1GAlInC44F4ggEg=="
       }
     }
   }

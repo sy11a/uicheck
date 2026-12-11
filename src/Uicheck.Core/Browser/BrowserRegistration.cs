@@ -22,6 +22,7 @@ public static class BrowserRegistration
         [
             new OpenCommand(browser),
             new FindCommand(browser),
+            new MenuCommand(browser),
             new TreeCommand(browser),
             new GetCommand(browser),
             new SetCommand(browser),

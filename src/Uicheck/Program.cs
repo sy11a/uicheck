@@ -295,6 +295,7 @@ internal static partial class Program
                 false),
             ("mark", "Marks the session and takes its tables away.", false, false),
             ("find", "Finds the elements of the page.", true, false),
+            ("menu", "Walks a menu of the page by a path: 'a > b > c'.", true, false),
             ("tree", "Shows the tree of a region of the page.", true, true),
             ("net", "Shows the requests of the page since the mark.", true, false),
             ("errors", "Shows the errors of the page since the mark.", false, false),

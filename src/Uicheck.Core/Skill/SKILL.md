@@ -4,14 +4,14 @@ description: One narrow question per command, never read pages, trees or bodies.
 ---
 # uicheck
 
-`uicheck <command> [--site <name>] [--session <name>]` (both default `default`); one-line answers.
-Single-quote any argument with a space or `[ ] * ? & ;` (shell globs/splits it).
+`uicheck <command> [--site <name>] [--session <name>]` (default `default`); one-line answers.
+Single-quote any argument with a space or `[ ] * ? & ;` (it globs/splits).
 Exit 0 ok, 1 check false, 2 usage, 3 site/host unavailable, 4 timeout/busy.
 Sessions live until `stop`, at most 32 per host: reuse names.
 
 ## Addresses
 `'role:button[name="Save"]'`, `testid:<id>`, `css:<selector>`, `ref:e12`. Refs exist only after a `find` (or
-`tree`) in the same session; a new `find` replaces them. Never guess a ref (`unknown ref: e12 ...`: exit 2).
+`tree`) in the same session; a new `find` replaces them. Never guess a ref (`unknown ref: e12`: exit 2).
 One `css:` per list (`'css:.a, .b'`); `bad selector: <addr>` (exit 2): fix the address.
 
 ## Commands -> answers
@@ -21,9 +21,10 @@ One `css:` per list (`'css:.a, .b'`); `bad selector: <addr>` (exit 2): fix the a
 - `act <addr>` -> `clicked <addr>`; several add ` (1 of 3)`; none: `not found: <addr>` exit 1
 - `press <key> [<addr>]` (`Escape`, `Control+s`; no addr: focus) -> `pressed <key> on ...`; a check write
   unless `"effect": "read"`
-- `dialog accept [<text>]|dismiss` arms the next dialog; unarmed: dismissed, answer ends `; dialog …` (`dialog --help`)
+- `menu 'a > b > c'` -> `menu path ok (3)`; a stopped walk exits 1
+- `dialog accept [<text>]|dismiss` arms the next dialog; unarmed: dismissed, answer ends `; dialog …`
 - A new tab or popup ends an answer `; opened tab t2 <url>`. `tab t2` -> `switched to t2 <url>`;
-  `tab new <target>`, `tab close t2`; `tabs` lists them. Commands, `net`, `errors` act on the
+  `tab new`, `tab close t2`; `tabs` lists them. Commands, `net`, `errors` act on the
   current tab (`net --all-tabs`), `mark` on all; `tab t2 closed: ...` (exit 3): switch with `tab <n>`
 - `frame #<id>` -> `frame #<id> <url>`: addresses, `find`, `tree` then read inside it (`find` never
   sees into a frame); `frame top` goes back, `frames` lists them; `frame gone: <addr>` (also on a new
@@ -43,9 +44,8 @@ One `css:` per list (`'css:.a, .b'`); `bad selector: <addr>` (exit 2): fix the a
 - A missed plan address may end `; asked q7`; `asks` lists them, the orchestrator answers
   (`answer <q> <entry.json>|--none|--cancel`); uicheck never applies an answer
 - A long answer ends `(spilled <path>; uicheck more <seq>)`, a long list `; +N more ...`: read on with
-  `more <seq> [--from n]` as far as needed
-- Only when the operator asks: `park <session> --name <Test>`, `run --screens A,B | --all`. `fresh=unknown` is
-  not fresh: say so. Exit 1 `stale ...`: nothing ran, give the operator its hints. Never pass `--allow-stale`;
+  `more <seq> [--from n]`
+- Only when the operator asks: `park <session> --name <Test>`, `run --screens A,B | --all`. `fresh=unknown`: say so. Exit 1 `stale ...`: nothing ran, give the operator its hints. Never pass `--allow-stale`;
   never open a trace zip. A `run` may make other sessions answer `busy` for a moment.
 
 ## Budget rules
