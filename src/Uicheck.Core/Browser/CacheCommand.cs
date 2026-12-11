@@ -300,9 +300,11 @@ public sealed class CacheCommand : BrowserCommand
         }
         else
         {
-            // The target resolves as the open resolves it; a target the layer refuses gets the
+            // The target resolves as the open resolves it (the profile of the site says when
+            // the shell of the site is asked for); a target the layer refuses gets the
             // answer the open gives it, and no verdict.
-            (LayerOpen? open, expected) = await OpenCommand.TargetAsync(page, profile, layer, target, cancellationToken)
+            (LayerOpen? open, expected) = await OpenCommand
+                .TargetAsync(page, profile, layer, target, profile.OpenShell, cancellationToken)
                 .ConfigureAwait(false);
             if (open?.Refusal is { } refusal)
             {

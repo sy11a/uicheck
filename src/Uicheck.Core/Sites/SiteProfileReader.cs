@@ -40,6 +40,9 @@ internal ref struct SiteProfileReader
     // The name of the property that turns on the asks of a plan run of a site.
     private const string AskProperty = "ask";
 
+    // The name of the property that says whether the screens of a site live in a shell page.
+    private const string OpenShellProperty = "openShell";
+
     // The longest path of the directory of the park that the reader takes.
     private const int MaxParkDirLength = 1024;
 
@@ -326,6 +329,10 @@ internal ref struct SiteProfileReader
         else if (property == AskProperty)
         {
             values.Ask = ReadFlag();
+        }
+        else if (property == OpenShellProperty)
+        {
+            values.OpenShell = ReadFlag();
         }
         else
         {
@@ -673,6 +680,7 @@ internal ref struct SiteProfileReader
             Build = build,
             ParkDir = values.ParkDir,
             Ask = values.Ask ?? false,
+            OpenShell = values.OpenShell ?? false,
         };
     }
 
@@ -876,6 +884,7 @@ internal ref struct SiteProfileReader
         internal BuildValues? Build;
         internal string? ParkDir;
         internal bool? Ask;
+        internal bool? OpenShell;
     }
 
     // The values of the properties of the build of a site, before they are checked.

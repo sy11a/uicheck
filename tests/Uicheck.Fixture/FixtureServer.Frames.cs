@@ -376,4 +376,16 @@ public sealed partial class FixtureServer
     /// of the shell names no screen.
     /// </summary>
     public const string FramesShellPath = FramesPath + "/shell/";
+
+    /// <summary>
+    /// The path of the shell as a stand serves it at its root: /Main?ScreenId=&lt;id&gt;. It is served only while
+    /// <see cref="ServesMainShell"/> is true (a fixture answers 404 for it otherwise): the page of the frames shell for
+    /// the id of the query, with iframe#main holding /Scripts/Screens/&lt;id&gt;.html; 404 for a query without a plain id.
+    /// </summary>
+    public const string MainShellPath = "/Main";
+
+    /// <summary>
+    /// Whether the fixture serves <see cref="MainShellPath"/>; false until a test turns it on.
+    /// </summary>
+    public bool ServesMainShell { get; set; }
 }

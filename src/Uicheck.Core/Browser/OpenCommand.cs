@@ -21,6 +21,12 @@ public sealed class OpenCommand : BrowserCommand
     // time the driver may take to answer past it. A stop of the command ends the wait at once.
     private static readonly TimeSpan _goBound = _timeout + LoginCall.Margin;
 
+    // The word of the open that asks for the shell of the site: the page the site shows its
+    // screens in is left as it is, and the commands read the screen in its frame. The profile
+    // of the site says the same by default (openShell); the word forces it on. Public: the
+    // command line of the open forwards the word to the host.
+    public const string ShellOption = "--shell";
+
     /// <summary>
     /// Starts the open command.
     /// </summary>
@@ -30,6 +36,20 @@ public sealed class OpenCommand : BrowserCommand
         : base(host)
     {
     }
+
+    /// <summary>
+    /// The tab an open frames after its page came: the tabs of the browser, the tab the open
+    /// runs on, and the clock of the wait for the frame. When the layer of the site names a
+    /// frame for the open it gave (a page the site shows its screens in), the open makes that
+    /// frame the current frame of the tab, the one every address of the tab resolves in from
+    /// then on, as the frame command does. Null when the caller has no tabs: the open frames
+    /// nothing, and the reads of the page stay on its main frame.
+    /// </summary>
+    /// <param name="Tabs">The tabs of the browser of the session.</param>
+    /// <param name="Tab">The tab the open runs on; its page is the page of the open.</param>
+    /// <param name="Time">The clock of the wait for the frame and of its document.</param>
+    [CLSCompliant(false)]
+    public sealed record Framing(TabList Tabs, Tab Tab, TimeProvider Time);
 
     /// <inheritdoc/>
     public override string Name => "open";
@@ -53,14 +73,27 @@ public sealed class OpenCommand : BrowserCommand
         }
 
         Action top = TopOf(session);
-        return await RunOnPageAsync(
+        Framing? framing = session.Browser is SessionBrowser browser && browser.Tabs.Current is { } tab
+            ? new Framing(browser.Tabs, tab, session.Context.Time)
+            : null;
+        Answer answer = await RunOnPageAsync(
             session.Page,
             profile,
             session.Context.Options.SiteLayer,
             args,
             cancellationToken,
-            top)
+            top,
+            framing)
             .ConfigureAwait(false);
+
+        // The frame the open took for the tab (a shell the layer framed) is not the frame the
+        // references of the last find or tree came from: none of them is read in it.
+        if (framing?.Tabs.FrameOf(framing.Tab) is not null)
+        {
+            session.ResetRefs();
+        }
+
+        return answer;
     }
 
     // An open starts the current tab at the main frame of its page, before the page goes: no
@@ -96,6 +129,8 @@ public sealed class OpenCommand : BrowserCommand
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <param name="navigating">Called right before the page goes to the target, never for a
     /// target that is refused or names no page; null for nothing.</param>
+    /// <param name="framing">The tab the open frames when the layer names a frame for the open
+    /// it gave; null when the caller has no tabs.</param>
     /// <returns>The answer of the command.</returns>
     [CLSCompliant(false)]
     public static async Task<Answer> RunOnPageAsync(
@@ -104,11 +139,12 @@ public sealed class OpenCommand : BrowserCommand
         ISiteLayer? layer,
         IReadOnlyList<string> args,
         CancellationToken cancellationToken,
-        Action? navigating = null)
+        Action? navigating = null,
+        Framing? framing = null)
     {
         OpenTarget target = await TargetOfAsync(page, profile, layer, args, cancellationToken).ConfigureAwait(false);
         return target.Answer
-            ?? await GoAsync(target, profile, layer, navigating, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            ?? await GoAsync(target, profile, layer, navigating, framing, TimeProvider.System, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -122,6 +158,8 @@ public sealed class OpenCommand : BrowserCommand
     /// <param name="args">The arguments of the command: the target first.</param>
     /// <param name="time">The clock of the bounds of the go-tos.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <param name="framing">The tab the open frames when the layer names a frame for the open
+    /// it gave; null when the caller has no tabs.</param>
     /// <returns>The answer of the command.</returns>
     internal static async Task<Answer> RunOnPageClockedAsync(
         IPage? page,
@@ -129,12 +167,13 @@ public sealed class OpenCommand : BrowserCommand
         ISiteLayer? layer,
         IReadOnlyList<string> args,
         TimeProvider time,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Framing? framing = null)
     {
         ArgumentNullException.ThrowIfNull(time);
         OpenTarget target = await TargetOfAsync(page, profile, layer, args, cancellationToken).ConfigureAwait(false);
         return target.Answer
-            ?? await GoAsync(target, profile, layer, navigating: null, time, cancellationToken).ConfigureAwait(false);
+            ?? await GoAsync(target, profile, layer, navigating: null, framing, time, cancellationToken).ConfigureAwait(false);
     }
 
     // The target of an open: the answer when the open ends before its go-to (no target, no
@@ -150,20 +189,25 @@ public sealed class OpenCommand : BrowserCommand
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(args);
 
-        if (args.Count is 0)
+        (string? text, bool asked) = ArgsOf(args);
+        if (text is null)
         {
             return new OpenTarget(new Answer("open needs a URL", ExitCode.Usage));
         }
 
+        // The shell of the site is asked for by the word of the open, or by the profile of the
+        // site when the word is away.
+        bool shell = asked || profile.OpenShell;
+
         if (page is null)
         {
-            return new OpenTarget(Closed(profile, layer, args[0]));
+            return new OpenTarget(Closed(profile, layer, text));
         }
 
         // The layer of the site is asked first: it owns the targets of its own site, and
         // a null answer means that the text is not one of them. A target the layer refuses
         // answers at once, and the page goes nowhere.
-        (LayerOpen? open, Uri? url) = await TargetAsync(page, profile, layer, args[0], cancellationToken)
+        (LayerOpen? open, Uri? url) = await TargetAsync(page, profile, layer, text, shell, cancellationToken)
             .ConfigureAwait(false);
         if (open?.Refusal is { } refusal)
         {
@@ -175,8 +219,29 @@ public sealed class OpenCommand : BrowserCommand
             return new OpenTarget(new Answer("open needs an http or https URL", ExitCode.Usage));
         }
 
-        string shown = open is not null ? ShownTarget(profile, args[0], url) : SiteAddress.Shown(url);
+        string shown = open is not null ? ShownTarget(profile, text, url) : SiteAddress.Shown(url);
         return new OpenTarget(Answer: null, page, url, shown, open);
+    }
+
+    // The arguments of the open: whether the shell of the site is asked for (the shell word,
+    // wherever it stands) and the target, the first word that is no shell word.
+    private static (string? Target, bool Shell) ArgsOf(IReadOnlyList<string> args)
+    {
+        string? target = null;
+        bool shell = false;
+        for (int index = 0; index < args.Count; index++)
+        {
+            string word = args[index];
+            if (string.Equals(word, ShellOption, StringComparison.Ordinal))
+            {
+                shell = true;
+                continue;
+            }
+
+            target ??= word;
+        }
+
+        return (target, shell);
     }
 
     // The go-to of an open whose target is known, and its answer; the bounds of the go-tos run
@@ -186,6 +251,7 @@ public sealed class OpenCommand : BrowserCommand
         SiteProfile profile,
         ISiteLayer? layer,
         Action? navigating,
+        Framing? framing,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -220,7 +286,7 @@ public sealed class OpenCommand : BrowserCommand
             return await FailedAsync(page, url, exception, time, cancellationToken).ConfigureAwait(false);
         }
 
-        return await OpenedAsync(page, response, profile, target.Shown!, target.Open, layer, cancellationToken)
+        return await OpenedAsync(page, response, profile, target.Shown!, target.Open, layer, framing, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -242,10 +308,35 @@ public sealed class OpenCommand : BrowserCommand
             : new Answer("browser closed: run the command again", ExitCode.Unavailable);
     }
 
+    // The frame of the screen the layer named for the open it gave (a shell the open asked
+    // for): the machinery of the frame command makes it the current frame of the tab, the way
+    // the frame command makes one, waiting for the frame, its document and its access. Null
+    // when the layer named none, or the caller has no tabs; a frame that did not come gives
+    // the answer of its problem, and the tab keeps its main frame.
+    private static async Task<(IFrame? Screen, Answer? Failure)> FramedAsync(
+        Framing? framing,
+        LayerOpen? open,
+        ISiteLayer? layer,
+        SiteProfile profile,
+        CancellationToken cancellationToken)
+    {
+        if (framing?.Tab is not { } tab || open?.Frame is not { } name)
+        {
+            return (null, null);
+        }
+
+        Answer switched = await FrameCommand
+            .SwitchAsync(framing.Tabs, tab, name, layer, profile, framing.Time, cancellationToken)
+            .ConfigureAwait(false);
+        return switched.Code is ExitCode.Ok ? (framing.Tabs.FrameOf(tab), null) : (null, switched);
+    }
+
     // The answer of a page that loaded: what the site answered, the build of the page, the
     // tag of the layer, and the note of the layer after the line. The status stays right
     // after the address, where the reasons of a check read it. The layer holds the answer
-    // until its page is ready.
+    // until its page is ready. A frame the layer named for the open it gave is made the
+    // current frame of the tab first, so the readiness and the build read the document of
+    // that frame; a frame that did not come answers its problem in place of the note.
     private static async Task<Answer> OpenedAsync(
         IPage page,
         IResponse? response,
@@ -253,6 +344,7 @@ public sealed class OpenCommand : BrowserCommand
         string shown,
         LayerOpen? open,
         ISiteLayer? layer,
+        Framing? framing,
         CancellationToken cancellationToken)
     {
         string line = "opened " + NoTrailingSemicolon(shown);
@@ -261,16 +353,37 @@ public sealed class OpenCommand : BrowserCommand
             line += " status=" + status.ToString(CultureInfo.InvariantCulture);
         }
 
-        // The layer of the site holds the answer until its page has built itself: the next
-        // command finds what the page shows once it is ready.
-        Answer? notReady = layer is null
-            ? null
-            : await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false);
+        (IFrame? screen, Answer? unframed) = await FramedAsync(framing, open, layer, profile, cancellationToken)
+            .ConfigureAwait(false);
 
-        line += await BuildAsync(page, profile, layer, cancellationToken).ConfigureAwait(false);
+        // The layer of the site holds the answer until its page has built itself: the next
+        // command finds what the page shows once it is ready. The wait reads the frame the
+        // open took, where the layer waits for the page it knows, never for the shell.
+        Answer? notReady;
+        if (layer is null || unframed is not null)
+        {
+            notReady = null;
+        }
+        else if (screen is { } frame)
+        {
+            notReady = await layer.ReadyAsync(frame, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            notReady = await layer.ReadyAsync(page, cancellationToken).ConfigureAwait(false);
+        }
+
+        line += await BuildAsync(page, screen, profile, layer, cancellationToken).ConfigureAwait(false);
         if (open?.Tag is { } tag)
         {
             line += " " + tag;
+        }
+
+        if (unframed is { } frameAnswer)
+        {
+            // The page is where the open sent it, but the screen is not in the frame the
+            // layer named: the answer says so, with the code of the frame.
+            return new Answer(line + "; " + frameAnswer.Line, frameAnswer.Code);
         }
 
         if (!string.IsNullOrEmpty(open?.Note))
@@ -303,9 +416,11 @@ public sealed class OpenCommand : BrowserCommand
     }
 
     // The build of the opened page as the answer shows it: the marker of the profile, else
-    // the build the layer of the site knows; empty when there is none.
+    // the build the layer of the site knows (of the frame the open took when it took one);
+    // empty when there is none.
     private static async Task<string> BuildAsync(
         IPage page,
+        IFrame? screen,
         SiteProfile profile,
         ISiteLayer? layer,
         CancellationToken cancellationToken)
@@ -332,13 +447,13 @@ public sealed class OpenCommand : BrowserCommand
         if (layer is not null)
         {
             // The site does not say where its build is: the layer of the site knows the
-            // build of the page it opened.
+            // build of the page it opened, of the frame the open took when it took one.
             string? build;
             try
             {
-                build = await layer
-                    .BuildMarkerAsync(page, cancellationToken)
-                    .ConfigureAwait(false);
+                build = screen is { } frame
+                    ? await layer.BuildMarkerAsync(frame, cancellationToken).ConfigureAwait(false)
+                    : await layer.BuildMarkerAsync(page, cancellationToken).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -436,6 +551,9 @@ public sealed class OpenCommand : BrowserCommand
     /// <param name="profile">The profile of the site.</param>
     /// <param name="layer">The layer of the site; null when the site has none.</param>
     /// <param name="text">The target.</param>
+    /// <param name="shell">True when the shell of the site is asked for, by the open itself or
+    /// by the profile of the site: a target the layer would open as the screen page alone is
+    /// opened as the page the site shows its screens in.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The open of the layer (null when the layer does not own the target) and the URL
     /// to open (null for a refusal of the layer, and when the target names none).</returns>
@@ -444,11 +562,12 @@ public sealed class OpenCommand : BrowserCommand
         SiteProfile profile,
         ISiteLayer? layer,
         string text,
+        bool shell,
         CancellationToken cancellationToken)
     {
         LayerOpen? open = layer is null
             ? null
-            : await layer.OpenTargetAsync(page, profile, text, cancellationToken).ConfigureAwait(false);
+            : await layer.OpenTargetAsync(page, profile, text, shell, cancellationToken).ConfigureAwait(false);
         return (open, open is null ? Resolve(profile, text) : open.Url);
     }
 

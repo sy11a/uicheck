@@ -104,6 +104,32 @@ public interface ISiteLayer
         Task.FromResult(OpenUrl(profile, text) is { } url ? LayerOpen.To(url, OpenNote(profile, text), tag: null) : null);
 
     /// <summary>
+    /// The open target of the layer when the shell of the site is asked for: the open of
+    /// <see cref="OpenTargetAsync(IPage, SiteProfile, string, CancellationToken)"/> with the
+    /// page the site shows its screens in kept as it is, where the layer would have opened
+    /// the screen page alone. A layer without a shell of its own keeps the default: the open
+    /// without the shell asked for.
+    /// </summary>
+    /// <param name="page">The page of the session.</param>
+    /// <param name="profile">The profile of the site.</param>
+    /// <param name="text">The target as the agent typed it.</param>
+    /// <param name="shell">True when the shell of the site is asked for, by the open itself or
+    /// by the profile of the site.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The open of the layer, a refusal of the target, or null when the text is not a target of the layer.</returns>
+    [CLSCompliant(false)]
+    async Task<LayerOpen?> OpenTargetAsync(
+        IPage page,
+        SiteProfile profile,
+        string text,
+        bool shell,
+        CancellationToken cancellationToken)
+    {
+        LayerOpen? open = await OpenTargetAsync(page, profile, text, cancellationToken).ConfigureAwait(false);
+        return open;
+    }
+
+    /// <summary>
     /// The build of the open page: the marker of the layer, asked when the profile of the
     /// site does not name one. A null answer means that the page has no build; a page that does
     /// not answer in time throws <see cref="TimeoutException"/>.

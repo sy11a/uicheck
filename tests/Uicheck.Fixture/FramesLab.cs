@@ -487,6 +487,27 @@ internal static class FramesLab
         };
     }
 
+    // The shell of a stand at its root, /Main?ScreenId=<id>: the page of ShellPage for the id of the query; true when the
+    // request was for it and answered (404 for a query without a plain id).
+    internal static async Task<bool> HandleMainAsync(HttpContext context)
+    {
+        if (!HttpMethods.IsGet(context.Request.Method)
+            || !string.Equals(context.Request.Path.Value, FixtureServer.MainShellPath, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string? page = ShellPage(context.Request.Query["ScreenId"].ToString());
+        if (page is null)
+        {
+            context.Response.StatusCode = 404;
+            return true;
+        }
+
+        await Html(context).WriteAsync(page, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+        return true;
+    }
+
     // The shell that shows the screen of the id in iframe#main; null for a text that is no screen id.
     private static string? ShellPage(string id)
     {

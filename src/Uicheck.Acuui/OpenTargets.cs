@@ -47,9 +47,11 @@ internal sealed class OpenTargets
     /// <param name="page">The page of the session: its context fetches.</param>
     /// <param name="site">The base URL of the site of the layer.</param>
     /// <param name="text">The target as the agent typed it.</param>
+    /// <param name="shell">True when the shell of the site is asked for: a target typed as a
+    /// URL of the shell opens the shell itself, and the commands read the screen in its frame.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The open or the refusal of the target, or null when the text is not a target of the layer.</returns>
-    public async Task<LayerOpen?> OpenAsync(IPage page, Uri site, string text, CancellationToken cancellationToken)
+    public async Task<LayerOpen?> OpenAsync(IPage page, Uri site, string text, bool shell, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(site);
@@ -57,7 +59,7 @@ internal sealed class OpenTargets
         if ((ScreenAddress.ScreenTarget(text) ?? AcuuiLayer.Shell(site, text)) is (string screen, string query))
         {
             ScreenTarget target = new(site, screen, query, Shell: ScreenAddress.ScreenTarget(text) is null);
-            return await ScreenOpenAsync(page.Context, target, cancellationToken).ConfigureAwait(false);
+            return await ScreenOpenAsync(page.Context, target, shell, cancellationToken).ConfigureAwait(false);
         }
 
         if (ScreenAddress.DashboardTarget(site, text) is not (var dashboard, bool otherKeys))
@@ -115,13 +117,14 @@ internal sealed class OpenTargets
     // The open of a screen id: the dashboard the site map knows, else the screen itself. The
     // screen is asked first, with a GET that leaves the page where it is; the site map is read
     // only when the site does not serve the screen. A screen a probe found served opens as a
-    // screen, whatever the map read since lists for its id.
-    private async Task<LayerOpen?> ScreenOpenAsync(IBrowserContext context, ScreenTarget target, CancellationToken cancellationToken)
+    // screen, whatever the map read since lists for its id. With the shell asked for, a target
+    // typed as a URL of the shell opens the shell itself.
+    private async Task<LayerOpen?> ScreenOpenAsync(IBrowserContext context, ScreenTarget target, bool shell, CancellationToken cancellationToken)
     {
         string origin = SiteOrigin.Of(target.Site);
         if (_siteMap.IsScreen(origin, target.Screen))
         {
-            return ScreenOpen(target);
+            return ScreenOpen(target, shell);
         }
 
         // A dashboard of the map read before opens without a probe.
@@ -132,7 +135,7 @@ internal sealed class OpenTargets
 
         if (ScreenAddress.ScreenUrl(target.Site, target.Screen, string.Empty) is not { } probe)
         {
-            return ScreenOpen(target);
+            return ScreenOpen(target, shell);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -141,19 +144,19 @@ internal sealed class OpenTargets
         if (status is >= 200 and <= 299)
         {
             _siteMap.KeepScreen(origin, target.Screen);
-            return ScreenOpen(target);
+            return ScreenOpen(target, shell);
         }
 
         // A redirect, a lost login, an error of the server or no answer: the screen opens as it
         // always did, and the open tells what the site answered. Only a 404 asks the site map.
         return status is 404
-            ? await MapOpenAsync(context, target, cancellationToken).ConfigureAwait(false)
-            : ScreenOpen(target);
+            ? await MapOpenAsync(context, target, shell, cancellationToken).ConfigureAwait(false)
+            : ScreenOpen(target, shell);
     }
 
     // The open of a screen id the site does not serve as a screen: what the site map lists for
     // it, read again once when it lists nothing.
-    private async Task<LayerOpen?> MapOpenAsync(IBrowserContext context, ScreenTarget target, CancellationToken cancellationToken)
+    private async Task<LayerOpen?> MapOpenAsync(IBrowserContext context, ScreenTarget target, bool shell, CancellationToken cancellationToken)
     {
         Func<Task<SiteMap?>> load = Loader(context, target.Site);
 
@@ -172,7 +175,7 @@ internal sealed class OpenTargets
         return lookup.Kind switch
         {
             SiteMapKind.Dashboard => DashboardOpen(target, lookup),
-            SiteMapKind.Screen => ScreenOpen(target),
+            SiteMapKind.Screen => ScreenOpen(target, shell),
             SiteMapKind.Refused => Refuse("dashboard url refused: " + target.Screen),
             SiteMapKind.Duplicate => Refuse(
                 "site map holds " + lookup.Count.ToString(CultureInfo.InvariantCulture) + " dashboards for " + target.Screen),
@@ -183,10 +186,19 @@ internal sealed class OpenTargets
     // A refusal of the site: the id cannot be opened as the site map stands.
     private static LayerOpen Refuse(string line) => LayerOpen.Refuse(new Answer(line, ExitCode.Unavailable));
 
-    // The open of the screen itself, as the layer has always opened it; null when the query
-    // makes no URL, and the core resolves the text as before.
-    private static LayerOpen? ScreenOpen(ScreenTarget target)
+    // The open of the screen itself, as the layer has always opened it; with the shell asked
+    // for, a target typed as a URL of the shell opens the shell itself, and the commands read
+    // the screen in its frame; null when the query makes no URL, and the core resolves the
+    // text as before.
+    private static LayerOpen? ScreenOpen(ScreenTarget target, bool shell)
     {
+        if (shell && target.Shell)
+        {
+            return ScreenAddress.ShellUrl(target.Site, target.Screen, target.Query) is { } shellUrl
+                ? LayerOpen.To(shellUrl, AcuuiLayer.ShellOpenNote, tag: null, frame: AcuuiLayer.MainFrameName)
+                : null;
+        }
+
         return ScreenAddress.ScreenUrl(target.Site, target.Screen, target.Query) is { } url
             ? LayerOpen.To(url, target.Shell ? AcuuiLayer.ShellNote : null, tag: null)
             : null;

@@ -6,9 +6,11 @@ namespace Uicheck.Fixture;
 internal static class PageLabs
 {
     // The page of a lab, and true; false for any other request.
-    internal static async Task<bool> HandleAsync(HttpContext context)
+    // The shell of a stand at its root (/Main) is a page of the frames lab while mainShell is on.
+    internal static async Task<bool> HandleAsync(HttpContext context, bool mainShell)
     {
-        return await TabsLab.HandleAsync(context).ConfigureAwait(false)
+        return (mainShell && await FramesLab.HandleMainAsync(context).ConfigureAwait(false))
+            || await TabsLab.HandleAsync(context).ConfigureAwait(false)
             || await FramesLab.HandleAsync(context).ConfigureAwait(false)
             || await CallsLab.HandleAsync(context).ConfigureAwait(false);
     }

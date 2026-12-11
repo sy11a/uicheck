@@ -178,7 +178,15 @@ public sealed class TabCommand : BrowserCommand
         Answer opened;
         try
         {
-            opened = await OpenCommand.RunOnPageAsync(tab.Page, profile, layer, [target], cancellationToken)
+            // A shell the layer frames is framed on the new tab, before the open answers.
+            opened = await OpenCommand
+                .RunOnPageAsync(
+                    tab.Page,
+                    profile,
+                    layer,
+                    [target],
+                    cancellationToken,
+                    framing: new OpenCommand.Framing(tabs, tab, TimeProvider.System))
                 .ConfigureAwait(false);
         }
         catch (Exception)

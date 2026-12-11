@@ -337,9 +337,15 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
     }
 
     /// <summary>
-    /// The note of an open of a URL of the shell.
+    /// The note of an open of a URL of the shell that opened the screen instead.
     /// </summary>
     internal const string ShellNote = "opened the screen, not the shell";
+
+    /// <summary>
+    /// The note of an open of a URL of the shell that opened the shell itself: the commands
+    /// read the screen in the frame the shell shows it in.
+    /// </summary>
+    internal const string ShellOpenNote = "opened the shell, screen in frame " + MainFrameName;
 
     /// <inheritdoc/>
     [CLSCompliant(false)]
@@ -357,12 +363,13 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         IPage page,
         SiteProfile profile,
         string text,
+        bool shell,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(profile);
         Uri site = SiteFor(profile);
-        LayerOpen? open = await _targets.OpenAsync(page, site, text, cancellationToken).ConfigureAwait(false);
+        LayerOpen? open = await _targets.OpenAsync(page, site, text, shell, cancellationToken).ConfigureAwait(false);
 
         // The page of a dashboard drops its query once it loads: the watch follows the page from
         // before the core navigates, so the dashboard it shows stays known.

@@ -63,4 +63,11 @@ public sealed record SiteProfile
     /// False when the profile does not say.
     /// </summary>
     public bool Ask { get; init; }
+
+    /// <summary>
+    /// Tells whether the screens of the site live inside a shell page: an open of one of them
+    /// opens the shell page and the commands read the screen in its frame, unless the open
+    /// itself asks for the screen alone. False when the profile does not say.
+    /// </summary>
+    public bool OpenShell { get; init; }
 }

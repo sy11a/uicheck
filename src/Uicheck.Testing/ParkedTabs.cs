@@ -157,8 +157,12 @@ internal static class ParkedTabs
         string[] args,
         CancellationToken cancellationToken)
     {
+        // A shell the layer frames is framed on the tab the step runs in, before the answer.
+        OpenCommand.Framing? framing = tabs?.Current is { } tab
+            ? new OpenCommand.Framing(tabs, tab, TimeProvider.System)
+            : null;
         Answer answer = await OpenCommand
-            .RunOnPageAsync(page, site.Profile, site.Layer, args, cancellationToken, TopOf(tabs))
+            .RunOnPageAsync(page, site.Profile, site.Layer, args, cancellationToken, TopOf(tabs), framing)
             .ConfigureAwait(false);
         return answer;
     }

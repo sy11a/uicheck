@@ -315,7 +315,8 @@ internal static partial class Program
                 startIfMissing: true,
                 withArgs,
                 withDepth,
-                allTabs: name is "net");
+                allTabs: name is "net",
+                withShell: name is "open");
         }
 
         return forwards;
@@ -332,12 +333,14 @@ internal static partial class Program
         bool startIfMissing,
         bool withArgs = false,
         bool withDepth = false,
-        bool allTabs = false)
+        bool allTabs = false,
+        bool withShell = false)
     {
         Command command = new(name) { Description = description };
         Argument<string[]>? args = null;
         Option<int>? depth = null;
         Option<bool>? across = null;
+        Option<bool>? shell = null;
         if (withArgs)
         {
             args = new Argument<string[]>("args")
@@ -360,18 +363,28 @@ internal static partial class Program
             command.Add(across);
         }
 
+        if (withShell)
+        {
+            shell = new Option<bool>(Uicheck.Core.Browser.OpenCommand.ShellOption)
+            {
+                Description = "Opens the page of the site that shows the screen in its shell, and reads the screen in its frame.",
+            };
+            command.Add(shell);
+        }
+
         command.SetAction(async (result, cancellationToken) =>
             await RunHostCommandAsync(
-                result, site, session, name, startIfMissing, Forwarded(result, args, depth, across), cancellationToken)
+                result, site, session, name, startIfMissing, Forwarded(result, args, depth, across, shell), cancellationToken)
                 .ConfigureAwait(false));
         rootCommand.Add(command);
-        return result => Forwarded(result, args, depth, across);
+        return result => Forwarded(result, args, depth, across, shell);
     }
 
     // The words a command of the host forwards to the host: its arguments, the depth of the
-    // tree when the command line gave one, and the option of the net that reads every tab.
+    // tree when the command line gave one, the option of the net that reads every tab, and
+    // the word of the open that asks for the shell of the site.
     private static string[] Forwarded(
-        ParseResult result, Argument<string[]>? args, Option<int>? depth, Option<bool>? across)
+        ParseResult result, Argument<string[]>? args, Option<int>? depth, Option<bool>? across, Option<bool>? shell)
     {
         string[] forwarded = args is null ? [] : result.GetValue(args) ?? [];
         if (depth is not null && result.GetResult(depth) is { Implicit: false })
@@ -383,6 +396,12 @@ internal static partial class Program
         {
             // The option goes first: the host reads it there only.
             forwarded = [Uicheck.Core.Browser.NetCommand.AllTabs, .. forwarded];
+        }
+
+        if (shell is not null && result.GetValue(shell))
+        {
+            // The word of the shell goes last: the host reads it wherever it stands.
+            forwarded = [.. forwarded, Uicheck.Core.Browser.OpenCommand.ShellOption];
         }
 
         return forwarded;

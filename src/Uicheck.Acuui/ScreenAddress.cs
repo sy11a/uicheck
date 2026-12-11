@@ -202,6 +202,31 @@ internal static partial class ScreenAddress
     }
 
     /// <summary>
+    /// The URL of a screen as the shell of the site shows it: <c>Main?ScreenId=&lt;id&gt;</c>
+    /// under the root of the application of the site (the root of <see cref="ScreenUrl"/>),
+    /// with the other keys of the query after the screen id. The shell shows the screen in a
+    /// child frame. The one form the layer opens when the shell of the site is asked for.
+    /// </summary>
+    /// <param name="site">The base URL of the site.</param>
+    /// <param name="screen">The screen id.</param>
+    /// <param name="query">The other keys of the query, without their leading <c>&amp;</c>; empty for none.</param>
+    /// <returns>The URL of the shell, or null when the query makes no URL.</returns>
+    public static Uri? ShellUrl(Uri site, string screen, string query)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(query);
+
+        if (!IsScreenId(screen))
+        {
+            throw new ArgumentException("not a screen id", nameof(screen));
+        }
+
+        string text = Root(site) + "Main?ScreenId=" + screen + (query.Length is 0 ? string.Empty : "&" + query);
+        return Uri.TryCreate(text, UriKind.Absolute, out Uri? url) ? url : null;
+    }
+
+    /// <summary>
     /// The URL of the site map of the site: <c>frameset/sitemap</c> under the root of the
     /// application of the site (the root of <see cref="WrapperUrl"/>).
     /// </summary>

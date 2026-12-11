@@ -18,11 +18,12 @@ public sealed class LayerOpen
     private const string StatusKey = "status=";
     private const string BuildKey = "build=";
 
-    private LayerOpen(Uri? url, string? note, string? tag, Answer? refusal)
+    private LayerOpen(Uri? url, string? note, string? tag, string? frame, Answer? refusal)
     {
         Url = url;
         Note = note;
         Tag = tag;
+        Frame = frame;
         Refusal = refusal;
     }
 
@@ -45,6 +46,13 @@ public sealed class LayerOpen
     public string? Tag { get; }
 
     /// <summary>
+    /// Gets the name of the frame of the page the commands address after the open (the name
+    /// the frame command takes); null for the main frame of the page. A name that does not
+    /// fit the frame command is dropped (see <see cref="To"/>).
+    /// </summary>
+    public string? Frame { get; }
+
+    /// <summary>
     /// Gets the answer of a refused target; null when the layer opens a URL.
     /// </summary>
     public Answer? Refusal { get; }
@@ -61,12 +69,20 @@ public sealed class LayerOpen
     /// <c>status=</c> or <c>build=</c> and does not hold <c> status=</c> or <c> build=</c>; dropped
     /// otherwise; null for none. The core's own <c>status=</c> and <c>build=</c> fields of the
     /// answer can never come from a layer's tag or note, which a layer may build from page data.</param>
+    /// <param name="frame">The name of the frame of the page the commands address after the
+    /// open, as the frame command takes it; null for the main frame of the page; dropped when
+    /// the name does not fit the frame command.</param>
     /// <returns>The open.</returns>
-    public static LayerOpen To(Uri url, string? note, string? tag)
+    public static LayerOpen To(Uri url, string? note, string? tag, string? frame = null)
     {
         ArgumentNullException.ThrowIfNull(url);
         string? kept = note is null || (NoBreak(note) && !HoldsCoreKey(note)) ? note : null;
-        return new LayerOpen(url, kept, OneLine(tag) && !CoreField(tag) ? tag : null, refusal: null);
+        return new LayerOpen(
+            url,
+            kept,
+            OneLine(tag) && !CoreField(tag) ? tag : null,
+            frame is not null && FrameWords.Fit([frame]) ? frame : null,
+            refusal: null);
     }
 
     /// <summary>
@@ -77,7 +93,7 @@ public sealed class LayerOpen
     public static LayerOpen Refuse(Answer answer)
     {
         ArgumentNullException.ThrowIfNull(answer);
-        return new LayerOpen(url: null, note: null, tag: null, refusal: answer);
+        return new LayerOpen(url: null, note: null, tag: null, frame: null, refusal: answer);
     }
 
     // Tells whether the tag is one line the answer can hold: not empty, not longer than the
