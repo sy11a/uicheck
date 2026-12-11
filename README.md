@@ -12,17 +12,19 @@ session that knows the scenario and the app's code) compiles a plan, and `uichec
 tokens and answers in one summary line. Its only memory is data the orchestrator writes and reads: result files, asks
 and their answers ([reference](docs/reference.md)).
 
-- **Core** (`Uicheck.Core`): works on any site; it never references Acumatica.
+- **Core** (`Uicheck.Core`): works on any site — pages, frames, dialogs, menus; it never references Acumatica.
 - **`acuui` layer** (`Uicheck.Acuui`): the Acumatica Modern UI on top of the core: screens by ScreenID, the field
-  map from `/ui/wrappers/<ScreenID>`, fields by `View.Field`, server-cache checks.
+  map from `/ui/wrappers/<ScreenID>`, fields by `View.Field`, server-cache checks, and the app shell
+  (`open --shell`).
 - **`Uicheck.Testing`**: the NuGet package that parked tests build on.
 
-Status: v0.3.0. `uicheck dialog` arms the answer of the next native dialog (an unarmed one is dismissed and said
-by the next answer); `uicheck plan run` executes a compiled plan (`uicheck-plan/1` -> `uicheck-result/1`, with an ask
-queue); `uicheck check run` wraps a plan in attempts, a write guard and a second route and answers one verdict
-(`uicheck-check/1` -> `uicheck-verdict/1`); `uicheck check report` prints it for a person. Checked against Acumatica
-2026 R2 (Modern UI). The file formats, the site profile and the reason words are in
-[`docs/reference.md`](docs/reference.md).
+Status: v0.3.0. `uicheck menu 'File > Recent > Budget'` walks a path of visible menu items to its leaf; on acuui
+`open --shell SO301000` opens the app shell with the screen in its `main` frame; `uicheck dialog` arms the answer of
+the next native dialog (an unarmed one is dismissed and said by the next answer); `uicheck plan run` executes a
+compiled plan (`uicheck-plan/1` -> `uicheck-result/1`, with an ask queue); `uicheck check run` wraps a plan in
+attempts, a write guard and a second route and answers one verdict (`uicheck-check/1` -> `uicheck-verdict/1`);
+`uicheck check report` prints it for a person. Checked against Acumatica 2026 R2 (Modern UI). The file formats, the
+site profile and the reason words are in [`docs/reference.md`](docs/reference.md).
 
 ## Install
 

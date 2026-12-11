@@ -2,9 +2,10 @@
 
 This is the reference for the files you write for `uicheck` and the files it writes back: the site profiles in
 `sites.json`, plan files (`uicheck plan run`), check files (`uicheck check run`, `uicheck check report`), the
-reason words and exit codes they report, the keys `press` takes, the tabs of a session, the frames of a tab, what a
-command answers when a page does not answer, and what the `acuui` layer does on an Acumatica dashboard. For the
-other commands and the address forms, see `README.md` and the agent guide (`SKILL.md`, `SKILL.acuui.md`).
+reason words and exit codes they report, the keys `press` takes, the tabs of a session, the frames of a tab, the
+menus of a page, what a command answers when a page does not answer, and what the `acuui` layer does on an
+Acumatica dashboard and in its shell. For the other commands and the address forms, see `README.md` and the agent
+guide (`SKILL.md`, `SKILL.acuui.md`).
 
 Conventions used below:
 
