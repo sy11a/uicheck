@@ -2,10 +2,11 @@
 
 This is the reference for the files you write for `uicheck` and the files it writes back: the site profiles in
 `sites.json`, plan files (`uicheck plan run`), check files (`uicheck check run`, `uicheck check report`), the
-reason words and exit codes they report, the keys `press` takes, the tabs of a session, the frames of a tab, the
-menus of a page, what a command answers when a page does not answer, and what the `acuui` layer does on an
-Acumatica dashboard and in its shell. For the other commands and the address forms, see `README.md` and the agent
-guide (`SKILL.md`, `SKILL.acuui.md`).
+reason words and exit codes they report, the addresses of an element and their suffix reads, the commands `get`,
+`set`, `act` and `find`, the keys `press` takes, the tabs of a session, the frames of a tab, the menus of a
+page, what a command answers when a page does not answer, and what the `acuui` layer does on an Acumatica
+dashboard and in its shell. For the other commands, see `README.md` and the agent guide
+(`SKILL.md`, `SKILL.acuui.md`).
 
 Conventions used below:
 
@@ -177,20 +178,20 @@ Each command takes exactly its own fields, else `step <id>: <cmd> takes ...`:
 URL is refused. A step with an `intent` key is refused (`step <id> is intent-only`). The check-only keys `premise`
 and `effect` are refused in a plain plan.
 
-- `press`: the key must fit the grammar of [Keys](#5-keys-press) once its placeholders are filled in, else the plan
+- `press`: the key must fit the grammar of [Keys](#8-keys-press) once its placeholders are filled in, else the plan
   is refused with `step <id>: bad key` (the key is not echoed). A press only writes: it reads nothing and may not
   wait.
 - `tab`: the words must be what the `tab` command takes, else `step <id>: tab takes t<n>, new <target> or close
   t<n>`. A `tab new` target follows the rules of an `open` target above. A switch (`"value": "t2"`) reads: it
   changes nothing on the site, only which tab the next steps read, and it may wait with `within_s` for a tab a
-  gesture opens. `new` and `close` write. See [Tabs](#6-tabs).
+  gesture opens. `new` and `close` write. See [Tabs](#10-tabs).
 - `net` reads the current tab only: the glob `--all-tabs` is refused (`step <id>: the glob --all-tabs is refused`).
   `tabs` is no plan step.
 - `dialog`: the value must be `accept` or `dismiss`, exactly, else `step <id>: dialog takes accept or dismiss`
   (a plan gives a prompt no text; use the command `dialog accept <text>` outside a plan for that). A dialog step
   changes only the session's own state: it neither reads nor writes (like `mark`), and it takes `exit` alone. It
   arms the answer of the native dialogs of the following step's run; a step whose page met a native dialog no arm
-  answered fails with why `dialog` (see [Native dialogs](#8-native-dialogs) and [Reason words](#4-reason-words-and-exit-codes)).
+  answered fails with why `dialog` (see [Native dialogs](#12-native-dialogs) and [Reason words](#4-reason-words-and-exit-codes)).
 
 ### Expectations
 
@@ -277,7 +278,7 @@ reason word (`why`); see [Reason words](#4-reason-words-and-exit-codes).
    the attempt cannot pass and is run again; with the attempts used up the verdict is `unverified reason=restart
    next=wait` (exit 4).
 6. **The frame**: a run from its first step, and its evidence and its cleanup phase, each start with every open
-   tab at its top frame (see [Frames](#7-frames)); a run resumed with `--from` keeps the frame for its `steps`.
+   tab at its top frame (see [Frames](#11-frames)); a run resumed with `--from` keeps the frame for its `steps`.
    When the host cannot do that (it is busy, for example), nothing of the phase is sent: its first step is an
    `error` with the host's answer and the rest are `skipped` with why `stopped`. A step that was never sent is no
    write.
@@ -674,7 +675,7 @@ only inside `check run`; a plain `plan run` reports those answers under the gene
 address (exit 1) is `hidden`. `no frame <name>` and `no focus in frame:` (exit 1) are `miss`; a frame on another
 origin and an unreadable frame (exit 3) are `site`. A closed tab or browser (exit 3) is `site`, so it stops a plan
 and blocks a check; a tab that never came and the last tab closed (exit 2) are `usage`. The lines are in
-[Keys](#5-keys-press), [Tabs](#6-tabs) and [Frames](#7-frames).
+[Keys](#8-keys-press), [Tabs](#10-tabs) and [Frames](#11-frames).
 
 ### Verdict reason words (`reason=` of `check run`)
 
@@ -693,7 +694,190 @@ and blocks a check; a tab that never came and the last tab closed (exit 2) are `
 | `untriaged` | The plan run failed internally; see `check failed: <kind>`. |
 | any step word | The first non-pass's own word, for `blocked` (env-terminal, grounding), `usage`, and env-transient words other than the `site-*` ones when attempts were used up. |
 
-## 5. Keys: `press`
+## 5. Addresses
+
+Every command that works on an element (`get`, `set`, `act`, `press`, `shot`) and `tree` takes one address,
+resolved in the current frame of the current tab (see [Frames](#11-frames)). The core knows these forms:
+
+```text
+address = "role:" role [ "[name=" quoted "]" ]
+        | "testid:" id
+        | "css:" selector
+        | "ref:" reference
+        | text
+```
+
+- `role:` is a role with an optional accessible name: `role:button[name="Save"]`. An empty role is refused
+  (`bad role address: <addr>`, exit 2).
+- `testid:<id>` is the `[data-testid="<id>"]` of the element; an empty id is refused (`bad testid address:
+  <addr>`, exit 2).
+- `css:<selector>` is a Playwright selector; the selector list takes one `css:` prefix for the whole list
+  (`'css:.a, .b'`). A selector the browser refuses answers `bad selector: <addr>` (exit 2); a selector list
+  with a second `css:` in it answers the same and adds `(one css: prefix for the whole selector list)`. An
+  empty selector is refused (`bad css address: <addr>`).
+- `ref:e12` is a reference of the table the last `find` or `tree` of the session published; a new `find` or
+  `tree` replaces the table, and a switch of the tab or of the frame clears it (see [`find`](#7-find) and
+  [Frames](#11-frames)). An unknown reference answers `unknown ref: <ref> (run find or tree)` (exit 2), and
+  without a session (a parked test) `ref needs a session: <ref>` (exit 2).
+- Bare text means `find`: the elements whose name holds the text. Several matches answer the matches and
+  `(ambiguous: use a ref)` (exit 2), or `(ambiguous: use a ref or a field address)` when the layer knows a
+  field for the text too.
+
+An address that names several elements resolves to its first one, and the answer of the command says how many
+there were (` (1 of <n>)`), except a count (below).
+
+### The suffix of a read
+
+A `css:`, `role:` or `testid:` address may carry a suffix that asks a read of the element. The suffix is a
+grammar of the core addresses alone; the command that answers it is `get`
+(see [Reads and writes](#6-reads-and-writes-get-set-and-act)):
+
+```text
+suffix     = "@count" | "@box" | "@style:" properties
+properties = property { "," property }
+property   = lower-case letter or "-", 1-8 properties, no white space
+```
+
+- The split is at the last `@` outside quotes and brackets whose word after it is a suffix in full. An `@`
+  inside a quote (a backslash inside a quote escapes the next character, so an escaped quote does not close it)
+  or inside `[...]` is part of the address. On a `testid:` address every other `@` stays part of the id, which
+  may carry `@`; on a `css:` or `role:` address any other `@` outside quotes and brackets is a suffix the
+  grammar does not know and is refused (`bad suffix: <addr>`, exit 2, the address as typed). A backslash
+  outside a quote is an ordinary character.
+- A `ref:` address and bare text never carry a suffix: an `@` there is part of the reference or of the text.
+- The suffix is split only after the site layer declined the address as typed: a layer address (`View.Field`,
+  an action, a dashboard cell, `Widget[...]`) is resolved by the site layer and never sees the suffix parser.
+- A suffix read answers what is there now: it never waits for the element, and it is never retried
+  (see [`--within`](#within-the-wait-of-a-read)).
+
+## 6. Reads and writes: `get`, `set` and `act`
+
+```sh
+uicheck get <addr> [--within <seconds>]
+uicheck set <addr> <value>
+uicheck act <addr>
+```
+
+The word counts are strict, and a stray word is refused before anything touches the page: `get` and `act` take
+the address alone, `set` the address and the value. The refusal names the command, never the address
+(`act takes one argument`, `get takes one argument`, `set takes two arguments`, exit 2); `shot` is as strict
+(`shot takes one argument`), and `press` takes a key and maybe an address (see [Keys](#8-keys-press)). In a `do`
+the whole call is refused up front, before the first step runs (`bad step 2: get takes one argument`); a step
+whose `--within` pair the command line cannot read is refused as `bad step 1: bad arguments`. A plan refuses a
+step with extra fields when it loads. When the site layer answers an address directly, the address takes no
+other word (`set takes one argument for this address`, exit 2).
+
+### `get`
+
+Without a suffix, `get` reads the element and answers its value as page text, one quote `p"..."`: an `input`,
+a `textarea` or a `select` gives its value, a checkbox or a radio answers `p"checked"` or `p"unchecked"`,
+anything else the text it shows. With a suffix (see [The suffix of a read](#the-suffix-of-a-read)) it answers
+the read the suffix asks for:
+
+| Suffix | Answer |
+|---|---|
+| `@count` | `<n> (visible <v>)`: the elements the whole address matches, and the visible ones among its first 50. Zero is data: exit 0, answered at once, with no wait for an element. |
+| `@box` | `box x=.. y=.. w=.. h=..` in whole pixels. The first match has no box (it is not shown): `box hidden` (exit 1). |
+| `@style:<properties>` | One `p: value` per property, joined by `; `: the computed values as the page gives them, as it gives them, never converted. A property the element does not set answers an empty value. |
+
+A `@box` or `@style` on an address that names several elements reads the first and adds ` (1 of <n>)`; a
+`@count` reads the whole address and never adds it. An element that is not there answers `not found: <addr>`
+(exit 1) as without the suffix. A suffix read never waits: `--within` retries nothing on it. Every page call
+behind a read is bounded: a page whose script is stuck answers `timeout: get` (exit 4), never hangs.
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `p"<value>"`, `<n> (visible <v>)`, `box x=.. y=.. w=.. h=..`, `p: value; ...` | 0 | - |
+| `not found: <addr>`, `0 matches: "<text>"` | 1 | `miss` (files an ask) |
+| `box hidden` | 1 | the expectation's (`exit` with no content key) |
+| `get needs an address`, `get takes one argument`, `bad suffix: <addr>`, `bad role address: <addr>`, `bad testid address: <addr>`, `bad css address: <addr>`, `bad selector: <addr>`, `unknown ref: <ref> (run find or tree)`, `ref needs a session: <ref>`, `--within takes seconds above 0 and at most 30` | 2 | `usage` |
+| `timeout: get` | 4 | `timeout` |
+
+### `set`
+
+`set` writes the value into the element and answers `set <addr>="<value>"`, the value echoed as the agent's own
+text (a quote, cut to 80 characters). A `select` takes the value of an option or the label of one; a checkbox
+or a radio takes `true`, `on` or `checked` (any case) as checked; anything else is filled.
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `set <addr>="<value>"` | 0 | - |
+| `not found: <addr>` | 1 | `miss` (files an ask) |
+| `set needs a value`, `set takes two arguments`, `set takes one argument for this address`, `suffixes are for reads`, `bad suffix: <addr>`, `bad role address: <addr>`, `bad testid address: <addr>`, `bad css address: <addr>`, `bad selector: <addr>`, `unknown ref: <ref> (run find or tree)`, `ref needs a session: <ref>` | 2 | `usage` |
+| `timeout: set` | 4 | `timeout` |
+
+A valid suffix on a `set` is refused before the element is waited for (`suffixes are for reads`, exit 2), and
+the journal keeps nothing of the step.
+
+### `act`
+
+`act` clicks the first element of the address and answers `clicked <addr>`. An element that is not there
+answers `not found: <addr>` (exit 1) after its wait. The click has 10 s; an act that answered 0 first waits
+briefly for a page the click may open, so a popup it opened is named by its own answer
+(see [Answer notes](#answer-notes)).
+
+A click whose page work outlasts the click limit answers
+`timeout: act (the click may have been delivered: check before repeating)` (exit 4, why `timeout`): the click
+was delivered or may have been, and the page's own work on it may still be going on. Read the page (a `get`)
+before repeating the act, never blindly click again; the line is fixed words, so no text of the failure or of
+the page reaches it.
+
+A valid suffix on an `act` is refused before the element is waited for (`suffixes are for reads`, exit 2), and
+the journal keeps nothing of the step.
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `clicked <addr>` | 0 | - |
+| `not found: <addr>` | 1 | `miss` (files an ask) |
+| `act needs an address`, `act takes one argument`, `suffixes are for reads`, `bad suffix: <addr>`, `bad role address: <addr>`, `bad testid address: <addr>`, `bad css address: <addr>`, `bad selector: <addr>`, `unknown ref: <ref> (run find or tree)`, `ref needs a session: <ref>` | 2 | `usage` |
+| `timeout: act (the click may have been delivered: check before repeating)` | 4 | `timeout` |
+
+### `--within`: the wait of a read
+
+`find` and `get` take `--within <seconds>` on the command line (in a `do`, the pair of words rides the step,
+wherever it stands among its words). The seconds are more than 0 and at most 30, as invariant text (`2`,
+`1.5`): any other word is refused by the command line before a host is started
+(`--within takes seconds above 0 and at most 30`, exit 2).
+
+With the option, a read that misses is read again on the rhythm of the plan's retries, one tick of 250 ms
+between the tries, until the seconds are up. A miss that waiting may improve is, for a `get`, the element that
+is not there yet (`not found: <addr>`), the bare text that matches nothing (`0 matches: "<text>"`) and the
+layer's hidden-field answer (`0 visible; ...`); for a `find`, nothing the page shows, the hidden fields
+included. A usage failure (a bad address, a bad suffix, a bad option), a refused frame and a lost page never
+retry, and a suffix read never retries.
+
+The answer of the try that ended the tries carries the wait: the line ends ` waited-<ms>` — the whole
+milliseconds from the first send to that try, cut at the millisecond — only when a try was waited for. A read
+that answers at once answers as it does without the option, with no word.
+
+## 7. `find`
+
+```sh
+uicheck find <text> [--within <seconds>]
+```
+
+`find` looks for the elements whose accessible name holds the text (the first word of the command) and answers
+them as one list: `2 matches: button p"Save" e12; ...` — the role, the name as page text and the reference of
+each match. The references are published into the session's table (a new `find` or `tree` replaces it) and exist
+only there (see [Addresses](#5-addresses)); a find with more matches than the answer shows spills the rest
+(`+N more`). In a plan: `{"id": "s8", "cmd": "find", "value": "Saved"}`.
+
+Nothing the page shows answers `0 matches: "<text>"` (exit 1). When the layer knows fields the page does not
+tie the text to, the answer names them instead: `0 visible; 1 hidden: p"Via" on tab p"Ship" (act Ship)` — act
+on what it names, then ask again. With `--within <seconds>`
+(see [`--within`](#within-the-wait-of-a-read)) the find is retried until the seconds are up, and the answer of
+the try that ended it carries ` waited-<ms>`.
+
+| Line | Exit | Why (`check run`) |
+|---|---|---|
+| `1 match: ...`, `2 matches: ...` | 0 | - |
+| `0 matches: "<text>"` | 1 | `miss` (files an ask) |
+| `0 visible; <n> hidden: ...` | 1 | `hidden` (files an ask) |
+| `... (ambiguous: use a ref)`, `... (ambiguous: use a ref or a field address)` | 2 | `ambiguous` |
+| `find needs a text`, `--within takes seconds above 0 and at most 30` | 2 | `usage` |
+| `timeout: find` | 4 | `timeout` |
+
+## 8. Keys: `press`
 
 ```sh
 uicheck press <key> [<addr>]
@@ -763,7 +947,7 @@ In a plan a `press` is a write unless a check marks it `"effect": "read"` (see [
 | `not found: <addr>`, `0 matches: "<text>"`, `not shown: <addr>`, `no focus: <addr>` | 1 | `miss`, `hidden` (files an ask) |
 | `timeout: press` | 4 | `timeout` |
 
-## 6. Menus: `menu`
+## 9. Menus: `menu`
 
 `menu 'File > Recent > Budget'` walks a path of visible menu items, `>`-separated, and acts on the leaf. Matching
 is case- and space-tolerant per segment; each segment names a visible item of the level it opens.
@@ -775,7 +959,7 @@ is case- and space-tolerant per segment; each segment names a visible item of th
 - No page open: `menu stopped at "a" (0 of 2), items: none`, exit 1. Not a walk (`menu`, `menu ""`, a stray `>`):
   `menu needs a path`, exit 2.
 
-## 7. Tabs
+## 10. Tabs
 
 Every page of a session's browser context is a tab: the page of the session is `t1`, and each page the site opens
 (a `target="_blank"` link, with or without `rel="noopener"`, a `window.open`, a popup window) or `tab new` opens is
@@ -817,7 +1001,7 @@ Every answer of a browser command ends with what happened to the tabs since the 
 | `2 other tabs lost` | A restart or a cache clear replaced the browser context (below). |
 | `3 new tabs closed (cap)` | Pages closed at once past the cap of held pages. |
 | `+4 more tab notes: tabs` | At most 8 notes are shown; run `tabs` for the state. |
-| `; dialog confirm t1 p"Save changes?" dismissed` | A native dialog of the session no arm answered; see [Native dialogs](#8-native-dialogs). |
+| `; dialog confirm t1 p"Save changes?" dismissed` | A native dialog of the session no arm answered; see [Native dialogs](#12-native-dialogs). |
 
 A tab `tab new` opened or `tab close` closed is said in that answer, never again as a note.
 
@@ -914,7 +1098,7 @@ other tabs are gone, and the answer ends with `; 2 other tabs lost`:
 page restarted: reopened https://shop.example.test/orders/42/print, marks lost; p"Printed"; 2 other tabs lost
 ```
 
-A restart and a `cache clear` also take the session's dialog arm away (see [Native dialogs](#8-native-dialogs)): the
+A restart and a `cache clear` also take the session's dialog arm away (see [Native dialogs](#12-native-dialogs)): the
 arm was made for the pages that are gone. The dialogs that came are still said by the next answer.
 
 A switch to a tab with no URL of its own (a popup whose first document was an error page) clears the URL a restart
@@ -934,7 +1118,7 @@ popups of a parked test.
 - A request a popup makes before the browser reports the popup, other than its document, is not in its table (this
   is rare); nor is a service worker's request in any tab's table.
 
-## 8. Frames
+## 11. Frames
 
 A page may hold frames (`iframe` elements), and a frame its own. Each tab has a current frame: the main frame of its
 page (`top`) until a `frame` command sets another. Every address of `get`, `set`, `act`, `press`, `shot`, and `find`
@@ -1084,7 +1268,7 @@ current tab. A `frames` step is not replayed.
 - The acuui shell opens its screen in frame `main` (see the shell under Dashboards); `no frame main` right after
   `open --shell` means the site did not serve the shell page (exit 1).
 
-## 9. Native dialogs
+## 12. Native dialogs
 
 A page can open a native dialog (`alert`, `confirm`, `prompt`, `beforeunload`, or another form the browser reports
 as `other`). uicheck never lets one hold a command: a dialog is answered at once — with the session's arm when one
@@ -1133,13 +1317,15 @@ In a plan a `dialog` step takes `accept` or `dismiss` alone (see [Steps](#steps)
 dialog no arm answered fails with why `dialog`, and in a check that is `unverified reason=dialog` at once (see
 [Reason words](#4-reason-words-and-exit-codes)).
 
-## 10. A page that does not answer
+## 13. A page that does not answer
 
 A page whose script is stuck, or a response whose body the page never reads, does not hold a command: every call
 into the page has a limit (the time left of the command's own wait, or 10 s).
 
 - An element command (`get`, `set`, `act`, `press`, `shot`) answers `timeout: <command>` (exit 4), never
-  `not found`: a miss is answered only when the page did answer that the element is not there.
+  `not found`: a miss is answered only when the page did answer that the element is not there. On `act` the
+  line says what the risk is: `timeout: act (the click may have been delivered: check before repeating)`
+  (see [`act`](#act)) — the page's handler may still be working on a click that was delivered.
 - `net`: a response whose size the browser has not reported shows `pending` in place of its size
   (`GET /api/x 200 pending`); the sizes of one answer are waited for 3 s together. With a JSON path the bodies are
   waited for 10 s together; a body that did not come shows `pending` and `<path>=pending` (never `not-json`, which is
@@ -1149,7 +1335,7 @@ into the page has a limit (the time left of the command's own wait, or 10 s).
 - `open` still answers; it leaves out the build it could not read. A navigation the browser driver does not end
   within its 30 s and 5 s more answers `site timeout: <origin>` (exit 4).
 
-## 11. Dashboards (`acuui`)
+## 14. Dashboards (`acuui`)
 
 On a site whose profile has `"layer": "acuui"`, the layer opens Modern UI dashboards, waits until a dashboard is
 ready, and reads its widgets with `Widget[...]` addresses. A dashboard is shown by the page
@@ -1485,7 +1671,7 @@ names to it (exit 2, why `usage`): `usage: uicheck candidates [--site <site>] li
 (selector=|prefix=)<value> [builds <p1,p2>]`. No sites.json, a `sites.json` that does not load, an unknown site or no
 home directory answers the environment words `login` answers (exit 3).
 
-## 12. Worked examples
+## 15. Worked examples
 
 ### A site profile with `build`
 
