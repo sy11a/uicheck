@@ -73,6 +73,7 @@ public sealed partial class SkillQuotingTests
         Assert.Contains("find '<text>'", spans);
         Assert.Contains("set View.Field 'lab check'", spans);
         Assert.Contains("'css:.a, .b'", spans);
+        Assert.Contains("open --shell SO301000", spans);
     }
 
     [Theory]

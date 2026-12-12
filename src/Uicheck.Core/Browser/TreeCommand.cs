@@ -68,6 +68,13 @@ public sealed class TreeCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(frame, region, session, session.Context.Options.SiteLayer, Name, cancellationToken)
             .ConfigureAwait(false);
+        if (resolution.Address?.Suffix is not null)
+        {
+            // A suffix asks a read of an element (a count, a box, a style): the tree
+            // answers none, and the region is not waited for.
+            return new Answer(ElementCommand.SuffixReadsLine, ExitCode.Usage);
+        }
+
         FrameSeal seal = new();
         return await RunResolvedAsync(
             frame,
@@ -122,6 +129,13 @@ public sealed class TreeCommand : BrowserCommand
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(frame, region, session: null, layer, "tree", cancellationToken)
             .ConfigureAwait(false);
+        if (resolution.Address?.Suffix is not null)
+        {
+            // A suffix asks a read of an element (a count, a box, a style): the tree
+            // answers none, and the region is not waited for.
+            return new Answer(ElementCommand.SuffixReadsLine, ExitCode.Usage);
+        }
+
         FrameSeal seal = new();
         return await RunResolvedAsync(
             frame,

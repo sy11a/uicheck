@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.CommandLine.Help;
 using System.Globalization;
 using System.Text;
+using Uicheck.Core.Browser;
 using Uicheck.Core.Output;
 
 namespace Uicheck.Cli;
@@ -214,7 +215,13 @@ internal static class DoCommand
 
         command = words[0];
         args = forward(parsed);
-        return null;
+
+        // The count of the words of a command of an element is strict: a step with more of
+        // them is refused here, before the first step runs. The lookup and the line come
+        // from the core, where the commands keep them. The option of the wait is read out
+        // first, the way the host counts: the words a step forwards keep the option words,
+        // and the host reads them out of them again.
+        return ElementCommand.TooManyLine(command, Within.WithoutOption(args, out _).Length);
     }
 
     // The text of a quote up to its closing quote: '...' is literal, and "..." takes \"

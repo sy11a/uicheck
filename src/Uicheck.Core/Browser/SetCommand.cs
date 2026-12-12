@@ -11,6 +11,10 @@ public sealed class SetCommand : ElementCommand
     // The number of characters the value of the answer holds.
     private const int MaxValue = 80;
 
+    // The most arguments of the set: the address and the value. The maximum of the command and
+    // the lookup of the client take it from this constant, so that the two cannot drift.
+    internal const int MaxArgumentCount = 2;
+
     /// <summary>
     /// Starts the set command.
     /// </summary>
@@ -23,6 +27,13 @@ public sealed class SetCommand : ElementCommand
 
     /// <inheritdoc/>
     public override string Name => "set";
+
+    /// <inheritdoc/>
+    protected override int MaxArguments => MaxArgumentCount;
+
+    /// <inheritdoc/>
+    protected override Answer? Refuse(ReadOnlySpan<string> args) =>
+        args.Length > MaxArgumentCount ? TooMany() : null;
 
     /// <inheritdoc/>
     protected override bool ReadsTab => false;

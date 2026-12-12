@@ -11,7 +11,7 @@ namespace Uicheck.Browser.Tests;
 // the fixture shows the word Details once next to the grid of that view: the core would find it.
 public sealed class AcuuiDirectArgsTests(LoggedInAcuuiLab fixture) : IClassFixture<LoggedInAcuuiLab>
 {
-    private const string OneArgument = "get takes one argument for this address";
+    private const string OneArgument = "get takes one argument";
 
     private readonly LabHost _lab = fixture.Lab;
 
@@ -32,7 +32,7 @@ public sealed class AcuuiDirectArgsTests(LoggedInAcuuiLab fixture) : IClassFixtu
     [InlineData("d-text", "text")]
     [InlineData("d-same", "Details")]
     [InlineData("d-more", "text", "more")]
-    public async Task Get_AGridViewWithMoreArguments_IsTheUsageLineCode2AndRequestsNoMoreThanTheLayerAsync(string session, params string[] more)
+    public async Task Get_AGridViewWithMoreArguments_IsTheUsageLineCode2AndRequestsNothingAsync(string session, params string[] more)
     {
         _ = await _lab.AskAsync(session, "open", "WORDS001");
         int before = _lab.Fixture.RequestedPaths.Count;
@@ -46,10 +46,10 @@ public sealed class AcuuiDirectArgsTests(LoggedInAcuuiLab fixture) : IClassFixtu
         Assert.Equal(2, reply.Code);
         Assert.Equal(OneArgument, reply.Line);
 
-        // The page has no build marker, so the layer keeps no wrapper and asks for it on every get: the
-        // refused step asks the fixture for what the get of the address alone asks for, and nothing more.
+        // The page has no build marker, so the layer asks for the wrapper on every get that reads it: the get
+        // of the address alone does, and the refused step contacts nothing (the count is checked first).
         Assert.Equal("/ui/wrappers/WORDS001", Assert.Single(alone));
-        Assert.Equal(alone, _lab.Fixture.RequestedPaths.Skip(requests), StringComparer.Ordinal);
+        Assert.Empty(_lab.Fixture.RequestedPaths.Skip(requests));
     }
 
     [Fact]

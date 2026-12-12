@@ -9,7 +9,7 @@ namespace Uicheck.Parked.Tests;
 [Collection(ParkedSerial.Name)]
 public sealed class ParkedDirectArgsTests(ParkedAcuuiLab fixture) : IClassFixture<ParkedAcuuiLab>
 {
-    private const string OneArgument = "get takes one argument for this address";
+    private const string OneArgument = "get takes one argument";
 
     private readonly ParkedWorld _world = fixture.World;
 
@@ -26,7 +26,7 @@ public sealed class ParkedDirectArgsTests(ParkedAcuuiLab fixture) : IClassFixtur
     [InlineData("text")]
     [InlineData("Details")]
     [InlineData("text", "more")]
-    public async Task ExpectGet_AGridViewWithMoreArguments_FailsWithTheUsageLineAndRequestsNoMoreThanTheLayerAsync(params string[] more)
+    public async Task ExpectGet_AGridViewWithMoreArguments_FailsWithTheUsageLineAndRequestsNothingAsync(params string[] more)
     {
         await using ParkedRun run = await ParkedRun.StartAsync(_world);
         await run.Test.OpenAsync("WORDS001");
@@ -40,10 +40,10 @@ public sealed class ParkedDirectArgsTests(ParkedAcuuiLab fixture) : IClassFixtur
 
         Assert.Equal(OneArgument, message);
 
-        // The page has no build marker, so the layer keeps no wrapper and asks for it on every get: the
-        // refused step asks the fixture for what the get of the address alone asks for, and nothing more.
+        // The page has no build marker, so the layer asks for the wrapper on every get that reads it: the get
+        // of the address alone does, and the refused step contacts nothing (the count is checked first).
         Assert.Equal("/ui/wrappers/WORDS001", Assert.Single(alone));
-        Assert.Equal(alone, _world.Lab.Fixture.RequestedPaths.Skip(requests), StringComparer.Ordinal);
+        Assert.Empty(_world.Lab.Fixture.RequestedPaths.Skip(requests));
     }
 
     [Fact]

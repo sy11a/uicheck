@@ -16,6 +16,10 @@ public sealed class ShotCommand : ElementCommand
     // The number of pixels that cost one token.
     private const double PixelsPerToken = 750d;
 
+    // The most arguments of the shot: the address alone. The maximum of the command and the
+    // lookup of the client take it from this constant, so that the two cannot drift.
+    internal const int MaxArgumentCount = 1;
+
     // The mode of the picture on Unix: the user alone.
     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
@@ -46,6 +50,13 @@ public sealed class ShotCommand : ElementCommand
 
     /// <inheritdoc/>
     public override string Name => "shot";
+
+    /// <inheritdoc/>
+    protected override int MaxArguments => MaxArgumentCount;
+
+    /// <inheritdoc/>
+    protected override Answer? Refuse(ReadOnlySpan<string> args) =>
+        args.Length > MaxArgumentCount ? TooMany() : null;
 
     /// <inheritdoc/>
     protected override bool ReadsPage => true;

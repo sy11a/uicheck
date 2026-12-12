@@ -6,7 +6,9 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The find command: it finds the elements of the page whose name holds a text, and it
-/// gives them the references the agent may use.
+/// gives them the references the agent may use. With <c>--within</c> it waits for the text
+/// to show: a find that answers nothing the page shows tries again, with the rhythm of the
+/// retries of a plan, until its seconds are up.
 /// </summary>
 public sealed class FindCommand : BrowserCommand
 {
@@ -35,7 +37,8 @@ public sealed class FindCommand : BrowserCommand
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(args);
 
-        if (args.Length is 0)
+        string[] words = Within.WithoutOption(args, out double seconds);
+        if (words.Length is 0)
         {
             return new Answer("find needs a text", ExitCode.Usage);
         }
@@ -46,14 +49,35 @@ public sealed class FindCommand : BrowserCommand
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
-        string text = args[0];
+        // The find addresses the frame of the session with its first word; the option gives
+        // the seconds a miss may take to answer, and the clock of the session measures the
+        // wait.
+        string text = words[0];
+        Answer answer = await Within.ReadAsync(
+            async () => await TryOnceAsync(session, frame, text, cancellationToken).ConfigureAwait(false),
+            TimeSpan.FromSeconds(seconds),
+            session.Context.Time,
+            cancellationToken)
+            .ConfigureAwait(false);
+        return answer;
+    }
 
+    // One try of the find: the checks of the frame, the wait for the page of the layer, the
+    // matches and the labeled fields. The second word of the answer tells whether the
+    // answer is a miss that waiting may improve: nothing the page shows, labeled fields
+    // included. A refusal of a frame, or a page the layer does not own, never improves.
+    private static async Task<(Answer Answer, bool Misses)> TryOnceAsync(
+        HostSession session,
+        IFrame frame,
+        string text,
+        CancellationToken cancellationToken)
+    {
         // The checks of the frame around the find are sealed: its matches are given only from the
-        // document they checked.
+        // document they checked. A try seals its own.
         FrameSeal seal = new();
         if (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } refused)
         {
-            return refused;
+            return (refused, false);
         }
 
         // A page of the layer of the site that is still building itself is waited for: a
@@ -64,9 +88,9 @@ public sealed class FindCommand : BrowserCommand
         {
             // The frame may have gone, or moved to another origin, while the layer waited:
             // the not-ready answer is given only from the document the checks checked.
-            return await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } gone
+            return (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } gone
                 ? gone
-                : notReady;
+                : notReady, false);
         }
 
         IReadOnlyList<SnapshotMatch> matches = await SnapshotSearch
@@ -77,7 +101,7 @@ public sealed class FindCommand : BrowserCommand
         // give no references.
         if (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } moved)
         {
-            return moved;
+            return (moved, false);
         }
 
         return await AnswerAsync(session, frame, text, seal, matches, layer, cancellationToken)
@@ -88,8 +112,9 @@ public sealed class FindCommand : BrowserCommand
     // and only of them (the table is replaced by every find), and the layer may know fields
     // the page shows whose label it does not tie to them. The answer is given only from the
     // document the checks of the frame checked: a frame that went, or moved to another origin,
-    // while the layer read it, is refused.
-    private static async Task<Answer> AnswerAsync(
+    // while the layer read it, is refused. Nothing the page shows is a miss that waiting may
+    // improve: its answer is the one the wait gives at its end.
+    private static async Task<(Answer Answer, bool Misses)> AnswerAsync(
         HostSession session,
         IFrame frame,
         string text,
@@ -105,7 +130,7 @@ public sealed class FindCommand : BrowserCommand
             .ConfigureAwait(false);
         if (await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } left)
         {
-            return left;
+            return (left, false);
         }
 
         if (matches.Count is 0 && labeled.Count is 0)
@@ -113,10 +138,10 @@ public sealed class FindCommand : BrowserCommand
             // Nothing the page shows: the layer may know where the text is hidden.
             Answer none = await SnapshotSearch.NoMatchAnswerAsync(session, frame, text, cancellationToken).ConfigureAwait(false);
             return await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } gone
-                ? gone
-                : none;
+                ? (gone, false)
+                : (none, true);
         }
 
-        return SnapshotSearch.FindAnswer(session, text, matches, labeled, ExitCode.Ok);
+        return (SnapshotSearch.FindAnswer(session, text, matches, labeled, ExitCode.Ok), false);
     }
 }

@@ -140,6 +140,29 @@ public sealed class DoCommandFlowTests : IAsyncLifetime
         Assert.Equal(open + full + one + two, output);
     }
 
+    // A step with --within reaches the host with the pair of words: the late element of the reads lab is read and the answer
+    // carries the word of the wait.
+    [Fact]
+    public void Do_GetWithWithin_WaitsForTheLateElementAndSaysSo()
+    {
+        (int code, string output) = Run("flow", "do", "open " + FixtureServer.ReadsPath, "act css:#appear", "get Latecomer --within 2");
+
+        Assert.Equal(0, code);
+        string[] lines = Lines(output);
+        Assert.Equal(3, lines.Length);
+        Assert.Equal("clicked css:#appear", lines[1]);
+        Assert.Matches(@"^p""Latecomer"" waited-\d+$", lines[2]);
+    }
+
+    // A step of an element command with a word too many is refused before the first step runs: nothing of the page changes.
+    [Fact]
+    public void Do_AStepWithAStrayWord_RunsNoStepAndNamesTheBadOne()
+    {
+        (int code, string output) = Run("flow", "do", "open " + FixtureServer.ReadsPath, "get css:#cell-inherit b");
+
+        Assert.Equal((2, "bad step 2: get takes one argument\n"), (code, output));
+    }
+
     private static string[] Lines(string output) => output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     // One command line of the site lab in a session; nothing goes to stderr.

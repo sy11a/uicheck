@@ -27,6 +27,14 @@ public sealed class PressCommand : ElementCommand
     // word, never quoted, so it is never page text.
     private const string Unread = "element";
 
+    // The most arguments of a press: a key and maybe an address. The maximum of the command and
+    // the lookup of the client take it from this constant, so that the two cannot drift.
+    internal const int MaxArgumentCount = 2;
+
+    // The line of a press with more words than a key and an address: the refusal of the words
+    // answers it, and the lookup of the client says it in front of a refused step of a do.
+    internal const string UsageLine = "press takes a key and maybe an address";
+
     // The description of the element that has the focus: its role and its accessible name,
     // else its role and its id, else its id, else its tag. The page reads the explicit role,
     // else the role its tag implies; the name from aria-label, aria-labelledby, its labels,
@@ -161,6 +169,9 @@ public sealed class PressCommand : ElementCommand
     public override string Name => "press";
 
     /// <inheritdoc/>
+    protected override int MaxArguments => MaxArgumentCount;
+
+    /// <inheritdoc/>
     protected override bool ReadsTab => false;
 
     /// <inheritdoc/>
@@ -181,7 +192,7 @@ public sealed class PressCommand : ElementCommand
         return args.Count switch
         {
             0 => new Answer("press needs a key", ExitCode.Usage),
-            > 2 => new Answer("press takes a key and maybe an address", ExitCode.Usage),
+            > MaxArgumentCount => new Answer(UsageLine, ExitCode.Usage),
             _ => PressKey.Refusal(args[0]),
         };
     }

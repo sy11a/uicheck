@@ -12,6 +12,56 @@ namespace Uicheck.Core.Browser;
 public abstract class ElementCommand : BrowserCommand
 {
     /// <summary>
+    /// The most arguments of each command of an element, by name: the lookup of the client.
+    /// The values are the constants of the commands themselves, so that the lookup cannot
+    /// drift from the commands.
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> ArgumentMaximums { get; } =
+        new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["act"] = ActCommand.MaxArgumentCount,
+            ["get"] = GetCommand.MaxArgumentCount,
+            ["set"] = SetCommand.MaxArgumentCount,
+            ["press"] = PressCommand.MaxArgumentCount,
+            ["shot"] = ShotCommand.MaxArgumentCount,
+        };
+
+    /// <summary>
+    /// The line that refuses the words of a command of an element, or null when the command
+    /// takes them: at most its maximum (the lookup above). The client says the line in front
+    /// of the number of a refused step of a do, before the first step runs.
+    /// </summary>
+    /// <param name="command">The name of the command.</param>
+    /// <param name="count">The number of the words the command would run with.</param>
+    /// <returns>The refusal line, or null when the words may run.</returns>
+    public static string? TooManyLine(string command, int count)
+    {
+        return ArgumentMaximums.TryGetValue(command, out int maximum) && count > maximum
+            ? Line(command)
+            : null;
+    }
+
+    /// <summary>
+    /// The line that refuses a suffix of an address on a command that does not answer one:
+    /// a suffix asks a read of the element, and only the get gives one.
+    /// </summary>
+    internal const string SuffixReadsLine = "suffixes are for reads";
+
+    // The line of a command of an element with more words than it takes: it names the
+    // command, never the address. The press says its own line.
+    private static string Line(string command)
+    {
+        return command is "press"
+            ? PressCommand.UsageLine
+            : command + ArgumentMaximums[command] switch
+            {
+                1 => " takes one argument",
+                2 => " takes two arguments",
+                _ => " takes " + ArgumentMaximums[command].ToString(CultureInfo.InvariantCulture) + " arguments",
+            };
+    }
+
+    /// <summary>
     /// Starts a command that works on one element of the page.
     /// </summary>
     /// <param name="host">The browser of the host.</param>
@@ -20,6 +70,21 @@ public abstract class ElementCommand : BrowserCommand
         : base(host)
     {
     }
+
+    /// <summary>
+    /// The most arguments the command takes: the address, and what it needs besides it.
+    /// </summary>
+    protected virtual int MaxArguments => 1;
+
+    /// <summary>
+    /// Tells whether the command answers the suffixes of an address (the count, the box
+    /// and the style of the element): only a read of an element does.
+    /// </summary>
+    protected virtual bool AnswersSuffixes => false;
+
+    // The answer of the command with more words than it takes: the count is strict, and
+    // the line names the command, never the address.
+    protected Answer TooMany() => new(Line(Name), ExitCode.Usage);
 
     /// <inheritdoc/>
     protected override async Task<Answer> RunInPageAsync(
@@ -35,20 +100,49 @@ public abstract class ElementCommand : BrowserCommand
             return new Answer(Name + " needs an address", ExitCode.Usage);
         }
 
+        if (args.Length > MaxArguments)
+        {
+            // The count is strict: more words are refused before the address is resolved,
+            // so no page is touched and no layer is read.
+            return TooMany();
+        }
+
         IFrame? frame = AddressedFrame(session);
         if (frame is null)
         {
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
+        return await AnswerAsync(session, frame, args, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The answer of the command on the address of its first argument: the resolution of
+    // the address, the refusals of what it brought, the journal of the address, and the
+    // work on the element once it is there.
+    private async Task<Answer> AnswerAsync(
+        HostSession session,
+        IFrame frame,
+        string[] args,
+        CancellationToken cancellationToken)
+    {
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(frame, args[0], session, session.Context.Options.SiteLayer, Name, cancellationToken)
             .ConfigureAwait(false);
         if (resolution.Direct is not null && args.Length > 1)
         {
             // The direct answer of the layer answers the address alone: more arguments are
-            // a usage failure, and the address is not read another way.
+            // a usage failure, and the address is not read another way. The strict count
+            // above refuses more than the command takes before any of this; this stays for
+            // the commands that take two (set, press), whose word besides the address has
+            // nowhere to go when the layer answers the address alone.
             return OneArgument(Name);
+        }
+
+        if (resolution.Address?.Suffix is not null && !AnswersSuffixes)
+        {
+            // A suffix asks a read of the element: a command that acts on it refuses it
+            // before the element is waited for, and the journal keeps nothing.
+            return new Answer(SuffixReadsLine, ExitCode.Usage);
         }
 
         if (resolution.Direct is not null)
@@ -109,14 +203,31 @@ public abstract class ElementCommand : BrowserCommand
             return new Answer(command + " needs an address", ExitCode.Usage);
         }
 
+        if (ArgumentMaximums.TryGetValue(command, out int maximum) && args.Count > maximum)
+        {
+            // The count is strict: more words are refused before the address is resolved,
+            // so no page is touched and no layer is read.
+            return new Answer(Line(command), ExitCode.Usage);
+        }
+
         AddressResolution resolution = await AddressResolver
             .ResolveAsync(frame, args[0], session: null, layer, command, cancellationToken)
             .ConfigureAwait(false);
         if (resolution.Direct is not null && args.Count > 1)
         {
             // The direct answer of the layer answers the address alone: more arguments are
-            // a usage failure, and the address is not read another way.
+            // a usage failure, and the address is not read another way. The strict count
+            // above refuses more than the command takes before any of this; this stays for
+            // the commands that take two (set, press), whose word besides the address has
+            // nowhere to go when the layer answers the address alone.
             return OneArgument(command);
+        }
+
+        if (resolution.Address?.Suffix is not null && command is not "get")
+        {
+            // A suffix asks a read of the element: only the get answers one, here as in a
+            // session, and the element is not waited for.
+            return new Answer(SuffixReadsLine, ExitCode.Usage);
         }
 
         return await RunResolvedAsync(frame, resolution, args[0], reads, work, cancellationToken).ConfigureAwait(false);
@@ -150,9 +261,15 @@ public abstract class ElementCommand : BrowserCommand
             return resolution.Failure ?? new Answer("bad address: " + text, ExitCode.Usage);
         }
 
-        Answer? missing = await AddressResolver
-            .WaitAsync(address.Locator, address.Logical, cancellationToken)
-            .ConfigureAwait(false);
+        // The count of a suffix read is data even when it is zero: a count skips the wait
+        // of the element, whose miss would answer not found instead of the zero it counts.
+        // The other reads wait for the element, as the work of every element command does.
+        bool counts = address.Suffix?.Kind is ElementSuffixKind.Count;
+        Answer? missing = counts
+            ? null
+            : await AddressResolver
+                .WaitAsync(address.Locator, address.Logical, cancellationToken)
+                .ConfigureAwait(false);
 
         // The checks around the work are sealed: a read is given only from the document both
         // checked. The check before marks the document as it is after the wait.
@@ -173,10 +290,11 @@ public abstract class ElementCommand : BrowserCommand
             return after;
         }
 
-        if (address.Count > 1)
+        if (address.Count > 1 && !counts)
         {
             // The address named more than one element: the first one is used, and the
-            // answer says how many there were.
+            // answer says how many there were. A count is its own note of how many there
+            // are, and it never carries this one.
             return new Answer(
                 answer.Line + " (1 of " + address.Count.ToString(CultureInfo.InvariantCulture) + ")",
                 answer.Code);

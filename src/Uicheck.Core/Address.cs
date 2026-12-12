@@ -29,4 +29,17 @@ public sealed record Address
     /// one is used and that the answer says how many there were.
     /// </summary>
     public int Count { get; init; }
+
+    /// <summary>
+    /// The locator of the whole address: every element the address matches, for the read
+    /// that counts them; null when the address was made without one.
+    /// </summary>
+    [CLSCompliant(false)]
+    public ILocator? Matches { get; init; }
+
+    /// <summary>
+    /// The suffix of a read the address carries: the count of the matches, or the box or
+    /// the style of the first one; null when the address carries none.
+    /// </summary>
+    public ElementSuffix? Suffix { get; init; }
 }

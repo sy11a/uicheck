@@ -12,6 +12,14 @@ public sealed class ActCommand : ElementCommand
     // The time a click may take.
     private static readonly TimeSpan _click = TimeSpan.FromSeconds(10);
 
+    // The most arguments of the act: the address alone. The maximum of the command and the
+    // lookup of the client take it from this constant, so that the two cannot drift.
+    internal const int MaxArgumentCount = 1;
+
+    // The answer when the driver ran out around the click: the click was delivered or may
+    // have been. Fixed words, so that no text of the failure or of the page reaches it.
+    private const string TimeoutLine = "timeout: act (the click may have been delivered: check before repeating)";
+
     /// <summary>
     /// Starts the act command.
     /// </summary>
@@ -24,6 +32,13 @@ public sealed class ActCommand : ElementCommand
 
     /// <inheritdoc/>
     public override string Name => "act";
+
+    /// <inheritdoc/>
+    protected override int MaxArguments => MaxArgumentCount;
+
+    /// <inheritdoc/>
+    protected override Answer? Refuse(ReadOnlySpan<string> args) =>
+        args.Length > MaxArgumentCount ? TooMany() : null;
 
     /// <inheritdoc/>
     protected override bool ReadsTab => false;
@@ -41,15 +56,26 @@ public sealed class ActCommand : ElementCommand
 
     /// <summary>
     /// Clicks the element of a resolved address and names the address that was clicked: the
-    /// work of the act command, in a session or on the page of a parked test.
+    /// work of the act command, in a session or on the page of a parked test. A click whose
+    /// driver ran out answers that the click may have been delivered: the page's own work on
+    /// it may still be going on, and the click again would be a second one.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <returns>The answer of the act.</returns>
     public static async Task<Answer> ClickAsync(Address address)
     {
-        await address.Locator
-            .ClickAsync(new LocatorClickOptions { Timeout = (float)_click.TotalMilliseconds })
-            .ConfigureAwait(false);
+        try
+        {
+            await address.Locator
+                .ClickAsync(new LocatorClickOptions { Timeout = (float)_click.TotalMilliseconds })
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The driver ran out around the click alone: a failure of the browser keeps its
+            // own path, and the line is the fixed words.
+            return new Answer(TimeoutLine, ExitCode.Timeout);
+        }
 
         // The answer names the address as the agent typed it: the concrete locator
         // holds the name of the element of the page, and it is text of the page.

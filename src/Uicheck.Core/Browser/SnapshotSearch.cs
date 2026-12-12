@@ -85,8 +85,22 @@ public static class SnapshotSearch
     }
 
     /// <summary>
+    /// The line of a find or a get whose text matched nothing the page shows: a read that
+    /// may wait tells its miss by it.
+    /// </summary>
+    /// <param name="text">The text as the agent typed it.</param>
+    /// <returns>The line of the no-match answer.</returns>
+    internal static string NoMatchLine(string text) => "0 matches: \"" + text + "\"";
+
+    /// <summary>
+    /// The head of the answer of a find that matched nothing the page shows and names the
+    /// hidden matches of the layer instead: a read that may wait tells its miss by it too.
+    /// </summary>
+    internal const string HiddenHead = "0 visible; ";
+
+    /// <summary>
     /// The answer of a find: the count first, then the matches, and the rest of them in
-    /// a spill when there are more than the writer shows.
+    /// a spill when there are more of them than the writer shows.
     /// </summary>
     /// <param name="session">The session the command runs in: its writer holds the spill.</param>
     /// <param name="text">The text the agent looks for.</param>
@@ -126,7 +140,7 @@ public static class SnapshotSearch
         int count = matches.Count + labeled.Count;
         if (count is 0)
         {
-            return new Answer("0 matches: \"" + text + "\"", ExitCode.CheckFalse);
+            return new Answer(NoMatchLine(text), ExitCode.CheckFalse);
         }
 
         List<string> items = [];
@@ -245,7 +259,7 @@ public static class SnapshotSearch
             : [];
         if (hidden.Count is 0)
         {
-            return new Answer("0 matches: \"" + text + "\"", ExitCode.CheckFalse);
+            return new Answer(NoMatchLine(text), ExitCode.CheckFalse);
         }
 
         List<string> items = [];
@@ -254,7 +268,7 @@ public static class SnapshotSearch
             items.Add(HiddenItem(match));
         }
 
-        string head = "0 visible; " + hidden.Count.ToString(CultureInfo.InvariantCulture) + " hidden";
+        string head = HiddenHead + hidden.Count.ToString(CultureInfo.InvariantCulture) + " hidden";
         return session.Writer.Items("find", head, items, ExitCode.CheckFalse);
     }
 

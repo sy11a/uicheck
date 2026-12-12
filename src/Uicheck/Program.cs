@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.CommandLine.Help;
+using System.CommandLine.Parsing;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Uicheck.Acuui;
@@ -317,7 +318,8 @@ internal static partial class Program
                 withArgs,
                 withDepth,
                 allTabs: name is "net",
-                withShell: name is "open");
+                withShell: name is "open",
+                withWithin: name is "find" or "get");
         }
 
         return forwards;
@@ -335,13 +337,15 @@ internal static partial class Program
         bool withArgs = false,
         bool withDepth = false,
         bool allTabs = false,
-        bool withShell = false)
+        bool withShell = false,
+        bool withWithin = false)
     {
         Command command = new(name) { Description = description };
         Argument<string[]>? args = null;
         Option<int>? depth = null;
         Option<bool>? across = null;
         Option<bool>? shell = null;
+        Option<string>? within = null;
         if (withArgs)
         {
             args = new Argument<string[]>("args")
@@ -373,24 +377,66 @@ internal static partial class Program
             command.Add(shell);
         }
 
+        if (withWithin)
+        {
+            within = WithinOption();
+            command.Add(within);
+        }
+
         command.SetAction(async (result, cancellationToken) =>
             await RunHostCommandAsync(
-                result, site, session, name, startIfMissing, Forwarded(result, args, depth, across, shell), cancellationToken)
+                result, site, session, name, startIfMissing, Forwarded(result, args, depth, across, shell, within), cancellationToken)
                 .ConfigureAwait(false));
         rootCommand.Add(command);
-        return result => Forwarded(result, args, depth, across, shell);
+        return result => Forwarded(result, args, depth, across, shell, within);
+    }
+
+    // The option of the wait of a read: its word of seconds is read as invariant text, and
+    // a word outside the seconds the reads wait is a parse error.
+    private static Option<string> WithinOption()
+    {
+        Option<string> within = new(Uicheck.Core.Browser.Within.Option)
+        {
+            Description = "The seconds a read that misses keeps trying again (at most 30).",
+        };
+        within.Validators.Add(result =>
+        {
+            foreach (Token token in result.Tokens)
+            {
+                if (!Uicheck.Core.Browser.Within.TrySeconds(token.Value, out _))
+                {
+                    result.AddError(Uicheck.Core.Browser.Within.BadSeconds);
+                }
+            }
+        });
+        return within;
     }
 
     // The words a command of the host forwards to the host: its arguments, the depth of the
-    // tree when the command line gave one, the option of the net that reads every tab, and
-    // the word of the open that asks for the shell of the site.
+    // tree when the command line gave one, the option of the net that reads every tab, the
+    // word of the open that asks for the shell of the site, and the seconds of the wait of
+    // a read when the command line gave them.
     private static string[] Forwarded(
-        ParseResult result, Argument<string[]>? args, Option<int>? depth, Option<bool>? across, Option<bool>? shell)
+        ParseResult result,
+        Argument<string[]>? args,
+        Option<int>? depth,
+        Option<bool>? across,
+        Option<bool>? shell,
+        Option<string>? within)
     {
         string[] forwarded = args is null ? [] : result.GetValue(args) ?? [];
         if (depth is not null && result.GetResult(depth) is { Implicit: false })
         {
             forwarded = [.. forwarded, "--depth", result.GetValue(depth).ToString(CultureInfo.InvariantCulture)];
+        }
+
+        if (within is not null && result.GetResult(within) is { Implicit: false })
+        {
+            // The seconds were checked: they go to the host as invariant text, as words
+            // after the arguments of the command, where the reads read them wherever they
+            // stand.
+            _ = Uicheck.Core.Browser.Within.TrySeconds(result.GetValue(within), out double seconds);
+            forwarded = [.. forwarded, Uicheck.Core.Browser.Within.Option, seconds.ToString(CultureInfo.InvariantCulture)];
         }
 
         if (across is not null && result.GetValue(across))
