@@ -163,6 +163,14 @@ public static class CheckContract
     internal const string LintClean = "lint clean";
     internal const string LintFindings = "lint findings=";
 
+    // The fixed lines of the md file of check report: a path that names no file, a write
+    // that did not land, the line of the file written (the pictures copied beside it
+    // counted), and the line that says the check carries no plan file.
+    internal const string MdBadPath = "bad md path";
+    internal const string MdNotWritten = "md not written: ";
+    internal const string MdWritten = "md ";
+    internal const string MdNoPlanFile = "reproduce: the check has no plan file";
+
     // The verdict words and the next words, in the order the skill lists them.
     internal static readonly string[] Verdicts =
         [VerifiedPass, VerifiedMismatch, PremiseUnconfirmed, Flaky, Unverified, Blocked];

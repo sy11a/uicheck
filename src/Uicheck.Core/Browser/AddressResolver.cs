@@ -51,6 +51,9 @@ public static class AddressResolver
     /// <c>role:</c> or <c>testid:</c> with <c>@count</c>, <c>@box</c> or
     /// <c>@style:p1,p2</c>) is split off it: the address of the resolution carries it
     /// beside the element, and the text of the address stays the one the agent typed.
+    /// An address of the layer itself, declined in a frame below the main frame of the page
+    /// (a frame the layer does not serve), is refused: the bare text would degrade to a find
+    /// that lies about what the text was. The main frame of the page is always served.
     /// </summary>
     /// <param name="frame">The frame of the session or of the test: the main frame of its page, or its current frame.</param>
     /// <param name="text">The address as the agent typed it, or as the journal held it.</param>
@@ -80,31 +83,13 @@ public static class AddressResolver
             return Failure(refused.Line, refused.Code);
         }
 
-        // The layer of the site is asked first: it owns the addresses of its own site, and
-        // a null answer means that the text is not one of them. It reads the frame of the
-        // command, the one the checks of the frame gave the read.
-        if (siteLayer is { } layer)
+        // The layer of the site is asked first: it owns the addresses of its own site, and a
+        // null answer means that the text is not one of them, or is refused by the frame it
+        // was typed in.
+        if (siteLayer is { } layer
+            && await LayerAsync(frame, text, layer, command, seal, cancellationToken).ConfigureAwait(false) is { } answered)
         {
-            // A page of the layer that is still building itself is waited for: an address
-            // read before it is built names nothing yet. A frame that went, or moved to
-            // another origin, while the layer waited, gives no not-ready answer of its own.
-            if (await layer.ReadyAsync(frame, cancellationToken).ConfigureAwait(false) is { } notReady)
-            {
-                Answer? gone = await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false);
-                return gone is null ? Failure(notReady.Line, notReady.Code) : Failure(gone.Line, gone.Code);
-            }
-
-            AddressResolution? resolved = await layer
-                .ResolveAsync(frame, command, text, cancellationToken)
-                .ConfigureAwait(false);
-            if (resolved is not null)
-            {
-                // The frame may have gone, or moved to another origin, while the layer read
-                // the address: what the layer read there is not given.
-                return await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } moved
-                    ? Failure(moved.Line, moved.Code)
-                    : resolved;
-            }
+            return answered;
         }
 
         // The suffix of a read is split off the text here, after the layer declined the
@@ -123,6 +108,62 @@ public static class AddressResolver
         return suffix is { } read && resolution.Address is { } address
             ? resolution with { Address = address with { Logical = text, Suffix = read } }
             : resolution;
+    }
+
+    // The answer of the layer of the site for the text, in the frame the command addresses:
+    // its resolution or refusal, or the refusal of an address of the layer in a frame the
+    // layer does not serve. Null when the layer declined the text and nothing of it answers:
+    // the core address takes the text then.
+    private static async Task<AddressResolution?> LayerAsync(
+        IFrame frame,
+        string text,
+        ISiteLayer layer,
+        string command,
+        FrameSeal seal,
+        CancellationToken cancellationToken)
+    {
+        // A page of the layer that is still building itself is waited for: an address read
+        // before it is built names nothing yet. A frame that went, or moved to another
+        // origin, while the layer waited, gives no not-ready answer of its own.
+        if (await layer.ReadyAsync(frame, cancellationToken).ConfigureAwait(false) is { } notReady)
+        {
+            Answer? gone = await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false);
+            return gone is null ? Failure(notReady.Line, notReady.Code) : Failure(gone.Line, gone.Code);
+        }
+
+        AddressResolution? resolved = await layer
+            .ResolveAsync(frame, command, text, cancellationToken)
+            .ConfigureAwait(false);
+        if (resolved is not null)
+        {
+            // The frame may have gone, or moved to another origin, while the layer read
+            // the address: what the layer read there is not given.
+            return await FrameScope.RefusalAsync(frame, text, seal, cancellationToken).ConfigureAwait(false) is { } moved
+                ? Failure(moved.Line, moved.Code)
+                : resolved;
+        }
+
+        // The layer declined the text as typed in a frame below the main frame of the page:
+        // the layer does not serve that frame, and when the text names an address of the
+        // layer it is refused instead of the find the bare text would degrade to, which
+        // would lie about what the text was. The line names the frame the command
+        // addresses, by the name the frame machinery keeps with it, and tells the way to
+        // the frame the addresses of the layer work in: the main frame first. The main
+        // frame of the page is always served, and today's path there is unchanged.
+        return !FrameScope.IsTop(frame) && layer.NamesAddress(text)
+            ? Failure(FrameRefusal(frame), ExitCode.Usage)
+            : null;
+    }
+
+    // The refusal of an address of the layer in a frame the layer does not serve: the frame
+    // the command addresses is named by the name the frame machinery keeps with it (the name
+    // of its frame element, as the driver holds it), and the way told is the one to the frame
+    // the addresses of the layer work in, the main frame first.
+    private static string FrameRefusal(IFrame frame)
+    {
+        string name = frame.Name;
+        return "layer address in a frame: frame top first"
+            + (name.Length is 0 ? string.Empty : " (in frame " + name + ")");
     }
 
     // The core address by its prefix, else the bare text, once the layer declined the text

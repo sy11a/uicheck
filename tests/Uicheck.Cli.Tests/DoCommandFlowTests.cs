@@ -163,6 +163,39 @@ public sealed class DoCommandFlowTests : IAsyncLifetime
         Assert.Equal((2, "bad step 2: get takes one argument\n"), (code, output));
     }
 
+    // The options of the picture of the shot reach the host from the command line (the pad as invariant text, the mark
+    // as its word) and from a step of a do (which forwards them as typed); the strict count does not count them.
+    [Theory]
+    [InlineData("--context", "css:#panel", "300x200 tokens=80 marked css:#inner")]
+    [InlineData("--pad", "10", "100x50 tokens=7 marked css:#inner")]
+    [InlineData("--mark", null, "160x110 tokens=24 marked css:#inner")]
+    public void Shot_WithItsOptions_ForwardsThemToTheHostFromTheCommandLineAndFromAStep(string option, string? value, string tail)
+    {
+        string[] options = value is null ? [option] : [option, value];
+        string[] flags = option is "--mark" ? options : [.. options, "--mark"];
+        (int _, string _) = Run("shot-opts", "open", FixtureServer.ShotsPath);
+
+        (int code, string single) = Run("shot-opts", ["shot", "css:#inner", .. flags]);
+        (int stepCode, string step) = Run("shot-opts", "do", "shot css:#inner " + string.Join(' ', flags));
+
+        Assert.Equal((0, 0), (code, stepCode));
+        Assert.EndsWith(" " + tail + "\n", single, StringComparison.Ordinal);
+        Assert.EndsWith(" " + tail + "\n", step, StringComparison.Ordinal);
+    }
+
+    // A pad the command line refuses never reaches the host.
+    [Theory]
+    [InlineData("501")]
+    [InlineData("-1")]
+    [InlineData("junk")]
+    public void Shot_WithABadPad_IsAUsageErrorOfTheCommandLine(string pad)
+    {
+        (int code, string output, string error) = _sandbox.Run("--site", "lab", "--session", "shot-bad-pad", "shot", "css:#inner", "--pad", pad);
+
+        Assert.Equal(2, code);
+        Assert.Contains(ShotCommand.BadPad, output + error, StringComparison.Ordinal);
+    }
+
     private static string[] Lines(string output) => output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     // One command line of the site lab in a session; nothing goes to stderr.

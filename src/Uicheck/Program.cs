@@ -212,6 +212,7 @@ internal static partial class Program
 
         AddMore(rootCommand, siteOption, session);
         ParkCommand.Add(rootCommand, siteOption);
+        JournalExportCommand.Add(rootCommand, siteOption, session);
         run = RunCommand.Add(rootCommand, siteOption);
         DiffShotCommand.Add(rootCommand);
         LoginCommand.Add(rootCommand);
@@ -319,7 +320,8 @@ internal static partial class Program
                 withDepth,
                 allTabs: name is "net",
                 withShell: name is "open",
-                withWithin: name is "find" or "get");
+                withWithin: name is "find" or "get",
+                withShotOptions: name is "shot");
         }
 
         return forwards;
@@ -338,7 +340,8 @@ internal static partial class Program
         bool withDepth = false,
         bool allTabs = false,
         bool withShell = false,
-        bool withWithin = false)
+        bool withWithin = false,
+        bool withShotOptions = false)
     {
         Command command = new(name) { Description = description };
         Argument<string[]>? args = null;
@@ -346,13 +349,12 @@ internal static partial class Program
         Option<bool>? across = null;
         Option<bool>? shell = null;
         Option<string>? within = null;
+        Option<string>? context = null;
+        Option<bool>? mark = null;
+        Option<string>? pad = null;
         if (withArgs)
         {
-            args = new Argument<string[]>("args")
-            {
-                Description = "The arguments of the command.",
-                Arity = ArgumentArity.ZeroOrMore,
-            };
+            args = new Argument<string[]>("args") { Description = "The arguments of the command.", Arity = ArgumentArity.ZeroOrMore };
             command.Add(args);
         }
 
@@ -370,10 +372,7 @@ internal static partial class Program
 
         if (withShell)
         {
-            shell = new Option<bool>(Uicheck.Core.Browser.OpenCommand.ShellOption)
-            {
-                Description = "Opens the page of the site that shows the screen in its shell, and reads the screen in its frame.",
-            };
+            shell = new Option<bool>(Uicheck.Core.Browser.OpenCommand.ShellOption) { Description = "Opens the page of the site that shows the screen in its shell, and reads the screen in its frame." };
             command.Add(shell);
         }
 
@@ -383,12 +382,51 @@ internal static partial class Program
             command.Add(within);
         }
 
+        if (withShotOptions)
+        {
+            (context, mark, pad) = ShotOptions();
+            command.Add(context);
+            command.Add(mark);
+            command.Add(pad);
+        }
+
         command.SetAction(async (result, cancellationToken) =>
             await RunHostCommandAsync(
-                result, site, session, name, startIfMissing, Forwarded(result, args, depth, across, shell, within), cancellationToken)
+                result, site, session, name, startIfMissing, Forwarded(result, args, depth, across, shell, within, context, mark, pad), cancellationToken)
                 .ConfigureAwait(false));
         rootCommand.Add(command);
-        return result => Forwarded(result, args, depth, across, shell, within);
+        return result => Forwarded(result, args, depth, across, shell, within, context, mark, pad);
+    }
+
+    // The options of the picture of the shot: the address of the ancestor the picture covers,
+    // the outline of the element in it, and the pixels of the padding around it, whose word is
+    // read the way the host reads it.
+    private static (Option<string> Context, Option<bool> Mark, Option<string> Pad) ShotOptions()
+    {
+        Option<string> context = new(Uicheck.Core.Browser.ShotCommand.ContextOption)
+        {
+            Description = "The address of an ancestor of the element that the picture covers.",
+        };
+        Option<bool> mark = new(Uicheck.Core.Browser.ShotCommand.MarkOption)
+        {
+            Description = "Outlines the element in the picture.",
+        };
+        Option<string> pad = new(Uicheck.Core.Browser.ShotCommand.PadOption)
+        {
+            Description = "The pixels the picture of the element is grown by on every side (0 to 500).",
+        };
+        pad.Validators.Add(result =>
+        {
+            foreach (Token token in result.Tokens)
+            {
+                if (!Uicheck.Core.Browser.ShotCommand.TryPad(token.Value, out _))
+                {
+                    result.AddError(Uicheck.Core.Browser.ShotCommand.BadPad);
+                }
+            }
+        });
+
+        return (context, mark, pad);
     }
 
     // The option of the wait of a read: its word of seconds is read as invariant text, and
@@ -414,21 +452,27 @@ internal static partial class Program
 
     // The words a command of the host forwards to the host: its arguments, the depth of the
     // tree when the command line gave one, the option of the net that reads every tab, the
-    // word of the open that asks for the shell of the site, and the seconds of the wait of
-    // a read when the command line gave them.
+    // word of the open that asks for the shell of the site, the seconds of the wait of
+    // a read when the command line gave them, and the options of the picture of the shot
+    // when the command line gave any of them.
     private static string[] Forwarded(
         ParseResult result,
         Argument<string[]>? args,
         Option<int>? depth,
         Option<bool>? across,
         Option<bool>? shell,
-        Option<string>? within)
+        Option<string>? within,
+        Option<string>? context = null,
+        Option<bool>? mark = null,
+        Option<string>? pad = null)
     {
         string[] forwarded = args is null ? [] : result.GetValue(args) ?? [];
         if (depth is not null && result.GetResult(depth) is { Implicit: false })
         {
             forwarded = [.. forwarded, "--depth", result.GetValue(depth).ToString(CultureInfo.InvariantCulture)];
         }
+
+        forwarded = WithShotOptions(result, forwarded, context, mark, pad);
 
         if (within is not null && result.GetResult(within) is { Implicit: false })
         {
@@ -449,6 +493,36 @@ internal static partial class Program
         {
             // The word of the shell goes last: the host reads it wherever it stands.
             forwarded = [.. forwarded, Uicheck.Core.Browser.OpenCommand.ShellOption];
+        }
+
+        return forwarded;
+    }
+
+    // The words of the shot with the options of its picture read out of the command line:
+    // the address of the ancestor, the pixels of the padding (as invariant text, beside the
+    // word of the option), and the word of the mark, after the arguments, wherever the host
+    // reads them.
+    private static string[] WithShotOptions(
+        ParseResult result,
+        string[] forwarded,
+        Option<string>? context,
+        Option<bool>? mark,
+        Option<string>? pad)
+    {
+        if (context is not null && result.GetResult(context) is { Implicit: false })
+        {
+            forwarded = [.. forwarded, Uicheck.Core.Browser.ShotCommand.ContextOption, result.GetValue(context) ?? string.Empty];
+        }
+
+        if (pad is not null && result.GetResult(pad) is { Implicit: false })
+        {
+            _ = Uicheck.Core.Browser.ShotCommand.TryPad(result.GetValue(pad), out int pixels);
+            forwarded = [.. forwarded, Uicheck.Core.Browser.ShotCommand.PadOption, pixels.ToString(CultureInfo.InvariantCulture)];
+        }
+
+        if (mark is not null && result.GetValue(mark))
+        {
+            forwarded = [.. forwarded, Uicheck.Core.Browser.ShotCommand.MarkOption];
         }
 
         return forwarded;

@@ -8,7 +8,7 @@ using Uicheck.Core.Plan;
 namespace Uicheck.Cli;
 
 // The check command: check run <file> [--site <name>] and check report <id> [--site <name>]
-// [--lint]. The check is data: it is read and validated whole by the core, its
+// [--lint] [--md <file>]. The check is data: it is read and validated whole by the core, its
 // plan is compiled by the plan compiler, and its attempts run through the host of the site in the
 // sessions check-<id>-<n>, each ended before and after it. Wired as plan run is: outside the
 // pipeline of the command line, the signals cancel the run, the files are written before the exit.
@@ -25,11 +25,16 @@ internal static class CheckCommand
         run.Add(file);
         Argument<string> id = new("id") { Description = "The id of the check." };
         Option<bool> lint = new("--lint") { Description = "Checks the journal lines, the paths and the hashes again." };
+        Option<string> md = new("--md") { Description = "Also writes the uncapped Markdown report to this file, with the pictures of the evidence beside it under shots/." };
         Command report = new("report") { Description = "Reports the latest verdict of a check in one block." };
         report.Add(id);
         report.Add(lint);
+        report.Add(md);
         report.SetAction(result => RunReport(
-            result.GetValue(parser.Site) ?? Program.DefaultSite, result.GetValue(id) ?? string.Empty, result.GetValue(lint)));
+            result.GetValue(parser.Site) ?? Program.DefaultSite,
+            result.GetValue(id) ?? string.Empty,
+            result.GetValue(lint),
+            result.GetValue(md)));
         Command check = new("check")
         {
             Description = "Runs a check around a plan and writes its verdict; reports it.",
@@ -40,10 +45,11 @@ internal static class CheckCommand
         return new CheckRunCommand(run, parser, file);
     }
 
-    // check report <id> [--site <name>] [--lint]: the block of the latest verdict of
-    // the id, then the lint lines. Exit 0 (lint clean), 1 (lint findings, an unreadable verdict),
-    // 2 (no verdict for the id).
-    private static int RunReport(string site, string id, bool lint)
+    // check report <id> [--site <name>] [--lint] [--md <file>]: the block of the latest verdict
+    // of the id, then the lint lines, then the line of the md file written when one was asked
+    // for. Exit 0 (lint clean), 1 (lint findings, an unreadable verdict), 2 (no verdict for the
+    // id, a bad id, a bad md path, an md file not written).
+    private static int RunReport(string site, string id, bool lint, string? markdown)
     {
         string? stateDirectory = Program.StateDirectory(site);
         if (stateDirectory is null)
@@ -62,7 +68,7 @@ internal static class CheckCommand
             return (int)guard.Code;
         }
 
-        CheckOutcome outcome = CheckReport.Run(stateDirectory, id, lint);
+        CheckOutcome outcome = CheckReport.Run(stateDirectory, id, lint, markdown);
         foreach (string line in outcome.Lines)
         {
             RunCommand.Say(line);

@@ -13,9 +13,13 @@ namespace Uicheck.Core.Check;
 /// The report of a check: the latest verdict file of
 /// a check id as one fixed block of at most 2,000 characters, and its lint: every seen line is in
 /// the journal of its attempt's session within that attempt's own part of it, every path exists,
-/// every SHA-256 matches. No model, no page: the verdict file, the result files, the pictures and
-/// the journal alone. Page text keeps its <c>p"..."</c> quoting; the author's texts are quoted as
-/// the agent's own.
+/// every SHA-256 matches. Nothing is asked of a page or a host: the verdict file, the result
+/// files, the pictures and the journal alone. Page text keeps its <c>p"..."</c> quoting; the
+/// author's texts are quoted as the agent's own. Both forms render through one model
+/// (<see cref="CheckReportModel"/>): the text cuts it to the cap of the block, and a Markdown
+/// path takes it whole, with the pictures of the evidence beside the file under <c>shots/</c>,
+/// the plan of the check file mirrored as a record and the files of the verdict with their
+/// SHA-256.
 /// </summary>
 public static partial class CheckReport
 {
@@ -38,11 +42,19 @@ public static partial class CheckReport
     /// <param name="stateDirectory">The state directory of the site, already checked by its guard.</param>
     /// <param name="id">The id of the check.</param>
     /// <param name="lint">Tells whether the paths, the hashes and the journal are checked again.</param>
-    /// <returns>The outcome: exit 0 (and with the lint clean), 1 with lint findings or an unreadable verdict, 2 when no verdict is found.</returns>
-    public static CheckOutcome Run(string stateDirectory, string id, bool lint)
+    /// <param name="markdown">The path of the Markdown report to write beside its shots; null for none.</param>
+    /// <returns>The outcome: exit 0 (and with the lint clean), 1 with lint findings or an unreadable verdict, 2 when no verdict is found, the md path is bad or the md file was not written.</returns>
+    public static CheckOutcome Run(string stateDirectory, string id, bool lint, string? markdown = null)
     {
         ArgumentNullException.ThrowIfNull(stateDirectory);
         ArgumentNullException.ThrowIfNull(id);
+        string mdFull = string.Empty;
+        string mdDirectory = string.Empty;
+        if (markdown is not null && (markdown.Length is 0 || !CheckReportMarkdown.TryPlace(markdown, out mdFull, out mdDirectory)))
+        {
+            return new CheckOutcome((int)ExitCode.Usage, [CheckContract.MdBadPath], verdictPath: null);
+        }
+
         if (!PlanCompiler.IsPlanId(id))
         {
             return new CheckOutcome((int)ExitCode.Usage, [CheckContract.ReportBadId], verdictPath: null);
@@ -54,7 +66,7 @@ public static partial class CheckReport
             return new CheckOutcome((int)ExitCode.Usage, [CheckContract.ReportNoVerdict + id], verdictPath: null);
         }
 
-        JsonDocument? document = Read(path);
+        JsonDocument? document = Read(path, out byte[]? verdictBytes);
         if (document is null)
         {
             return new CheckOutcome(
@@ -64,22 +76,60 @@ public static partial class CheckReport
         using (document)
         {
             JsonElement root = document.RootElement;
-            List<string> lines = [.. Block(root, path)];
-            if (!lint)
+            CheckReportModel model = Model(root, path);
+            List<string> lines = [.. Capped(model)];
+            int exit = (int)ExitCode.Ok;
+            if (lint)
             {
-                return new CheckOutcome((int)ExitCode.Ok, lines, path);
+                List<string> findings = [];
+                List<string> missing = [];
+                Lint(root, stateDirectory, findings, missing);
+                lines.AddRange(findings);
+                lines.AddRange(missing);
+                lines.Add(findings.Count is 0
+                    ? CheckContract.LintClean
+                    : CheckContract.LintFindings + findings.Count.ToString(CultureInfo.InvariantCulture));
+                exit = findings.Count is 0 ? (int)ExitCode.Ok : (int)ExitCode.CheckFalse;
             }
 
-            List<string> findings = [];
-            List<string> missing = [];
-            Lint(root, stateDirectory, findings, missing);
-            lines.AddRange(findings);
-            lines.AddRange(missing);
-            lines.Add(findings.Count is 0
-                ? CheckContract.LintClean
-                : CheckContract.LintFindings + findings.Count.ToString(CultureInfo.InvariantCulture));
-            return new CheckOutcome(findings.Count is 0 ? (int)ExitCode.Ok : (int)ExitCode.CheckFalse, lines, path);
+            if (markdown is not null)
+            {
+                exit = Markdown(stateDirectory, mdFull, mdDirectory, model, root, path, verdictBytes!, lines, exit);
+            }
+
+            return new CheckOutcome(exit, lines, path);
         }
+    }
+
+    // The md report: the pictures beside the file under shots/, the model rendered whole, the
+    // plan of the check mirrored, the file written. The line of the file goes last; a write
+    // that did not land is a usage refusal (the md was asked for and is not there), over the
+    // findings of the lint.
+    private static int Markdown(
+        string stateDirectory,
+        string mdFull,
+        string mdDirectory,
+        CheckReportModel model,
+        JsonElement root,
+        string verdictPath,
+        byte[] verdictBytes,
+        List<string> lines,
+        int exit)
+    {
+        int shots = CheckReportMarkdown.CopyShots(model, stateDirectory, Path.Combine(mdDirectory, "shots"));
+        string text = CheckReportMarkdown.Render(
+            model,
+            Reproduce(root),
+            Files(root, verdictPath, Convert.ToHexStringLower(SHA256.HashData(verdictBytes))));
+        if (CheckReportMarkdown.Write(mdFull, text) is { } notWritten)
+        {
+            lines.Add(CheckContract.MdNotWritten + notWritten);
+            return (int)ExitCode.Usage;
+        }
+
+        lines.Add(CheckContract.MdWritten + PageText.LocalPath(mdFull, 200)
+            + " shots=" + shots.ToString(CultureInfo.InvariantCulture));
+        return exit;
     }
 
     // The latest verdict file of the id: <state>/checks/results/<id>-<yyyyMMdd>-<HHmmssfff>-<nonce>.json,
@@ -107,9 +157,12 @@ public static partial class CheckReport
         }
     }
 
-    // The verdict file as JSON: a regular file, never a link, within its cap; null otherwise.
-    private static JsonDocument? Read(string path)
+    // The verdict file as JSON, with the bytes it was parsed from (the hash of the md report
+    // goes over them): a regular file, never a link, within its cap; a null document with null
+    // bytes when it is not.
+    private static JsonDocument? Read(string path, out byte[]? bytes)
     {
+        bytes = null;
         try
         {
             FileInfo info = new(path);
@@ -119,15 +172,16 @@ public static partial class CheckReport
                 return null;
             }
 
-            if (ReadCapped(path, CheckContract.MaxVerdictBytes) is not { } bytes)
+            if (ReadCapped(path, CheckContract.MaxVerdictBytes) is not { } read)
             {
                 return null;
             }
 
-            JsonDocument document = JsonDocument.Parse(bytes);
+            JsonDocument document = JsonDocument.Parse(read);
             if (document.RootElement.ValueKind is JsonValueKind.Object
                 && Text(document.RootElement, "contract") is CheckContract.VerdictContractName)
             {
+                bytes = read;
                 return document;
             }
 
@@ -140,21 +194,36 @@ public static partial class CheckReport
         }
     }
 
-    // The block: the verdict line, then the sections, cut to the cap at fixed places.
-    private static IEnumerable<string> Block(JsonElement root, string path)
+    // The model of the report: the verdict line and the sections whole, with the picture of
+    // every item of the evidence. The text cuts it to the cap of the block; the md takes it
+    // whole.
+    private static CheckReportModel Model(JsonElement root, string path)
     {
-        List<(string Title, List<string> Items)> sections =
+        List<string?> pictures = [];
+        List<CheckReportModel.Section> sections =
         [
-            ("claim: " + PageText.QuoteOwn(Text(root, "claim") ?? string.Empty, 200), []),
-            ("premises:", Premises(root)),
-            ("predicted vs seen:", Seen(root)),
-            ("how verified:", Verified(root)),
-            ("attempts:", AttemptLines(root)),
-            ("evidence:", EvidenceLines(root)),
-            ("unknown:", Unknown(root)),
-            ("paths:", Paths(root, path)),
+            new("claim: " + PageText.QuoteOwn(Text(root, "claim") ?? string.Empty, 200), []),
+            new("premises:", Premises(root)),
+            new("predicted vs seen:", Seen(root)),
+            new("how verified:", Verified(root)),
+            new("attempts:", AttemptLines(root)),
+            new("evidence:", EvidenceLines(root, pictures)),
+            new("unknown:", Unknown(root)),
+            new("paths:", Paths(root, path)),
         ];
-        string head = Head(root);
+        return new CheckReportModel(Head(root), sections, pictures);
+    }
+
+    // The block: the model cut to the cap at fixed places.
+    private static IEnumerable<string> Capped(CheckReportModel model)
+    {
+        List<(string Title, List<string> Items)> sections = [];
+        foreach (CheckReportModel.Section section in model.Sections)
+        {
+            sections.Add((section.Title, [.. section.Items]));
+        }
+
+        string head = model.Head;
         int[] cut = new int[sections.Count];
         while (Length(head, sections, cut) > CheckContract.MaxReportChars && FirstCuttable(sections) is >= 0 and var order)
         {
@@ -328,14 +397,18 @@ public static partial class CheckReport
         return items.Count is 0 ? ["  none"] : items;
     }
 
-    // The evidence pictures: their paths and tokens, or why there is none.
-    private static List<string> EvidenceLines(JsonElement root)
+    // The evidence pictures: their paths and tokens, or why there is none. The picture of
+    // every item goes into pictures, in the order of the items; null where the verdict names
+    // none, so the md embeds beside its item.
+    private static List<string> EvidenceLines(JsonElement root, List<string?> pictures)
     {
         List<string> items = [];
         foreach (JsonElement shot in Items(root, "evidence"))
         {
+            string? picture = Text(shot, "path");
+            pictures.Add(picture);
             string head = "  " + Flat(Text(shot, "id"), 32) + " a" + Whole(shot, "attempt") + " after " + Flat(Text(shot, "step"), 32) + " ";
-            items.Add(Item(Text(shot, "path") is { } path
+            items.Add(Item(picture is { } path
                 ? head + PageText.LocalPath(path, 200) + " tokens=" + Whole(shot, "tokens")
                 : head + "failed " + Flat(Text(shot, "failed") ?? CheckContract.EvidenceNotSaved, 32)));
         }
@@ -416,6 +489,150 @@ public static partial class CheckReport
         }
 
         return items;
+    }
+
+    // The steps of the plan of the check file the verdict names, in the order the run takes
+    // them: pre, steps, evidence, cleanup, one line per step, the phase named when it is not
+    // the main steps. Null when the verdict names no check file, or the file is not readable
+    // under the rules the lint reads it by, or it holds no plan the record may mirror; the md
+    // then says the check has no plan file. Never fails.
+    private static List<string>? Reproduce(JsonElement root)
+    {
+        if (Text(root, "checkFile") is not { } file
+            || Refusal(new LintedFile("check", Under: null, CheckContract.MaxCheckBytes, MustExist: false), file, out string full) is not null
+            || ReadCapped(full, CheckContract.MaxCheckBytes) is not { } bytes)
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(bytes);
+            return Steps(document.RootElement);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    // The lines of the plan of a check file: pre, steps, evidence, cleanup; null when the plan
+    // is not there or holds no step the record may mirror.
+    private static List<string>? Steps(JsonElement root)
+    {
+        if (Value(root, "plan", JsonValueKind.Object) is not { } plan)
+        {
+            return null;
+        }
+
+        List<string> lines = [];
+        if (!Phase(plan, "pre", "pre", lines)
+            || !Phase(plan, "steps", label: null, lines)
+            || !Phase(plan, "evidence", "evidence", lines)
+            || !Phase(plan, "cleanup", "cleanup", lines))
+        {
+            return null;
+        }
+
+        return lines.Count is 0 ? null : lines;
+    }
+
+    // The lines of one phase of the plan; false when a step of it is no step the record may
+    // mirror (no id or no cmd of words).
+    private static bool Phase(JsonElement plan, string name, string? label, List<string> lines)
+    {
+        if (Value(plan, name, JsonValueKind.Array) is not { } steps)
+        {
+            return true;
+        }
+
+        foreach (JsonElement step in steps.EnumerateArray())
+        {
+            if (StepLine(step, label) is not { } line)
+            {
+                return false;
+            }
+
+            lines.Add(line);
+        }
+
+        return true;
+    }
+
+    // The fields of a step the record mirrors, in the order of the line.
+    private static readonly string[] _stepFields = ["addr", "value", "glob", "path"];
+
+    // The keys of an expectation, in the order the verdict file writes them.
+    private static readonly string[] _expectKeys =
+        ["exit", "value", "not", "num", "tol", "rows", "min_rows", "status", "count", "min", "console", "page", "stale", "within_s"];
+
+    // One step of the plan as one line: the phase when it is not the main steps, then the id,
+    // the command, its fields as the plan wrote them, and its expectation as pairs.
+    private static string? StepLine(JsonElement step, string? label)
+    {
+        if (Text(step, "id") is not { } id || Text(step, "cmd") is not { } cmd)
+        {
+            return null;
+        }
+
+        StringBuilder line = new();
+        if (label is not null)
+        {
+            line.Append('[').Append(label).Append("] ");
+        }
+
+        line.Append(Flat(id, 32)).Append(' ').Append(Flat(cmd, 16));
+        foreach (string field in _stepFields)
+        {
+            if (Text(step, field) is { } word)
+            {
+                line.Append(' ').Append(Flat(word, PlanContract.MaxFieldChars));
+            }
+        }
+
+        line.Append(ExpectPairs(step));
+        return line.ToString();
+    }
+
+    // The expectation of a step as pairs, in the order the verdict file writes its keys; a
+    // value of another kind than a string or a number is left out. Empty when the step names
+    // no expectation.
+    private static string ExpectPairs(JsonElement step)
+    {
+        if (Value(step, "expect", JsonValueKind.Object) is not { } expect)
+        {
+            return string.Empty;
+        }
+
+        List<string> pairs = [];
+        foreach (string key in _expectKeys)
+        {
+            if ((Value(expect, key, JsonValueKind.String) ?? Value(expect, key, JsonValueKind.Number)) is not { } value)
+            {
+                continue;
+            }
+
+            pairs.Add(key + "=" + (value.ValueKind is JsonValueKind.String
+                ? PageText.QuoteOwn(value.GetString()!, PlanContract.MaxFieldChars)
+                : value.GetRawText()));
+        }
+
+        return pairs.Count is 0 ? string.Empty : " expect=" + string.Join(',', pairs);
+    }
+
+    // The files of the verdict with their SHA-256: the verdict itself (the hash of the bytes
+    // the report read), the check file and the result of every attempt as the verdict names
+    // them. The paths are the tool's own; the hashes are the ones the verdict recorded.
+    private static CheckReportMarkdown.Files Files(JsonElement root, string verdictPath, string verdictSha256)
+    {
+        List<CheckReportMarkdown.Files.Result> results = [];
+        foreach (JsonElement attempt in Items(root, "attempts"))
+        {
+            results.Add(new CheckReportMarkdown.Files.Result(
+                (int)(Long(attempt, "n") ?? 0), Text(attempt, "result"), Text(attempt, "resultSha256")));
+        }
+
+        return new(verdictPath, verdictSha256, Text(root, "checkFile"), Text(root, "checkSha256"), results);
     }
 
     // The lint: the result files, the evidence pictures and the check file (while it

@@ -174,6 +174,16 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         return true;
     }
 
+    /// <inheritdoc/>
+    public bool NamesAddress(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        // View.Field, View[n].Field or a bare view or grid name; a widget address of a dashboard.
+        return ScreenAddress.Parse(text) is not null
+            || DashboardWatches.IsWidgetAddress(text);
+    }
+
     /// <summary>
     /// The selector of the frame elements of a frame name of the layer: the shell of the
     /// stand shows the screen in the frame element with the id <c>main</c>, and the name

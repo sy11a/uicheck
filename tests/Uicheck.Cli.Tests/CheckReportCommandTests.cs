@@ -98,6 +98,45 @@ public sealed class CheckReportCommandTests
         Assert.Equal((2, "no verdict for check c1\n"), (otherCode, other));
     }
 
+    // --md adds one last line to the text report and changes nothing before it; the md holds the verdict line as its title.
+    [Fact]
+    public void CheckReport_Md_AddsTheMdLineAndKeepsTheTextFormAndTheExitCode()
+    {
+        using CliSandbox sandbox = new();
+        WriteVerdict(sandbox, Verdict);
+        sandbox.MakeStateDirectory();
+        string md = Path.Combine(sandbox.Root, "report.md");
+
+        (int plainCode, string plain, _) = sandbox.Run("check", "report", "c1", "--site", "lab");
+        (int code, string output, string error) = sandbox.Run("check", "report", "c1", "--site", "lab", "--md", md);
+
+        Assert.Equal((0, 0, string.Empty), (plainCode, code, error));
+        Assert.Equal(plain + "md " + md + " shots=0\n", output);
+        string text = File.ReadAllText(md);
+        Assert.StartsWith("# check c1: unverified reason=single-route attempts=0 next=human\n\n", text, StringComparison.Ordinal);
+        Assert.Contains("reproduce: the check has no plan file\n", text, StringComparison.Ordinal);
+        Assert.Contains("## files:\n\n- verdict ", text, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(Path.Combine(sandbox.Root, "shots")));
+    }
+
+    [Theory]
+    [InlineData("c1")]
+    [InlineData("Bad_Id")]
+    public void CheckReport_MdWithABadPathOrNothingToReport_KeepsItsRefusalAndWritesNoFile(string id)
+    {
+        using CliSandbox sandbox = new();
+        sandbox.MakeStateDirectory("lab");
+        string md = Path.Combine(sandbox.Root, "report.md");
+
+        (int code, string output, _) = sandbox.Run("check", "report", id, "--site", "lab", "--md", md);
+        (int badCode, string bad, _) = sandbox.Run("check", "report", id, "--site", "lab", "--md", string.Empty);
+
+        Assert.Equal(2, code);
+        Assert.Equal(id is "c1" ? "no verdict for check c1\n" : "check report takes a check id of 1-48 of [a-z0-9-]\n", output);
+        Assert.Equal((2, "bad md path\n"), (badCode, bad));
+        Assert.False(File.Exists(md));
+    }
+
     [Theory]
     [InlineData("{")]
     [InlineData("{\"contract\":\"uicheck-verdict/2\"}")]

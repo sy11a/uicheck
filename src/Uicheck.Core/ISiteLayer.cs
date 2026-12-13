@@ -295,6 +295,18 @@ public interface ISiteLayer
     string? AnswerRefusal(string addr) => null;
 
     /// <summary>
+    /// Tells whether a text names one of the addresses of the layer: a pure check of the
+    /// words alone, from the parsers of the addresses of the layer. The resolver asks it when
+    /// the layer declined the text in a frame below the main frame of the page, to refuse the
+    /// address instead of the find the bare text would degrade to. No page is touched,
+    /// nothing is fetched, and nothing is thrown: a text that names no address of the layer
+    /// answers false. A layer without addresses of its own keeps the default: none.
+    /// </summary>
+    /// <param name="text">The text as the agent typed it.</param>
+    /// <returns>True when the text names an address of the layer.</returns>
+    bool NamesAddress(string text) => false;
+
+    /// <summary>
     /// The selector of the frame elements of a frame name of the layer (the frames its pages
     /// are built of): the frame command asks for a name that is neither <c>top</c> nor
     /// <c>#&lt;id&gt;</c>, and a null answer means that the name is not one of the layer. The

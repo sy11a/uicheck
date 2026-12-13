@@ -218,10 +218,13 @@ internal static class DoCommand
 
         // The count of the words of a command of an element is strict: a step with more of
         // them is refused here, before the first step runs. The lookup and the line come
-        // from the core, where the commands keep them. The option of the wait is read out
-        // first, the way the host counts: the words a step forwards keep the option words,
-        // and the host reads them out of them again.
-        return ElementCommand.TooManyLine(command, Within.WithoutOption(args, out _).Length);
+        // from the core, where the commands keep them. The options the commands read out of
+        // their words are read out first, the way the host counts: the words a step forwards
+        // keep the option words, and the host reads them out of them again.
+        string[] counted = command is "shot"
+            ? ShotCommand.WithoutOptions(args, out _, out _, out _)
+            : Within.WithoutOption(args, out _);
+        return ElementCommand.TooManyLine(command, counted.Length);
     }
 
     // The text of a quote up to its closing quote: '...' is literal, and "..." takes \"
