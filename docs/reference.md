@@ -32,8 +32,8 @@ holds an absolute path. With no home directory and no override, uicheck stops wi
 `no home directory: set UICHECK_CONFIG_DIR and UICHECK_STATE_DIR` (exit 2); it never uses the current directory.
 
 A missing `sites.json` is not an error, but every browser command then answers `no profile for site <name>: add it
-to sites.json` (exit 3). A `sites.json` that does not load stops every command with one line naming the file, the
-reason and the line number (exit 2).
+to sites.json` (exit 3). A `sites.json` that does not load stops the browser commands with one line naming the file, the
+reason and the line number (exit 2); the client commands (`login`, `candidates`) answer the same line with exit 3.
 
 The state directory is refused before anything runs when it is inside a git work tree (exit 2), and when it is not
 owner-only, is a symbolic link, belongs to another user, has a parent writable by others or owned by another user,

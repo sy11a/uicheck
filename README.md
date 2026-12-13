@@ -98,7 +98,7 @@ keeps the browser warm until `uicheck stop`. Each answer is one line. Exit codes
 | `frame <name>` (`top`, `#<id>`), `frames` | `frame #panel <url>`: addresses, `find` and `tree` then work inside that frame / the frames of the tab |
 | `find <text>` (`--within <s>`; waited: ` waited-<ms>`), `tree <region> [--depth n]` | matches with refs (`e12`) / the region's aria tree |
 | `mark`, then `net [--all-tabs] <glob> [json path]`, `errors` | requests and console errors since the mark |
-| `cache` (`cache clear`) | `build=... page=... stale=yes|no ...` |
+| `cache` (`cache clear`) | `build=... page=... stale=yes\|no ...` |
 | `shot <addr> [--context <addr>] [--mark] [--pad <px>]`, `diff-shot <a.png> <b.png>` | one element's PNG (or an ancestor's with `--context`; `--mark` outlines) / a pixel diff |
 | `map <ScreenID>` (acuui) | the screen's views and fields |
 | `candidates list\|get\|add\|patch` (client-side, no host) | the table's capabilities, one capability's rows with base/overlay origin, one row / `candidates row added\|patched: <capability> <id>` |
