@@ -4,7 +4,8 @@ This is the reference for the files you write for `uicheck` and the files it wri
 `sites.json`, plan files (`uicheck plan run`), check files (`uicheck check run`, `uicheck check report`), the
 reason words and exit codes they report, the addresses of an element and their suffix reads, the commands `get`,
 `set`, `act` and `find`, the keys `press` takes, the tabs of a session, the frames of a tab, the menus of a
-page, what a command answers when a page does not answer, and what the `acuui` layer does on an Acumatica
+page, the journal of a session and its export, what a command answers when a page does not answer, and what the
+`acuui` layer does on an Acumatica
 dashboard and in its shell. For the other commands, see `README.md` and the agent guide
 (`SKILL.md`, `SKILL.acuui.md`).
 
@@ -396,7 +397,7 @@ uicheck answer <q> [--site <name>] (<entry.json> | --none | --cancel)
 
 ```sh
 uicheck check run <file> [--site <name>]
-uicheck check report <id> [--site <name>] [--lint]
+uicheck check report <id> [--site <name>] [--lint] [--md <file>]
 ```
 
 A check wraps a plan with a claim, the premises it rests on, second routes that confirm a passing read, and fixed
@@ -606,8 +607,20 @@ SHA-256, and every seen answer line against the session journal of its attempt. 
 not found in the journal is reported as `journal-missing <step> attempt=<n>` and is not a finding (journal writes are
 best effort). The last line is `lint clean` or `lint findings=<n>`.
 
-Exit: 0 (and lint clean), 1 (lint findings, or `verdict not readable: <file>`), 2 (`no verdict for check <id>`, or a
-bad id).
+`--md <file>` writes the report again, as Markdown and uncapped: the verdict line as the title, then every section
+of the report as a heading (`## claim:`) with its items as list items, with no 2,000-character cut and no
+`…(+N cut)` markers. The picture of every evidence item is copied under `shots/` beside the file and embedded under
+the item (`![ev1-1](shots/ev1-1.png)`); a picture that is gone, or a copy that does not land, is skipped, and the
+embed stays. `## reproduce:` mirrors the plan of the check file, one line per step in run order, the steps of
+`pre`, `evidence` and `cleanup` marked (`[pre] p1 mark`); a verdict whose check file names no readable plan
+renders the single line `reproduce: the check has no plan file` instead. `## files:` names the verdict, the check
+file and the result file of every attempt, each with its path and its SHA-256. The text block, the lint lines and
+their exits are as before; the last line is then `md <path> shots=<n>`, the pictures that landed. A path that names
+no file answers `bad md path` (exit 2, before anything runs) and an md that cannot be written
+`md not written: <reason>` (exit 2, over the findings of the lint: the asked-for file is missing).
+
+Exit: 0 (and lint clean), 1 (lint findings, or `verdict not readable: <file>`), 2 (`no verdict for check <id>`, a
+bad id, a bad md path, or an md file not written).
 
 ## 4. Reason words and exit codes
 
@@ -617,7 +630,7 @@ bad id).
 |---|---|
 | 0 | OK. |
 | 1 | Check false: a value differs, nothing found, a stale page, a failed plan step or check verdict. |
-| 2 | Usage: a bad command line, a refused plan or check file, a bad `sites.json`, a state directory inside a git work tree, a bad key, a tab that never came, a frame name the command does not take. |
+| 2 | Usage: a bad command line, a refused plan or check file, a bad `sites.json`, a state directory inside a git work tree, a bad key, a tab that never came, a frame name the command does not take, a layer address in a frame the layer does not serve. |
 | 3 | Site or host unavailable: login expired, a login renewed under the running host, site unreachable, browser missing, no profile, the current tab or the tab named closed, a frame on another origin, a frame the browser gives no access to. |
 | 4 | Timeout or busy: a command timed out, the host queue was busy for more than 5 s, the site did not answer in time. |
 
@@ -831,6 +844,43 @@ the journal keeps nothing of the step.
 | `not found: <addr>` | 1 | `miss` (files an ask) |
 | `act needs an address`, `act takes one argument`, `suffixes are for reads`, `bad suffix: <addr>`, `bad role address: <addr>`, `bad testid address: <addr>`, `bad css address: <addr>`, `bad selector: <addr>`, `unknown ref: <ref> (run find or tree)`, `ref needs a session: <ref>` | 2 | `usage` |
 | `timeout: act (the click may have been delivered: check before repeating)` | 4 | `timeout` |
+
+### `shot`
+
+```sh
+uicheck shot <addr> [--context <ancestor addr>] [--mark] [--pad <px>]
+```
+
+`shot` takes the picture of one element and answers `<path> <w>x<h> tokens=<n>`: the size and the
+price of the picture that is delivered, never of the element alone. The options may stand wherever
+the words stand, and the strict word count counts the address alone: a second address is still one
+word too many (`shot takes one argument`).
+
+- Without the options the picture is of the element alone, as it always was.
+- `--context <addr>` names an ancestor of the element: the picture covers the ancestor, and its box
+  is the size the answer says. The address is resolved and waited for as the address of the command
+  is (the site layer, the suffixes, the wait), inside the checks the shot seals around its picture;
+  an ancestor that does not resolve answers its own failure (`not found: <addr>`, exit 1) and
+  nothing of the page is touched. A suffix on it is refused (`suffixes are for reads`, exit 2): the
+  ancestor of a picture is an element, and it is not read.
+- `--pad <px>` grows the picture of an element that has no ancestor by whole pixels on every side,
+  from 0 to 500 (`--pad takes whole pixels from 0 to 500`, exit 2; a word that names no number at
+  the end of the words is the same refusal). The picture is taken of the whole document, clipped to
+  the box of the element grown by the padding, and the browser cuts it at the edges of the
+  document: a padding that runs past an edge gives the picture that is there, and the answer says
+  its size.
+- A `--mark` without a `--pad` of its own grows the picture by the padding of a shot that names
+  none, 40 pixels. A shot without any of the options never grows.
+- `--pad` and `--context` do not go together, whichever pad is given, a good one or not: the
+  padding pads the picture of an element that has no ancestor
+  (`--pad and --context do not go together`, exit 2).
+- `--mark` outlines the element in the picture through an attribute the shot sets on it and takes
+  away again before the answer: the page is as it was, whatever became of the picture, and the
+  answer ends ` marked <addr>`, the address as the command was given it. An element without a box
+  (a hidden one) has no picture to grow (`box hidden`, exit 1).
+
+The picture is written only once the answer of the command is settled: a shot refused after its
+picture was taken leaves no file behind (see [Frames](#11-frames)).
 
 ### `--within`: the wait of a read
 
@@ -1125,6 +1175,16 @@ page (`top`) until a `frame` command sets another. Every address of `get`, `set`
 and `tree`, resolve in the current frame alone: at `top` nothing inside a frame is seen, and inside a frame nothing
 outside it. `mark`, `net`, `errors`, `cache` and `tabs` work on the tab as before, whatever its frame.
 
+An address of the site layer is resolved by the layer first, in the frame the command addresses. When the layer
+declines the text as typed in a frame below the main frame of the page, and the text names an address of the layer
+(a `View.Field`, an action, a `Widget[...]`), the command is refused with
+`layer address in a frame: frame top first (in frame <name>)` (exit 2) instead of the bare-text find the core would
+otherwise make of it — a find would answer for a text that never was one. `<name>` is the name of the frame the
+command addresses, as the browser holds it (the name attribute of its frame element, else its id; a nameless frame
+leaves the parenthesis off); for the shell's screen frame it is `main`. The main frame of the page is always
+served: a layer address there resolves as before, and bare text that names no address of the layer still finds, in
+any frame.
+
 ```sh
 uicheck frame <name>
 uicheck frames
@@ -1259,7 +1319,7 @@ current tab. A `frames` step is not replayed.
 ### Known limits
 
 - The site layer reads the main frame only: its screen, readiness and layer addresses do not follow the current
-  frame.
+  frame, and a layer address in a frame the layer does not serve is refused (above).
 - A host started by an older build cannot start a run at `top`: plan and check runs against it fail before their
   first step until it is stopped (`uicheck stop`) and started anew.
 - The question whether a frame can be reached is answered in the page that holds the frame: script of that page
@@ -1335,7 +1395,82 @@ into the page has a limit (the time left of the command's own wait, or 10 s).
 - `open` still answers; it leaves out the build it could not read. A navigation the browser driver does not end
   within its 30 s and 5 s more answers `site timeout: <origin>` (exit 4).
 
-## 14. Dashboards (`acuui`)
+## 14. The journal: `journal export`
+
+Every command a session runs is journaled, one line of JSON per command, in the journal of the session,
+`<state>/journal/<session>.jsonl`; a `do` lands one line per step. A line holds the command as it was typed, the
+answer as it went to the client (page text still quoted), the exit code and the mark of the session. A journal
+holds at most 2,000 lines of 64 KB, 8 MB in all; over that it does not load (`bad journal: too large`), and a line
+that is not a line of the journal ends every read of it (`bad journal: line <n>`, the number of the line, exit 2).
+
+```sh
+uicheck journal export [--from-mark <n>] [--to-mark <n>] --md <file> [--plan <file>]
+```
+
+`journal export` turns the journal of `--session` (a global option, default `default`) into a Markdown record,
+and, when `--plan` is given, into a plan file to replay. It reads the files of the state alone and starts no
+browser; its only word with the host is the question whether the session runs: a session busy with a command
+answers the host's busy line (`busy: ...`, exit 4) and nothing is written, and a session no host holds is exported
+at once.
+
+- `--from-mark` and `--to-mark` cut the span of the journal by the mark a line ran under; a side that is not given
+  stays open. Marks count from 1 (`bad mark: <n>`, exit 2); a `--from-mark` after a `--to-mark` answers
+  `bad marks: <a> is after <b>` (exit 2). The lines before the first `mark` carry mark 0 and drop out of any span a
+  `--from-mark` opens.
+- `--md` is required; a path that names no file answers `bad md path` (exit 2). The record and the plan are written
+  beside their path and renamed over it: whatever stood there is replaced, and the write never goes through a link.
+- `--plan <file>` also writes a plan (`uicheck-plan/1`) that replays the span (below). The plan is written before
+  the record, so the record is never written beside a plan that is not there; a plan that cannot be written refuses
+  the export (`plan not written: <reason>`, exit 2), and a record that cannot be written leaves the plan alone
+  (`md not written: <reason>`, exit 2).
+- The answer is `exported <md> steps=<n> shots=<k>`, and, when a plan was asked for,
+  ` dropped=<d> plan=<p>` (`plan=none` when no step of the span is replayable).
+
+### The record
+
+The record is a record, never a story: it holds what the journal and the pictures hold, and nothing else. After
+`# Reproduce steps of session <s>` and `Site: <site>`, every line of the span becomes one numbered step: the
+command as it was typed, one sentence for the kind of the command, and the answer exactly as the journal holds it
+(`Answer: ` and the line, never re-quoted). The picture a `shot` of the span names is copied from
+`<state>/out/<session>/` into `shots/` beside the record and linked under its step, relatively, so the links
+resolve where the record stands; a picture that is gone, or a copy that does not land, is skipped — the record
+still names the shot, and `shots=` counts the copies that landed.
+
+```markdown
+# Reproduce steps of session default
+
+Site: erp
+
+1. `open SO301000`
+   Opens a page of the site.
+   Answer: opened SO301000 ...
+   Picture: [shots/0007-shot.png](shots/0007-shot.png)
+```
+
+### The plan of an export
+
+The plan replays the span with one step per line the contract of a plan takes. Its `id` is the session's
+(`journal-<session>` in lower case, every character a plan id does not take read as `-`, cut to 48 characters),
+its `site` the export's, its `targets` the bare names its `open` and `tab new` steps open, and `limits.steps` the
+number of the steps kept. Every step carries its provenance: its `id`
+is `l<line>` and its `src` is `journal <session>:<line>`. The replay words are the words as typed, so a replay
+resolves the addresses again: a step whose address was a `ref:` of a `find` long gone answers `unknown ref` at
+replay time, and the provenance says which line it came from.
+
+The lines the plan does not take are dropped from the plan, never from the record, and the record names every drop:
+
+| Line | The lines it counts |
+|---|---|
+| `dropped <n> env lines` | Lines that answered exit 3 or 4: the site, the host or the time was not there for them, and a plan never replays them. They stay steps of the record. |
+| `dropped <n> refused lines` | Lines the plan does not take: a command off its allow-list (`tabs`, `frames`, `menu`, `tree`, `map`, `top`), or words its step reader refuses — a `frame` or `tab` the grammar refuses, a `dialog` that arms no accept or dismiss, `net --all-tabs`, a `net` path that reads like a secret, an `open` or `tab new` target that is neither a target of the plan nor a site-relative path, a key that is no key, a field empty, over its cap or with control characters. |
+| `dropped <n> lines over the plan caps` | Steps past the 100 of `limits.steps` or past the 64 KB of a plan file, cut at the end. |
+
+`No plan: the span holds no step the plan takes.` stands where the plan line stands when nothing replayable
+remains, and the drops with it. When the plan holds steps that write (`set`, `act`, `press`, a `tab new` or
+`tab close`), the record says so: `The plan holds <n> steps that write (set, act, press, a new or closed tab):
+running the plan changes the stand.`
+
+## 15. Dashboards (`acuui`)
 
 On a site whose profile has `"layer": "acuui"`, the layer opens Modern UI dashboards, waits until a dashboard is
 ready, and reads its widgets with `Widget[...]` addresses. A dashboard is shown by the page
@@ -1671,7 +1806,7 @@ names to it (exit 2, why `usage`): `usage: uicheck candidates [--site <site>] li
 (selector=|prefix=)<value> [builds <p1,p2>]`. No sites.json, a `sites.json` that does not load, an unknown site or no
 home directory answers the environment words `login` answers (exit 3).
 
-## 15. Worked examples
+## 16. Worked examples
 
 ### A site profile with `build`
 

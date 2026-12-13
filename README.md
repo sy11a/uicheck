@@ -99,14 +99,14 @@ keeps the browser warm until `uicheck stop`. Each answer is one line. Exit codes
 | `find <text>` (`--within <s>`; waited: ` waited-<ms>`), `tree <region> [--depth n]` | matches with refs (`e12`) / the region's aria tree |
 | `mark`, then `net [--all-tabs] <glob> [json path]`, `errors` | requests and console errors since the mark |
 | `cache` (`cache clear`) | `build=... page=... stale=yes|no ...` |
-| `shot <addr>`, `diff-shot <a.png> <b.png>` | one element's PNG / a pixel diff |
+| `shot <addr> [--context <addr>] [--mark] [--pad <px>]`, `diff-shot <a.png> <b.png>` | one element's PNG (or an ancestor's with `--context`; `--mark` outlines) / a pixel diff |
 | `map <ScreenID>` (acuui) | the screen's views and fields |
 | `candidates list\|get\|add\|patch` (client-side, no host) | the table's capabilities, one capability's rows with base/overlay origin, one row / `candidates row added\|patched: <capability> <id>` |
 | `more <seq> [--from n]` | the lines of a spilled long answer |
 | `do <step> ...` | several steps in one call, one line each |
 | `plan run <file> [--from <step>] [--ctrf <path>]` | one summary line for a compiled plan; details in its result file |
 | `asks`, `answer q<n> <entry>` (`--none`, `--cancel`) | the open asks of plan runs / an ask answered |
-| `check run <file>`, `check report <id> [--lint]` | one verdict line for a check / its report for a person |
+| `check run <file>`, `check report <id> [--lint] [--md <file>]` | one verdict line for a check / its report for a person (`--md`: the uncapped report with the evidence pictures) |
 | `ping`, `stop` | the host runs / stopped |
 
 Addresses: `role:button[name="Save"]`, `testid:<id>`, `css:<selector>`, `ref:e12`; with acuui also `View.Field`,
@@ -130,7 +130,9 @@ The full agent guide is [`SKILL.md`](src/Uicheck.Core/Skill/SKILL.md) and
 
 ## Park and run checks
 
-Every command a session runs is journaled. A verified sequence becomes a test:
+Every command a session runs is journaled. `uicheck journal export --session <s> --md <file> [--plan <file>]`
+writes the journal as a Markdown record (one numbered step per command, the shots beside it under `shots/`) and,
+with `--plan`, a plan (`uicheck-plan/1`) to replay. A verified sequence becomes a test:
 
 ```sh
 uicheck --site erp park default --name SalesOrderSave [--steps a-b] [--assert-shot n] [--assert-tree n]
