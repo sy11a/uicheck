@@ -38,6 +38,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The data of the elephant dogfood (gate, guide, prompt, budget, pins), read by AgentDogfoodEngine at run time. -->
+    <Content Include="elephant-dogfood.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Where the referenced project built uicheck.dll (same configuration and target framework). -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>UicheckOutputDir</_Parameter1>

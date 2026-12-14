@@ -1,0 +1,40 @@
+{
+  "gateVariable": "UICHECK_DOGFOOD",
+  "guide": "docs/elephant-guide.md",
+  "prompt": "Follow the section \"The dogfood scenario\" of {guide} against the site `{site}` (pass --site {site} to uicheck; session {session}). The review vault is {vault}, the task key is DOG-1 and the topic is dogfood. Write Report.md per the guide's vault contract.",
+  "allowedTools": "Bash,Read,Write,Edit",
+  "maxBudgetUsd": 2,
+  "limitMinutes": 20,
+  "artifactPrefix": "uicheck-dogfood-",
+  "vaultDirectory": "vault",
+  "variables": {
+    "site": "lab",
+    "session": "dogfood"
+  },
+  "teardownArgs": [ "--site", "{site}", "stop" ],
+  "answers": {
+    "exportFile": "journal.md",
+    "exportArgs": [ "--site", "{site}", "journal", "export", "--session", "{session}", "--md", "{record}" ],
+    "stepPattern": "^\\d+\\. (?<command>.+)$",
+    "answerPrefix": "   Answer: ",
+    "pins": [
+      { "prefix": "get css:#cell-inherit@style:font-size", "exact": "font-size: 16px" },
+      { "prefix": "get css:#cell-styled@style:font-size", "exact": "font-size: 14px" },
+      { "prefix": "get css:#row@box", "pattern": "^box x=-?\\d+ y=-?\\d+ w=\\d+ h=30$" },
+      { "prefix": "get css:.m@count", "exact": "3 (visible 2)" },
+      { "prefix": "find ", "word": "Latecomer", "pattern": "^1 match: button p\"Latecomer\" e1( waited-\\d+)?$" },
+      { "prefix": "shot css:#cell-styled", "pattern": " marked css:#cell-styled$" }
+    ]
+  },
+  "report": {
+    "glob": "Report.md",
+    "mustContain": [ "claim", "verdict", "picture", "cause", "by[- ]hand" ],
+    "mustName": [ "cell-styled", "grid", "Styled" ],
+    "linkPattern": "!?\\[(?<label>[^\\]]*)\\]\\((?<target>[^)\\s]+)\\)",
+    "requireLinkExtension": ".png"
+  },
+  "plan": {
+    "file": "dogfood-replay.md",
+    "runArgs": [ "--site", "{site}", "plan", "run", "{plan}" ]
+  }
+}
