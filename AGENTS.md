@@ -27,6 +27,11 @@ sh scripts/verify-packages.sh
 Warnings are errors and the `Sy11a.Analyzers` policy applies; a finding is fixed in the code, not suppressed.
 Tests are xUnit v3 on Microsoft.Testing.Platform. `tests/Uicheck.Fixture` is the fake site the tests run against.
 
+The release gate is that full set run at the release head with `UICHECK_DOGFOOD=1` set: the dogfood
+harness run (a real `claude -p` session following the elephant guide on the fixture) is the release
+evidence. `sy11a-local-ci` gates the analyzers repository only and refuses other checkouts by design;
+uicheck never runs it.
+
 ## Git
 
 1. Start from an up-to-date `master` (`git switch master && git pull --ff-only`), then branch before the first edit
