@@ -53,10 +53,14 @@ public sealed class AcuuiReadyTests(LoggedInAcuuiLab fixture) : IClassFixture<Lo
     [Fact]
     public async Task Open_APageThatIsNotAScriptApplication_IsNotHeldAsync()
     {
-        HostReply open = await AcuuiReadyWait.OnceAsync(_lab, "r-plain", "open", "LD303000");
-        HostReply find = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", "find", "Customer Name");
-        HostReply get = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", "get", "Order.CustomerName");
-        HostReply splash = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", "find", "Screen is loading");
+        // The control: the same layer holds LD302000 for its whole ready wait, here and under this load; a command that
+        // is not held answers under half of what the held one took.
+        TimeSpan bound = AcuuiReadyWait.HalfOf(await AcuuiReadyWait.HeldControlAsync(_lab, "r-held"));
+
+        HostReply open = await AcuuiReadyWait.OnceAsync(_lab, "r-plain", bound, "open", "LD303000");
+        HostReply find = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", bound, "find", "Customer Name");
+        HostReply get = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", bound, "get", "Order.CustomerName");
+        HostReply splash = await AcuuiReadyWait.ReadAsync(_lab, "r-plain", bound, "find", "Screen is loading");
 
         Assert.Equal(0, open.Code);
         Assert.Equal("opened LD303000", open.Line);

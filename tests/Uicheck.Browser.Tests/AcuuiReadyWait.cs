@@ -1,3 +1,4 @@
+using System.Globalization;
 using Uicheck.Core.Host;
 using Xunit;
 using Xunit.Sdk;
@@ -30,8 +31,36 @@ internal static class AcuuiReadyWait
     // without a change, such as an open.
     internal static async Task<HostReply> OnceAsync(LabHost lab, string session, params string[] command)
     {
+        HostReply reply = await OnceAsync(lab, session, Half, command);
+        return reply;
+    }
+
+    // The same against a bound the caller gives (see HeldControlAsync): the failure carries the measured time.
+    internal static async Task<HostReply> OnceAsync(LabHost lab, string session, TimeSpan bound, params string[] command)
+    {
         (HostReply reply, TimeSpan took) = await TimedAsync(lab, session, command);
-        Assert.True(took < Half, $"{string.Join(' ', command)} took {took}, not under {Half}: {reply.Line}");
+        Assert.True(took < bound, $"{string.Join(' ', command)} took {took}, not under {bound}: {reply.Line}");
+        return reply;
+    }
+
+    // The control of a load-tolerant bound: a screen that never builds itself (LD302000) is held by the acuui layer for
+    // its whole ready wait, so opening it measures, in this run and under this load, what a held command costs. A
+    // command that is not held is asserted under half of that (HalfOf), a command that is held takes as long as the
+    // control and fails. The control is asserted to be held at all: it answers the timeout, after at least the wait.
+    internal static async Task<TimeSpan> HeldControlAsync(LabHost acuuiLab, string session)
+    {
+        (HostReply reply, TimeSpan took) = await TimedAsync(acuuiLab, session, "open", "LD302000");
+        Assert.True(reply.Code is 4 && took >= Wait - TimeSpan.FromMilliseconds(500), $"the held control open LD302000 took {took}, exit {reply.Code.ToString(CultureInfo.InvariantCulture)}: {reply.Line}");
+        return took;
+    }
+
+    // The bound of a command that is not held, from the measured control.
+    internal static TimeSpan HalfOf(TimeSpan control) => control / 2;
+
+    // Sends a read that changes nothing, against a bound the caller gives; see the version without a bound.
+    internal static async Task<HostReply> ReadAsync(LabHost lab, string session, TimeSpan bound, params string[] command)
+    {
+        HostReply reply = await ReadBoundedAsync(lab, session, bound, command);
         return reply;
     }
 
@@ -42,6 +71,12 @@ internal static class AcuuiReadyWait
     // the time of each.
     internal static async Task<HostReply> ReadAsync(LabHost lab, string session, params string[] command)
     {
+        HostReply reply = await ReadBoundedAsync(lab, session, Half, command);
+        return reply;
+    }
+
+    private static async Task<HostReply> ReadBoundedAsync(LabHost lab, string session, TimeSpan bound, string[] command)
+    {
         List<TimeSpan> took = [];
         int? first = null;
         for (int index = 0; index < Tries; index++)
@@ -50,12 +85,12 @@ internal static class AcuuiReadyWait
             first ??= reply.Code;
             Assert.True(first == reply.Code, reply.Line);
             took.Add(time);
-            if (time < Half)
+            if (time < bound)
             {
                 return reply;
             }
         }
 
-        throw FailException.ForFailure($"{string.Join(' ', command)}: no try under {Half}: {string.Join(", ", took.Select(time => $"{time}"))}");
+        throw FailException.ForFailure($"{string.Join(' ', command)}: no try under {bound}: {string.Join(", ", took.Select(time => $"{time}"))}");
     }
 }

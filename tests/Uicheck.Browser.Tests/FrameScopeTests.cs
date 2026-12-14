@@ -232,13 +232,22 @@ public sealed partial class FrameScopeTests(LoggedInLab fixture) : IClassFixture
         const string s = "frames-hashed-plain";
         await HashedAsync(s);
 
+        // The control, in this run and under this load: an id that is nowhere is looked for the whole element wait, with
+        // the same unreadable frame on the page. A lookup that is found at once takes under half of it; one that waited
+        // on the frame takes as long as the control and fails.
+        long controlBegan = TimeProvider.System.GetTimestamp();
+        HostReply nowhere = await AskAsync(s, "frame", "#nowhere");
+        TimeSpan control = TimeProvider.System.GetElapsedTime(controlBegan);
+        Assert.True(nowhere.Code is 1 or 4 && control >= AddressResolver.ElementWait - TimeSpan.FromMilliseconds(500),
+            $"the control frame #nowhere took {control}, exit {nowhere.Code.ToString(CultureInfo.InvariantCulture)}: {nowhere.Line}");
+
         long began = TimeProvider.System.GetTimestamp();
         HostReply frame = await AskAsync(s, "frame", "#plain");
         TimeSpan took = TimeProvider.System.GetElapsedTime(began);
         HostReply who = await AskAsync(s, "get", "css:#who");
 
         Assert.Equal(("frame #plain " + Doc("plain"), 0), (frame.Line, frame.Code));
-        Assert.True(took < TimeSpan.FromSeconds(3), took.ToString());
+        Assert.True(took < control / 2, $"frame #plain took {took}, not under half of the control {control}");
         Assert.Equal(("p\"doc plain\"", 0), (who.Line, who.Code));
     }
 

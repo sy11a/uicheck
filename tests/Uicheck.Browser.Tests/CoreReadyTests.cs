@@ -27,8 +27,16 @@ public sealed class CoreReadyTests
 
     private static async Task AssertNotHeldAsync(LabHost lab)
     {
-        HostReply open = await AcuuiReadyWait.OnceAsync(lab, "c", "open", lab.Url("/screen/LD302000").AbsoluteUri);
-        HostReply find = await AcuuiReadyWait.ReadAsync(lab, "c", "find", "Screen is loading");
+        // The control: a lab with the acuui layer holds LD302000 for its whole ready wait, under this load; a command
+        // that is not held answers under half of what the held one took.
+        TimeSpan bound;
+        await using (LabHost held = await LabHost.StartAsync(login: true, withBuild: false, acuui: true))
+        {
+            bound = AcuuiReadyWait.HalfOf(await AcuuiReadyWait.HeldControlAsync(held, "held"));
+        }
+
+        HostReply open = await AcuuiReadyWait.OnceAsync(lab, "c", bound, "open", lab.Url("/screen/LD302000").AbsoluteUri);
+        HostReply find = await AcuuiReadyWait.ReadAsync(lab, "c", bound, "find", "Screen is loading");
 
         Assert.Equal(0, open.Code);
         Assert.StartsWith("opened ", open.Line, StringComparison.Ordinal);
