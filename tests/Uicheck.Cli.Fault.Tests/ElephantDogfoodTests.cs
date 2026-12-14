@@ -134,7 +134,8 @@ public sealed partial class ElephantDogfoodTests
         Assert.Equal("font-size: 14px", AnswerOf(lines, "get css:#cell-styled@style:font-size", word: null, scene));
         Assert.Matches("^box x=-?\\d+ y=-?\\d+ w=\\d+ h=30$", AnswerOf(lines, "get css:#row@box", word: null, scene));
         Assert.Equal("3 (visible 2)", AnswerOf(lines, "get css:.m@count", word: null, scene));
-        Assert.Matches(" waited-\\d+$", AnswerOf(lines, "find ", "Latecomer", scene));
+        // The waited suffix is optional: the guide appends it only "when it waited" (a fast machine finds the element already there).
+        Assert.Matches("^1 match: button p\"Latecomer\" e1( waited-\\d+)?$", AnswerOf(lines, "find ", "Latecomer", scene));
         Assert.Matches(" marked css:#cell-styled$", AnswerOf(lines, "shot css:#cell-styled", word: null, scene));
     }
 
