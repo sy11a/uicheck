@@ -41,6 +41,8 @@
     <Compile Include="..\Uicheck.Browser.Tests\ClearRecorder.cs" Link="Lab\ClearRecorder.cs" />
     <Compile Include="..\Uicheck.Browser.Tests\LabSite.cs" Link="Lab\LabSite.cs" />
     <Compile Include="..\Uicheck.Browser.Tests\LoggedInAcuuiLab.cs" Link="Lab\LoggedInAcuuiLab.cs" />
+    <!-- The system-Chrome fallback of the tests where the bundled Chromium is missing (test support). -->
+    <Compile Include="..\..\src\Uicheck.Testing\BundledBrowser.cs" Link="Lab\BundledBrowser.cs" />
   </ItemGroup>
 
   <ItemGroup>

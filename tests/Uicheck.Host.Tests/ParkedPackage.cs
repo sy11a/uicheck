@@ -1,4 +1,5 @@
 using System.Globalization;
+using Uicheck.Testing;
 using Xunit;
 
 namespace Uicheck.Host.Tests;
@@ -89,7 +90,7 @@ internal static class ParkedPackage
     public static string SitesJson(Uri baseAddress)
     {
         string origin = baseAddress.GetLeftPart(UriPartial.Authority);
-        return "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + origin + "\", \"layer\": \"acuui\","
+        return "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + origin + "\", \"layer\": \"acuui\"" + BundledBrowser.ChannelJson() + ","
             + " \"loginUrl\": \"/__login/auto\","
             + " \"loginProbe\": { \"url\": \"/__login/home\", \"selector\": \"#signed-in\" } } } }";
     }

@@ -321,6 +321,8 @@ public sealed class ReleaseScriptTests : IDisposable
     private async Task<(int Code, string Output)> ReleaseAsync(
         Dictionary<string, string?> extra, params string[] arguments)
     {
+        // release.sh needs the GNU tools of Linux (zip, sha256sum, find -printf) and the git state of a Linux checkout.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the script runs in bash on Linux");
         Dictionary<string, string?> environment = GitEnvironment();
         foreach ((string name, string? value) in extra)
         {

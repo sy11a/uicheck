@@ -83,6 +83,7 @@ public sealed class PlanResumeTests : IDisposable
     [Fact]
     public void PreviousRun_LinkToALaterResult_IsPassedOver()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         Write("p1-a.json", Result("p1", "r-20260101-120000000-aaaaaa", Sha));
         string elsewhere = Path.Combine(_temp.Path, "elsewhere.json");
         File.WriteAllText(elsewhere, Result("p1", "r-20260101-130000000-zzzzzz", Sha));
@@ -94,6 +95,7 @@ public sealed class PlanResumeTests : IDisposable
     [Fact]
     public void PreviousRun_ResultsDirectoryIsALink_IsNone()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         string elsewhere = Path.Combine(_temp.Path, "elsewhere");
         _ = Directory.CreateDirectory(elsewhere);
         File.WriteAllText(Path.Combine(elsewhere, "p1-a.json"), Result("p1", "r-20260101-120000000-aaaaaa", Sha));

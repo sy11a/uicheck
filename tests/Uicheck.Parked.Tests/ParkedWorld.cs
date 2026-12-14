@@ -1,4 +1,5 @@
 using Uicheck.Browser.Tests;
+using Uicheck.Testing;
 using Xunit;
 
 namespace Uicheck.Parked.Tests;
@@ -42,7 +43,7 @@ internal sealed class ParkedWorld : IAsyncDisposable
     {
         string origin = baseAddress.GetLeftPart(UriPartial.Authority);
         string layerPart = layer is null ? string.Empty : "\"layer\": \"" + layer + "\",";
-        return "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + origin + "\"," + layerPart
+        return "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + origin + "\"" + BundledBrowser.ChannelJson() + "," + layerPart
             + " \"loginUrl\": \"/__login/auto\","
             + " \"loginProbe\": { \"url\": \"/__login/home\", \"selector\": \"#signed-in\" },"
             + " \"build\": { \"page\": \"js:window.__BUILD__\", \"server\": \"/__build\", \"serverJson\": \"build\","

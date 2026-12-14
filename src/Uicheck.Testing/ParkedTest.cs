@@ -121,7 +121,7 @@ public abstract class ParkedTest : PageTest
         // Playwright.NUnit's own wiring that this package does not take in. Safety does not
         // rest on it: the probe of the trace set-up gates every trace either way.
         BrowserTypeLaunchOptions launch = options is null ? new() : new(options);
-        BrowserDesktop.Apply(launch, Environment.GetEnvironmentVariables());
+        ParkedLaunch.Apply(launch);
         string? live = ParkedTrace.LiveDirectory(() => Loaded().Paths.StateDirectory);
         if (live is not null)
         {

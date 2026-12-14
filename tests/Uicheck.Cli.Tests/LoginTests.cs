@@ -5,6 +5,7 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Uicheck.Fixture;
+using Uicheck.Testing;
 using Xunit;
 
 namespace Uicheck.Cli.Tests;
@@ -226,8 +227,8 @@ public sealed class LoginTests : IAsyncLifetime
     // The sites.json of the lab with another probe page and element.
     private static string Sites(Uri baseAddress, string probe, string selector)
     {
-        return "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + baseAddress.AbsoluteUri +
-            "\", \"loginUrl\": \"/__login/auto\", \"loginProbe\": { \"url\": \"" + probe + "\", \"selector\": \"" + selector + "\" } } } }";
+        return "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + baseAddress.AbsoluteUri + "\"" + BundledBrowser.ChannelJson() +
+            ", \"loginUrl\": \"/__login/auto\", \"loginProbe\": { \"url\": \"" + probe + "\", \"selector\": \"" + selector + "\" } } } }";
     }
 
     // The origin of an address: scheme, host and port.

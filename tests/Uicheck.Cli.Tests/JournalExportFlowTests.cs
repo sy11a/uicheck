@@ -5,6 +5,7 @@ using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
 using Uicheck.Fixture;
+using Uicheck.Testing;
 using Xunit;
 
 namespace Uicheck.Cli.Tests;
@@ -30,6 +31,7 @@ public sealed class JournalExportFlowTests : IAsyncLifetime
         SiteProfile profile = new()
         {
             Name = "lab",
+            Channel = BundledBrowser.Channel,
             BaseUrl = _fixture.BaseAddress,
             LoginUrl = new Uri(_fixture.BaseAddress, "/__login/auto"),
             LoginProbe = new SiteLoginProbe { Url = new Uri(_fixture.BaseAddress, "/__login/home"), Selector = "#signed-in" },

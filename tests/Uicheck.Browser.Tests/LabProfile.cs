@@ -1,4 +1,5 @@
 using Uicheck.Core.Sites;
+using Uicheck.Testing;
 
 namespace Uicheck.Browser.Tests;
 
@@ -11,6 +12,7 @@ internal static class LabProfile
         {
             Name = name,
             Layer = layer,
+            Channel = BundledBrowser.Channel,
             BaseUrl = baseAddress,
             LoginUrl = new Uri(baseAddress, "/__login/auto"),
             LoginProbe = new SiteLoginProbe { Url = new Uri(baseAddress, "/__login/home"), Selector = "#signed-in" },

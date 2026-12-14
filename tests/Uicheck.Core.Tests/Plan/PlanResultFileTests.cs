@@ -73,6 +73,7 @@ public sealed class PlanResultFileTests : IDisposable
     [InlineData("plans/results")]
     public async Task Write_LinkWhereADirectoryGoes_WritesNothingThroughItAsync(string link)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         string elsewhere = Path.Combine(_temp.Path, "elsewhere");
         _ = Directory.CreateDirectory(elsewhere);
         _ = Directory.CreateDirectory(Path.Combine(_temp.Path, "plans"));
@@ -98,6 +99,8 @@ public sealed class PlanResultFileTests : IDisposable
     [InlineData("existing")]
     public async Task Write_SomethingWhereTheFileGoes_IsNeverWrittenThroughOrOverAsync(string what)
     {
+        // Every case but "existing" plants a link.
+        Assert.SkipWhen(OperatingSystem.IsWindows() && what is not "existing", "Unix symbolic links");
         string results = Path.Combine(_temp.Path, "plans", "results");
         _ = Directory.CreateDirectory(results);
         string target = Path.Combine(results, "p1-20260101-120000000-abc123.json");

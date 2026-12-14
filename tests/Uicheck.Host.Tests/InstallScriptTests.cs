@@ -526,6 +526,8 @@ public sealed class InstallScriptTests : IDisposable
     private async Task CheckoutAsync(
         string? restoreFailure = null, bool tag = true, bool skillNotOurs = false, bool park = false)
     {
+        // The installer is for Linux (linux-x64): its fakes are Unix executables (file modes), its prefix a Unix one.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "install.sh installs for Linux (Unix file modes, linux-x64)");
         ChildRun.SkipUnlessShell("bash");
         string scripts = Directory.CreateDirectory(Path.Combine(_checkout, "scripts")).FullName;
         File.Copy(Path.Combine(ParkedTemplate.FindRepositoryRoot(), "scripts", "install.sh"), Path.Combine(scripts, "install.sh"));

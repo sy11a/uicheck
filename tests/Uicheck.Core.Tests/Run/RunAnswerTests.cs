@@ -302,6 +302,7 @@ public sealed class RunAnswerTests
     [Fact]
     public void Result_ATraceThatIsALinkOrADirectory_IsNotShown()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         string traces = Path.Combine(temp.Path, "traces");
         _ = Directory.CreateDirectory(traces);

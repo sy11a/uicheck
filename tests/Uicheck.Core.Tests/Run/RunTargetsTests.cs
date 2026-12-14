@@ -347,6 +347,7 @@ public sealed class RunTargetsTests
     [Fact]
     public void All_ALinkToAFile_IsNotRead()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         string outside = Path.Combine(temp.Path, "outside.cs");
         string parked = Parked(temp);
@@ -360,6 +361,7 @@ public sealed class RunTargetsTests
     [Fact]
     public void All_ADanglingLink_IsNotRead()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         _ = File.CreateSymbolicLink(Path.Combine(Parked(temp), "L.cs"), Path.Combine(temp.Path, "missing.cs"));
 
@@ -369,6 +371,7 @@ public sealed class RunTargetsTests
     [Fact]
     public void All_ParkedAsALink_IsNoParkedTest()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         string elsewhere = Path.Combine(temp.Path, "elsewhere");
         _ = Directory.CreateDirectory(elsewhere);

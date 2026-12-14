@@ -7,6 +7,7 @@ using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Park;
 using Uicheck.Core.Run;
+using Uicheck.Testing;
 using Xunit;
 
 namespace Uicheck.Host.Tests;
@@ -43,7 +44,7 @@ internal sealed record RunExitScene(string Scratch, string ParkDir, string Confi
         string origin = lab.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority);
         await File.WriteAllTextAsync(
             Path.Combine(config, "sites.json"),
-            "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + origin + "\", \"layer\": \"acuui\", \"parkDir\": " + JsonSerializer.Serialize(parkDir) + ","
+            "{ \"sites\": { \"lab\": { \"baseUrl\": \"" + origin + "\", \"layer\": \"acuui\"" + BundledBrowser.ChannelJson() + ", \"parkDir\": " + JsonSerializer.Serialize(parkDir) + ","
             + " \"loginUrl\": \"/__login/auto\", \"loginProbe\": { \"url\": \"/__login/home\", \"selector\": \"#signed-in\" } } } }",
             TestContext.Current.CancellationToken);
         string work = Directory.CreateDirectory(Path.Combine(scratch, "work")).FullName;

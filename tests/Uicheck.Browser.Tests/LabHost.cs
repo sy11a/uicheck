@@ -6,6 +6,7 @@ using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
 using Uicheck.Fixture;
+using Uicheck.Testing;
 using Xunit;
 
 [assembly: CLSCompliant(false)]
@@ -156,7 +157,9 @@ internal sealed class LabHost : IAsyncDisposable
                 TimeSpan.FromSeconds(30),
                 headless: true,
                 TestContext.Current.CancellationToken);
-            Assert.Equal("login saved: " + site.Name, answer.Line);
+            Assert.True(
+                answer.Line == "login saved: " + site.Name,
+                "lab sign-in answered '" + answer.Line + "' (" + BundledBrowser.Describe() + ")");
         }
 
         if (shape is not null)

@@ -1,4 +1,5 @@
 using Microsoft.Playwright;
+using Uicheck.Testing;
 using Xunit;
 
 namespace Uicheck.Host.Tests;
@@ -21,7 +22,7 @@ public sealed class EngineBrowser : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _playwright = await Playwright.CreateAsync();
-        _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true, Channel = BundledBrowser.Channel });
     }
 
     public async ValueTask DisposeAsync()

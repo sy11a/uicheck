@@ -6,6 +6,7 @@ using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
 using Uicheck.Fixture;
+using Uicheck.Testing;
 using Xunit;
 
 [assembly: CLSCompliant(false)]
@@ -499,6 +500,7 @@ public sealed class ProgramTests
         {
             Name = "lab",
             Layer = "acuui",
+            Channel = BundledBrowser.Channel,
             BaseUrl = fixture.BaseAddress,
             LoginUrl = new Uri(fixture.BaseAddress, "/__login/auto"),
             LoginProbe = new SiteLoginProbe { Url = new Uri(fixture.BaseAddress, "/__login/home"), Selector = "#signed-in" },

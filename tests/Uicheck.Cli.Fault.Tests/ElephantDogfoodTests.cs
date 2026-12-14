@@ -4,6 +4,7 @@ using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
 using Uicheck.Fixture;
+using Uicheck.Testing;
 using Xunit;
 
 namespace Uicheck.Cli.Fault.Tests;
@@ -54,12 +55,13 @@ public sealed class ElephantDogfoodTests
         string launcher = Path.Combine(paths.Bin, "uicheck");
         WriteLauncher(launcher);
 
-        sandbox.WriteSites("{ \"sites\": { \"" + site + "\": { \"baseUrl\": \"" + fixture.BaseAddress.AbsoluteUri +
-            "\", \"loginUrl\": \"/__login/auto\", \"loginProbe\": { \"url\": \"/__login/home\", \"selector\": \"#signed-in\" } } } }");
+        sandbox.WriteSites("{ \"sites\": { \"" + site + "\": { \"baseUrl\": \"" + fixture.BaseAddress.AbsoluteUri + "\"" + BundledBrowser.ChannelJson() +
+            ", \"loginUrl\": \"/__login/auto\", \"loginProbe\": { \"url\": \"/__login/home\", \"selector\": \"#signed-in\" } } } }");
         sandbox.MakeStateDirectory(site);
         SiteProfile profile = new()
         {
             Name = site,
+            Channel = BundledBrowser.Channel,
             BaseUrl = fixture.BaseAddress,
             LoginUrl = new Uri(fixture.BaseAddress, "/__login/auto"),
             LoginProbe = new SiteLoginProbe { Url = new Uri(fixture.BaseAddress, "/__login/home"), Selector = "#signed-in" },

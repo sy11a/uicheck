@@ -25,6 +25,8 @@
   <ItemGroup>
     <!-- The literal text of the template: the run command tests build a parkDir the guard of the project passes. -->
     <Compile Include="..\Uicheck.Core.Tests\Run\ParkedTemplateText.cs" Link="Template\ParkedTemplateText.cs" />
+    <!-- The system-Chrome fallback of the tests where the bundled Chromium is missing (test support). -->
+    <Compile Include="..\..\src\Uicheck.Testing\BundledBrowser.cs" Link="Lab\BundledBrowser.cs" />
   </ItemGroup>
 
   <ItemGroup>

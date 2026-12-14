@@ -35,6 +35,8 @@
          signed-in lab. -->
     <Compile Include="..\Uicheck.Cli.Tests\CliSandbox.cs" Link="Cli\CliSandbox.cs" />
     <Compile Include="..\Uicheck.Cli.Tests\SignedInLab.cs" Link="Cli\SignedInLab.cs" />
+    <!-- The system-Chrome fallback of the tests where the bundled Chromium is missing (test support). -->
+    <Compile Include="..\..\src\Uicheck.Testing\BundledBrowser.cs" Link="Cli\BundledBrowser.cs" />
   </ItemGroup>
 
   <ItemGroup>

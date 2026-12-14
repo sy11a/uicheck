@@ -23,6 +23,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The system-Chrome fallback of the tests where the bundled Chromium is missing (test support, no Playwright type). -->
+    <Compile Include="..\..\src\Uicheck.Testing\BundledBrowser.cs" Link="Lab\BundledBrowser.cs" />
   </ItemGroup>
 
 </Project>

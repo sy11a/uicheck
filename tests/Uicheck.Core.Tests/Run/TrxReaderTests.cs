@@ -587,6 +587,7 @@ public sealed class TrxReaderTests
     [Fact]
     public void Read_AMissingFileADirectoryOrALink_IsNoResults()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         _ = Directory.CreateDirectory(temp.Path);
         string real = Path.Combine(temp.Path, "r.trx");
@@ -628,6 +629,7 @@ public sealed class TrxReaderTests
     [Fact(Timeout = AtOnce)]
     public async Task Read_ALinkToADirectory_IsNoResultsAtOnceAsync()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         _ = Directory.CreateDirectory(temp.Path);
         string target = Path.Combine(temp.Path, "target");

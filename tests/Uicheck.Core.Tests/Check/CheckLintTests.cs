@@ -145,7 +145,7 @@ public sealed class CheckLintTests : IDisposable
         ];
         Assert.Equal(3, stored.Length);
         Assert.All(stored, path => Assert.True(
-            string.Equals(Path.GetFullPath(path), path, StringComparison.Ordinal) && path.StartsWith(_state.Path + "/", StringComparison.Ordinal),
+            string.Equals(Path.GetFullPath(path), path, StringComparison.Ordinal) && path.StartsWith(_state.Path + Path.DirectorySeparatorChar, StringComparison.Ordinal),
             path));
     }
 

@@ -7,6 +7,7 @@ using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
 using Uicheck.Fixture;
+using Uicheck.Testing;
 using Xunit;
 
 namespace Uicheck.Cli.Tests;
@@ -94,17 +95,10 @@ internal sealed partial class SignedInLab : IAsyncDisposable
     {
         Fixture = await FixtureServer.StartAsync(0, [], TestContext.Current.CancellationToken);
         sandbox.MakeStateDirectory("lab");
-        SiteProfile profile = new()
-        {
-            Name = "lab",
-            Layer = "acuui",
-            BaseUrl = Fixture.BaseAddress,
-            LoginUrl = new Uri(Fixture.BaseAddress, "/__login/auto"),
-            LoginProbe = new SiteLoginProbe { Url = new Uri(Fixture.BaseAddress, "/__login/home"), Selector = "#signed-in" },
-        };
+        SiteProfile profile = LabProfile(Fixture.BaseAddress);
         Answer login = await SiteLogin.SignInAsync(
             profile, Paths, TimeSpan.FromSeconds(30), headless: true, TestContext.Current.CancellationToken);
-        Assert.Equal("login saved: lab", login.Line);
+        Assert.True(login.Line is "login saved: lab", Diagnostic(login));
         HostOptions options = new()
         {
             Profile = profile,
@@ -120,6 +114,24 @@ internal sealed partial class SignedInLab : IAsyncDisposable
 
     [GeneratedRegex(@"\bsessions=(?<count>\d+)\b", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 10000)]
     private static partial Regex SessionCount { get; }
+
+    // The profile of the lab: the layer, the login of the fixture, and the system Chrome where the bundled Chromium is
+    // missing (BundledBrowser).
+    private static SiteProfile LabProfile(Uri baseAddress)
+    {
+        return new SiteProfile
+        {
+            Name = "lab",
+            Layer = "acuui",
+            Channel = BundledBrowser.Channel,
+            BaseUrl = baseAddress,
+            LoginUrl = new Uri(baseAddress, "/__login/auto"),
+            LoginProbe = new SiteLoginProbe { Url = new Uri(baseAddress, "/__login/home"), Selector = "#signed-in" },
+        };
+    }
+
+    // The message of a failed sign-in: its answer and the browser it used (one line).
+    private static string Diagnostic(Answer login) => "lab sign-in answered '" + login.Line + "' (" + BundledBrowser.Describe() + ")";
 
     // The layer of the lab, without the environment of a host: it reads the base table alone, no overlay of a site.
     // The factory keeps the clock of the layer out of the coupling of the lab.

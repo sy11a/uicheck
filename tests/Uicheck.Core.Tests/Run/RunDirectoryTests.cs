@@ -90,6 +90,7 @@ public sealed class RunDirectoryTests
     [Fact]
     public void Create_AFileOrALinkOfTheName_IsSkipped()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         string state = State(temp);
         string runs = Path.Combine(state, "runs");
@@ -124,6 +125,7 @@ public sealed class RunDirectoryTests
     [Fact]
     public void Create_RunsAsALink_IsNullAndMakesNothingThere()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         string state = State(temp);
         string elsewhere = Path.Combine(temp.Path, "elsewhere");
@@ -285,6 +287,7 @@ public sealed class RunDirectoryTests
     [Fact]
     public void Sweep_ALinkInARun_CountsNoBytesAndItsTargetSurvives()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         string state = State(temp);
         string big = Path.Combine(temp.Path, "big.bin");
@@ -311,6 +314,7 @@ public sealed class RunDirectoryTests
     [Fact]
     public void Sweep_NeverDeletesAForeignNameAFileOrALink()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         string state = State(temp);
         for (int day = 10; day <= 16; day++)
@@ -340,6 +344,7 @@ public sealed class RunDirectoryTests
     [Fact]
     public void Sweep_RunsAsALink_DeletesNothingThroughIt()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix symbolic links");
         using TempDirectory temp = new();
         string state = State(temp);
         string elsewhere = Path.Combine(temp.Path, "elsewhere");

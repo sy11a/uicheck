@@ -115,7 +115,15 @@ public sealed class CtrfReportTests : IDisposable
         }
 
         string path = Path.Combine(_temp.Path, "report.json");
-        _ = File.CreateSymbolicLink(path, victim);
+        try
+        {
+            _ = File.CreateSymbolicLink(path, victim);
+        }
+        catch (Exception exception) when (OperatingSystem.IsWindows() && exception is IOException or UnauthorizedAccessException)
+        {
+            // Windows makes a symbolic link only with a privilege (or developer mode): the test is written for it.
+            Assert.Skip("symbolic links need a privilege on Windows");
+        }
 
         (CompiledPlan plan, ScriptHost host) = MixedRun();
         Assert.Null(CtrfReport.Write(path, await PlanRunner.RunAsync(plan, host, host.Clock, asks: null, TestContext.Current.CancellationToken), _started));
