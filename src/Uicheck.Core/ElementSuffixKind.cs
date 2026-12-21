@@ -19,4 +19,10 @@ public enum ElementSuffixKind
     /// The computed style of the first match, for the named properties.
     /// </summary>
     Style,
+
+    /// <summary>
+    /// The state of the first match in fixed words: disabled, read-only, visible or hidden,
+    /// checked, unchecked or mixed, expanded or collapsed, focused; only the ones that apply.
+    /// </summary>
+    State,
 }

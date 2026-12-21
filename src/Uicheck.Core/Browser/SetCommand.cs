@@ -64,7 +64,8 @@ public sealed class SetCommand : ElementCommand
 
     /// <summary>
     /// Writes the value into the element of a resolved address and says what was written: the
-    /// work of the set command, in a session or on the page of a parked test.
+    /// work of the set command, in a session or on the page of a parked test. A target that is
+    /// there but disabled or read-only answers <c>disabled: addr</c> or <c>read-only: addr</c>.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <param name="args">The arguments of the command: the address, then the value.</param>
@@ -75,6 +76,13 @@ public sealed class SetCommand : ElementCommand
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(args);
         string value = args[1];
+
+        // A target that is there but takes no input answers so at once: the driver would wait
+        // for it to become enabled or editable until its timeout.
+        if (await ElementState.RefusalAsync(address, writes: true, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
 
         string tag = await PageCall
             .BoundAsync(

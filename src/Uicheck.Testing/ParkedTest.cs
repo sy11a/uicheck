@@ -284,7 +284,7 @@ public abstract class ParkedTest : PageTest
                     "act",
                     args,
                     reads: false,
-                    async resolved => await ActCommand.ClickAsync(resolved).ConfigureAwait(false),
+                    async resolved => await ActCommand.ClickAsync(resolved, cancellationToken).ConfigureAwait(false),
                     cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);

@@ -7,7 +7,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The get command: it reads the value of an element of the page, and on a suffix of the
-/// address the count, the box or the style of the element. With <c>--within</c> it waits
+/// address the count, the box, the state or the style of the element. With <c>--within</c> it waits
 /// for a late element: a read that misses tries again, with the rhythm of the retries of a
 /// plan, until its seconds are up. A read of a suffix answers with what is there now, and
 /// it never waits.
@@ -143,6 +143,7 @@ public sealed class GetCommand : ElementCommand
         {
             ElementSuffixKind.Count => await CountAnswerAsync(address, cancellationToken).ConfigureAwait(false),
             ElementSuffixKind.Box => await BoxAnswerAsync(address, cancellationToken).ConfigureAwait(false),
+            ElementSuffixKind.State => await StateAnswerAsync(address, cancellationToken).ConfigureAwait(false),
             _ => await StyleAnswerAsync(address, suffix.Properties, cancellationToken).ConfigureAwait(false),
         };
     }
@@ -189,6 +190,14 @@ public sealed class GetCommand : ElementCommand
                 CultureInfo.InvariantCulture,
                 $"box x={Whole(box.X)} y={Whole(box.Y)} w={Whole(box.Width)} h={Whole(box.Height)}"),
             ExitCode.Ok);
+    }
+
+    // The state of the first match in its fixed words, separated by ", ": the words are the
+    // core's own, never text of the page.
+    private static async Task<Answer> StateAnswerAsync(Address address, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> words = await ElementState.ReadAsync(address.Locator, cancellationToken).ConfigureAwait(false);
+        return new Answer(string.Join(", ", words), ExitCode.Ok);
     }
 
     // The pixel of a coordinate of a box: the rounding of the shot.

@@ -24,9 +24,10 @@ public static class AddressResolver
     internal const string NotFoundHead = "not found: ";
 
     // The words of the suffixes of a read: the count of the matches of the address, the
-    // box of its first one, and the style of its first one, with its properties after it.
+    // box of its first one, its state, and its style, with its properties after it.
     private const string CountSuffix = "count";
     private const string BoxSuffix = "box";
+    private const string StateSuffix = "state";
     private const string StyleSuffix = "style:";
 
     // The most properties of a style read.
@@ -48,7 +49,7 @@ public static class AddressResolver
     /// the frame the command addresses (see <see cref="FrameScope"/>); an address in a frame
     /// that went, or whose document is on another origin than the page, names nothing.
     /// After the layer declined the text as typed, a suffix of a read (<c>css:</c>,
-    /// <c>role:</c> or <c>testid:</c> with <c>@count</c>, <c>@box</c> or
+    /// <c>role:</c> or <c>testid:</c> with <c>@count</c>, <c>@box</c>, <c>@state</c> or
     /// <c>@style:p1,p2</c>) is split off it: the address of the resolution carries it
     /// beside the element, and the text of the address stays the one the agent typed.
     /// An address of the layer itself, declined in a frame below the main frame of the page
@@ -560,7 +561,7 @@ public static class AddressResolver
         new() { Failure = new(line, code) };
 
     // Splits the suffix of a read off the text of an address of the core: `addr@count`,
-    // `addr@box`, `addr@style:p1,p2`. The split is at the last @ outside quotes and
+    // `addr@box`, `addr@state`, `addr@style:p1,p2`. The split is at the last @ outside quotes and
     // brackets whose word after it is a suffix in full; only such an @ splits. On a css:
     // or role: address every @ outside quotes and brackets must be that one suffix, and
     // any other one is a bad suffix; on a testid: address the others stay part of the id,
@@ -725,6 +726,11 @@ public static class AddressResolver
         if (word is BoxSuffix)
         {
             return new() { Kind = ElementSuffixKind.Box };
+        }
+
+        if (word is StateSuffix)
+        {
+            return new() { Kind = ElementSuffixKind.State };
         }
 
         if (!word.StartsWith(StyleSuffix, StringComparison.Ordinal))

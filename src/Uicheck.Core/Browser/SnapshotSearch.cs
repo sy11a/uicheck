@@ -12,8 +12,10 @@ namespace Uicheck.Core.Browser;
 public static class SnapshotSearch
 {
     /// <summary>
-    /// Finds the elements of a frame whose name holds the text. The text is looked for
-    /// the way it reads, and the case of it does not matter. The snapshot of a frame shows the
+    /// Finds the elements of a frame whose name holds the text, and the items of lists, menus
+    /// and toolbars and the controls whose shown text holds it (outside grids and tables
+    /// unless nothing else matches). The text is looked for the way it reads, and the case
+    /// of it does not matter. The snapshot of a frame shows the
     /// frame elements in it, never what they hold: a find reads one frame.
     /// </summary>
     /// <param name="frame">The frame the command addresses.</param>
@@ -26,26 +28,7 @@ public static class SnapshotSearch
         ArgumentNullException.ThrowIfNull(text);
 
         string snapshot = await frame.Locator("body").AriaSnapshotAsync().ConfigureAwait(false);
-        IReadOnlyList<SnapshotLine> lines = Snapshot.Parse(snapshot);
-        Dictionary<(string Role, string Name), int> seen = [];
-        List<SnapshotMatch> matches = [];
-        foreach (SnapshotLine line in lines)
-        {
-            if (line.Name is null)
-            {
-                continue;
-            }
-
-            (string Role, string Name) key = (line.Role, line.Name);
-            int index = seen.GetValueOrDefault(key);
-            seen[key] = index + 1;
-            if (line.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
-            {
-                matches.Add(new SnapshotMatch(line.Role, line.Name, index));
-            }
-        }
-
-        return matches;
+        return SnapshotFind.Matches(Snapshot.Parse(snapshot), text);
     }
 
     /// <summary>
@@ -79,7 +62,11 @@ public static class SnapshotSearch
     {
         ArgumentNullException.ThrowIfNull(match);
 
-        string selector = "role=" + match.Role + "[name=\"" + Escape(match.Name) + "\" s] >> nth="
+        // An element found by its text is the element of its role that holds the text, at its
+        // place among the ones that hold it (the filter of the driver by text, case-blind).
+        string selector = (match.ByText
+            ? "role=" + match.Role + " >> internal:has-text=\"" + Escape(match.Name) + "\"i >> nth="
+            : "role=" + match.Role + "[name=\"" + Escape(match.Name) + "\" s] >> nth=")
             + match.Index.ToString(CultureInfo.InvariantCulture);
         return scope is null ? selector : scope + " >> " + selector;
     }

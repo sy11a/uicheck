@@ -52,18 +52,26 @@ public sealed class ActCommand : ElementCommand
         string[] args,
         HostSession session,
         CancellationToken cancellationToken) =>
-        await ClickAsync(address).ConfigureAwait(false);
+        await ClickAsync(address, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Clicks the element of a resolved address and names the address that was clicked: the
     /// work of the act command, in a session or on the page of a parked test. A click whose
     /// driver ran out answers that the click may have been delivered: the page's own work on
-    /// it may still be going on, and the click again would be a second one.
+    /// it may still be going on, and the click again would be a second one. A target that is
+    /// there but disabled answers so at once, never after the wait of the click.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the act.</returns>
-    public static async Task<Answer> ClickAsync(Address address)
+    public static async Task<Answer> ClickAsync(Address address, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(address);
+        if (await ElementState.RefusalAsync(address, writes: false, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
         try
         {
             await address.Locator

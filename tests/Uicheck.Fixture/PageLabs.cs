@@ -15,6 +15,7 @@ internal static class PageLabs
             || await CallsLab.HandleAsync(context).ConfigureAwait(false)
             || await ReadsLab.HandleAsync(context).ConfigureAwait(false)
             || await ShotsLab.HandleAsync(context).ConfigureAwait(false)
-            || await MenusLab.HandleAsync(context).ConfigureAwait(false);
+            || await MenusLab.HandleAsync(context).ConfigureAwait(false)
+            || await UiStateLabs.HandleAsync(context).ConfigureAwait(false);
     }
 }

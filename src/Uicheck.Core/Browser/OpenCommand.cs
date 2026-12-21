@@ -76,15 +76,17 @@ public sealed class OpenCommand : BrowserCommand
         Framing? framing = session.Browser is SessionBrowser browser && browser.Tabs.Current is { } tab
             ? new Framing(browser.Tabs, tab, session.Context.Time)
             : null;
-        Answer answer = await RunOnPageAsync(
-            session.Page,
-            profile,
-            session.Context.Options.SiteLayer,
-            args,
-            cancellationToken,
-            top,
-            framing)
+        OpenTarget target = await TargetOfAsync(session.Page, profile, session.Context.Options.SiteLayer, args, cancellationToken)
             .ConfigureAwait(false);
+        Answer answer = target.Answer
+            ?? await GoAsync(
+                target,
+                profile,
+                session.Context.Options.SiteLayer,
+                new Going(top, framing, session.Dialogs),
+                TimeProvider.System,
+                cancellationToken)
+                .ConfigureAwait(false);
 
         // The frame the open took for the tab (a shell the layer framed) is not the frame the
         // references of the last find or tree came from: none of them is read in it.
@@ -144,7 +146,8 @@ public sealed class OpenCommand : BrowserCommand
     {
         OpenTarget target = await TargetOfAsync(page, profile, layer, args, cancellationToken).ConfigureAwait(false);
         return target.Answer
-            ?? await GoAsync(target, profile, layer, navigating, framing, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+            ?? await GoAsync(target, profile, layer, new Going(navigating, framing, Dialogs: null), TimeProvider.System, cancellationToken)
+                .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -173,7 +176,8 @@ public sealed class OpenCommand : BrowserCommand
         ArgumentNullException.ThrowIfNull(time);
         OpenTarget target = await TargetOfAsync(page, profile, layer, args, cancellationToken).ConfigureAwait(false);
         return target.Answer
-            ?? await GoAsync(target, profile, layer, navigating: null, framing, time, cancellationToken).ConfigureAwait(false);
+            ?? await GoAsync(target, profile, layer, new Going(Navigating: null, framing, Dialogs: null), time, cancellationToken)
+                .ConfigureAwait(false);
     }
 
     // The target of an open: the answer when the open ends before its go-to (no target, no
@@ -244,22 +248,32 @@ public sealed class OpenCommand : BrowserCommand
         return (target, shell);
     }
 
+    // What the go-to of an open does around its navigation: the call right before the page
+    // goes, the tab it frames, and the native dialogs of the session, whose beforeunload of the
+    // tab the navigation accepts (null without a session: the dialogs of the page are not
+    // answered here).
+    private readonly record struct Going(Action? Navigating, Framing? Framing, SessionDialogs? Dialogs);
+
     // The go-to of an open whose target is known, and its answer; the bounds of the go-tos run
-    // on the clock given.
+    // on the clock given. A beforeunload the navigation raises on the tab is accepted, unless the
+    // user armed an answer: a dismissal keeps the page, and the open says it was cancelled. The
+    // leave of the tab lasts the navigation only, so no later dialog is answered by it.
     private static async Task<Answer> GoAsync(
         OpenTarget target,
         SiteProfile profile,
         ISiteLayer? layer,
-        Action? navigating,
-        Framing? framing,
+        Going going,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
         IPage page = target.Page!;
         Uri url = target.Url!;
-        navigating?.Invoke();
+        Framing? framing = going.Framing;
+        going.Navigating?.Invoke();
 
+        string before = page.Url;
         IResponse? response;
+        DialogLeave? leave = framing is { Tab: { } tab } && going.Dialogs is { } dialogs ? dialogs.Leave(tab.Id) : null;
         try
         {
             // A site that has just started refuses its first connections for some seconds: a
@@ -283,12 +297,27 @@ public sealed class OpenCommand : BrowserCommand
         }
         catch (PlaywrightException exception) when (IsNavigationFailure(exception))
         {
-            return await FailedAsync(page, url, exception, time, cancellationToken).ConfigureAwait(false);
+            if (leave is { Kept: true })
+            {
+                // The arm of the user dismissed the beforeunload: the browser cancelled the
+                // navigation before it started, and the page is where it was and reads.
+                return Cancelled;
+            }
+
+            return await FailedAsync(page, url, exception, profile, time, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            leave?.Dispose();
         }
 
-        return await OpenedAsync(page, response, profile, target.Shown!, target.Open, layer, framing, cancellationToken)
+        string? left = leave is { Left: true } ? "left unsaved changes on " + leave.Tab + " " + TabAnswers.Shown(before, profile) : null;
+        return await OpenedAsync(page, response, profile, target.Shown!, target.Open, layer, framing, left, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    // The answer of an open whose navigation a dismissed beforeunload cancelled.
+    private static Answer Cancelled => new("open cancelled: page kept (beforeunload dismissed)", ExitCode.CheckFalse);
 
     // The target of an open: the answer of an open that ends before its go-to, else what the
     // go-to needs.
@@ -345,6 +374,7 @@ public sealed class OpenCommand : BrowserCommand
         LayerOpen? open,
         ISiteLayer? layer,
         Framing? framing,
+        string? left,
         CancellationToken cancellationToken)
     {
         string line = "opened " + NoTrailingSemicolon(shown);
@@ -377,6 +407,11 @@ public sealed class OpenCommand : BrowserCommand
         if (open?.Tag is { } tag)
         {
             line += " " + tag;
+        }
+
+        if (left is not null)
+        {
+            line += "; " + left;
         }
 
         if (unframed is { } frameAnswer)
@@ -470,11 +505,14 @@ public sealed class OpenCommand : BrowserCommand
     }
 
     // The answer of an open whose navigation failed: the site is not there, so the origin of
-    // it is the answer, unless the page closed while it went again after an aborted open.
+    // it is the answer, unless the page closed while it went again after an aborted open. An
+    // aborted navigation is no missing site: the browser cancelled it, and the answer says so
+    // with the URL the page is at.
     private static async Task<Answer> FailedAsync(
         IPage page,
         Uri url,
         PlaywrightException failure,
+        SiteProfile profile,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -483,8 +521,14 @@ public sealed class OpenCommand : BrowserCommand
             return new Answer("browser closed: run the command again", ExitCode.Unavailable);
         }
 
-        return SiteAddress.Unavailable(url);
+        return ErrorPageCommit.IsAborted(failure)
+            ? new Answer("open aborted: " + AbortedReason + "; page at " + TabAnswers.Shown(page.Url, profile), ExitCode.CheckFalse)
+            : SiteAddress.Unavailable(url);
     }
+
+    // The reason an aborted open gives: the failure of the browser, never the rest of its
+    // message (it holds the URL with its query).
+    private const string AbortedReason = "net::ERR_ABORTED";
 
     // A navigation the browser aborted (a 204 answer, for one) leaves the page where it
     // was, but Playwright still waits for the document of that navigation: no new document

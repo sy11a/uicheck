@@ -60,9 +60,10 @@ public sealed class OpenGoClockTests
     }
 
     // The browser aborts the open and the page, at a URL of the web, never loads its own URL again: the load is given up
-    // once the clock passed 15 s, and the open answers that the site is unavailable (exit 3).
+    // once the clock passed 15 s, and the open answers that it was aborted and where the page is (exit 1): an aborted
+    // navigation is no missing site.
     [Fact(Timeout = Limit)]
-    public async Task RunOnPageClocked_TheLoadAfterAnAbortedOpenNeverAnswers_IsSiteUnavailableAfter15sAsync()
+    public async Task RunOnPageClocked_TheLoadAfterAnAbortedOpenNeverAnswers_IsOpenAbortedAfter15sAsync()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         ManualClock clock = new();
@@ -78,7 +79,7 @@ public sealed class OpenGoClockTests
 
         Assert.Equal(1, waitingBefore);
         Assert.True(pendingBefore, "the open did not wait for the load again");
-        Assert.Equal(new Answer("site unavailable: http://h.example", ExitCode.Unavailable), answer);
+        Assert.Equal(new Answer("open aborted: net::ERR_ABORTED; page at http://h.example/start", ExitCode.CheckFalse), answer);
         Assert.Equal(2, page.GoTos);
     }
 

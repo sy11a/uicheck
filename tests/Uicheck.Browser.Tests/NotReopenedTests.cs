@@ -142,7 +142,7 @@ public sealed class NotReopenedTests
         ];
         TimeSpan took = TimeProvider.System.GetElapsedTime(start);
 
-        Assert.All(aborted, reply => Assert.Equal("site unavailable: " + Origin(lab), reply.Line));
+        Assert.All(aborted, reply => Assert.Equal("open aborted: net::ERR_ABORTED; page at " + Origin(lab) + "/", reply.Line));
         Assert.True(took < TimeSpan.FromSeconds(6), took.ToString());
     }
 
