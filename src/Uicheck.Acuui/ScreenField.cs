@@ -71,6 +71,41 @@ internal static class ScreenField
     // The value element of the first element of a selector.
     private const string ValueScript = "(selector) => { HELPERS return JSON.stringify(value(document.querySelector(selector))); }";
 
+    // The message of an element: the tooltip the page itself names for it, the title of the
+    // element, else the text of the first element its aria-describedby names that has any,
+    // and whether the element says that its value is invalid. The element and, when it wraps
+    // one, the form control in it are both read: the message may ride either.
+    private const string MessageScript = """
+        (element) => {
+          const clean = t => (t || '').replace(/\s+/g, ' ').trim().slice(0, 512);
+          const text = e => {
+            const t = clean(e.getAttribute('title'));
+            if (t) {
+              return t;
+            }
+            const ids = (e.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+            for (const id of ids) {
+              const d = document.getElementById(id);
+              if (d) {
+                const x = clean(d.textContent);
+                if (x) {
+                  return x;
+                }
+              }
+            }
+            return null;
+          };
+          const V = 'input:not([type="hidden"]), select, textarea';
+          const inner = element.matches(V) ? null : element.querySelector(V);
+          const t = text(element) || (inner ? text(inner) : null);
+          const i = element.getAttribute('aria-invalid') === 'true' || (inner ? inner.getAttribute('aria-invalid') === 'true' : false);
+          return JSON.stringify({ t, i });
+        }
+        """;
+
+    // The most characters of the text of a message: the rest is cut, as the text of the page is.
+    private const int MaxMessageChars = 512;
+
     // The value elements of the elements of ids, in their order.
     private const string ValuesScript = "(ids) => { HELPERS return JSON.stringify(ids.map(id => value(document.getElementById(id)))); }";
 
@@ -147,13 +182,15 @@ internal static class ScreenField
 
     // The field of a view: View.Field, by its id, else by its label. The id names the
     // element of the control: the value is read and written in the value element of it;
-    // a shot shows the field as it is.
+    // a shot shows the field as it is. On the read of the message of the field the answer
+    // is the message itself, and no element comes out of the address.
     public static async Task<AddressResolution> FieldAsync(
         IFrame frame,
         string command,
         string text,
         string view,
         string name,
+        bool message,
         ScreenWrapper wrapper,
         CancellationToken cancellationToken)
     {
@@ -166,6 +203,30 @@ internal static class ScreenField
         string concrete = "#" + id;
         ILocator locator = frame.Locator(concrete);
         int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
+        if (message)
+        {
+            // The read of the message takes the same way to the element the plain value read
+            // takes: the element of the id, else the element the label of the field names;
+            // an element that names nothing is answered as the plain read answers it, never
+            // with a none of its own.
+            if (count > 0)
+            {
+                return await MessageAsync(command, text, locator, string.Empty, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!string.IsNullOrEmpty(field.DisplayName))
+            {
+                ILocator label = frame.GetByLabel(field.DisplayName, new() { Exact = true });
+                int labelCount = await PageCall.BoundAsync(label.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
+                if (labelCount > 0)
+                {
+                    return await MessageAsync(command, text, label, string.Empty, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            return AcuuiLayer.Failure("not found: " + text, ExitCode.CheckFalse);
+        }
+
         if (count is 0 && !string.IsNullOrEmpty(field.DisplayName))
         {
             ILocator label = frame.GetByLabel(field.DisplayName, new() { Exact = true });
@@ -189,6 +250,7 @@ internal static class ScreenField
 
     // The cell of a row of a grid: View[row].Field. A cell with a form control in it (an
     // open editor, a check box) is read and written there; else the cell shows its value.
+    // On the read of the message of the cell the answer is the message itself.
     public static async Task<AddressResolution> CellAsync(
         IFrame frame,
         string command,
@@ -196,6 +258,7 @@ internal static class ScreenField
         string view,
         int row,
         string name,
+        bool message,
         ScreenWrapper wrapper,
         Candidates candidates,
         CancellationToken cancellationToken)
@@ -240,6 +303,11 @@ internal static class ScreenField
             // the cell of the place is named by no selector, and the address names nothing, as
             // a cell of a table the page does not show.
             return AcuuiLayer.Failure("not found: " + text + notes, ExitCode.CheckFalse);
+        }
+
+        if (message)
+        {
+            return await MessageAsync(command, text, frame.Locator(concrete), notes, cancellationToken).ConfigureAwait(false);
         }
 
         if (shot)
@@ -612,6 +680,91 @@ internal static class ScreenField
     private static string? RowPlace(string? row, string index) =>
         row is null ? null : row[..^1] + "=\"" + index + "\"]";
 
+    // The answer of the read of the message of a field or a cell: the direct answer of the
+    // layer, for it answers the get without an element. The word is the kind of the message
+    // and the text of it, quoted: an error when the element says that its value is invalid
+    // (aria-invalid), a warning when it carries a message without that, and none when it
+    // carries none. An element that names nothing is answered as the plain value read of the
+    // address answers, the not-found failure it gives after its wait, never a none. A message
+    // is a read: it answers the get alone, and no other command takes the address.
+    private static async Task<AddressResolution> MessageAsync(
+        string command,
+        string text,
+        ILocator locator,
+        string notes,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(command, "get", StringComparison.Ordinal))
+        {
+            return AcuuiLayer.Failure("@message is a read: it answers get only: " + text, ExitCode.Usage);
+        }
+
+        int count = await PageCall.BoundAsync(locator.CountAsync(), PageCall.Bound, cancellationToken).ConfigureAwait(false);
+        if (count is 0)
+        {
+            return AcuuiLayer.Failure("not found: " + text + notes, ExitCode.CheckFalse);
+        }
+
+        FieldMessage? message = await ReadMessageAsync(locator, cancellationToken).ConfigureAwait(false);
+        string word = message switch
+        {
+            null or { Text: null } => "none",
+            { Text: { } body, Invalid: true } => "error " + PageText.Quote(body, MaxMessageChars),
+            { Text: { } body } => "warning " + PageText.Quote(body, MaxMessageChars),
+        };
+        return new() { Direct = new Answer(word, ExitCode.Ok) };
+    }
+
+    // The message of the first element of a locator; null when the script failed or its
+    // answer is not one. A page that does not answer in time throws the timeout of the
+    // command.
+    private static async Task<FieldMessage?> ReadMessageAsync(
+        ILocator locator,
+        CancellationToken cancellationToken)
+    {
+        string? json;
+        try
+        {
+            json = await PageCall
+                .BoundAsync(
+                    locator.EvaluateAsync<string?>(MessageScript),
+                    PageCall.Bound,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (PlaywrightException)
+        {
+            // A script that failed has no answer; a page that did not answer in time is the
+            // command's timeout, never a miss.
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(json) || json.Length > MaxJson)
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind is not JsonValueKind.Object || !root.TryGetProperty("i", out JsonElement invalid))
+            {
+                return null;
+            }
+
+            bool error = invalid.ValueKind is JsonValueKind.True;
+            string? text = root.TryGetProperty("t", out JsonElement value) && value.ValueKind is JsonValueKind.String
+                ? value.GetString()
+                : null;
+            return new(text, error);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     // The value element of the first element of a selector; null when the script failed or its
     // answer is not one. A page that does not answer in time throws the timeout of the command.
     private static async Task<ValueElement?> ValueAsync(IFrame frame, string selector, CancellationToken cancellationToken)
@@ -913,6 +1066,10 @@ internal static class ScreenField
     // of the one form control among the ones in the element, the number of the shown ones
     // when there are more, and whether the value element is shown.
     private sealed record ValueElement(string State, int Index, int Count, bool Visible);
+
+    // The message of a field or a cell: the text the page names for its element, and whether
+    // the element says that its value is invalid. The text is null when the page names none.
+    private sealed record FieldMessage(string? Text, bool Invalid);
 
     // The place of a column in a grid: its state (missing, pending, flat, hidden, ok), the
     // 1-based place of its header among the cells of the header row, and whether the grid

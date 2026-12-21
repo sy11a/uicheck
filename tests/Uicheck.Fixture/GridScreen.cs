@@ -167,7 +167,8 @@ internal static class GridScreen
         return sb.Append("</colgroup>").ToString();
     }
 
-    // A data row of RgLines: row 2 is the active row with the open editor of Description, row 1 holds RgSplits in Notes.
+    // A data row of RgLines: row 2 is the active row with the open editor of Description (its input carries an error), row 1
+    // holds RgSplits in Notes, row 3 has a warning on Description.
     private static void AppendRow(StringBuilder sb, int row)
     {
         bool active = row is 2;
@@ -177,11 +178,13 @@ internal static class GridScreen
         foreach ((string key, _, string?[] cells) in _columns)
         {
             string id = active ? $" id=\"{GridId}_{key}_cell\"" : string.Empty;
-            sb.Append(CultureInfo.InvariantCulture, $"<td{id} class=\"\" role=\"gridcell\">");
+            // The cell of Description in row 3 carries a warning.
+            string warning = row is 3 && key is "Description" ? " title=\"Description is a duplicate\"" : string.Empty;
+            sb.Append(CultureInfo.InvariantCulture, $"<td{id} class=\"\" role=\"gridcell\"{warning}>");
             if (active && key is "Description")
             {
                 sb.Append(CultureInfo.InvariantCulture, $"<qp-inline-field class=\"inline-editor\" control-id=\"{GridId}_{key}_editor\">")
-                    .Append("<input type=\"text\" value=\"").Append(LabData.Html(cells[row - 1] ?? string.Empty)).Append("\">")
+                    .Append("<input type=\"text\" aria-invalid=\"true\" title=\"Description is too long\" value=\"").Append(LabData.Html(cells[row - 1] ?? string.Empty)).Append("\">")
                     .Append("</qp-inline-field>");
             }
             else if (row is 1 && key is "Notes")

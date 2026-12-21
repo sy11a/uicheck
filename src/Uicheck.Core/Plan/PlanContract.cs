@@ -95,12 +95,12 @@ public static class PlanContract
     // The commands a plan may run (v1). Anything else refuses the whole plan. A dialog step, like
     // a mark, changes only the session's own state: it neither reads nor writes.
     internal static readonly string[] Commands =
-        ["open", "get", "set", "act", "press", "tab", "frame", "dialog", "mark", "net", "errors", "find", "cache", "shot"];
+        ["open", "get", "set", "act", "press", "hover", "tab", "frame", "dialog", "mark", "net", "errors", "find", "cache", "shot"];
 
     // The commands that only read: they alone may wait with within_s. A tab step reads when it
     // switches the current tab; a tab step that opens or closes a tab writes (PlanStep). A frame
     // step reads: it only picks the frame the next steps address.
-    internal static readonly string[] Reads = ["get", "net", "errors", "find", "cache", "tab", "frame"];
+    internal static readonly string[] Reads = ["get", "hover", "net", "errors", "find", "cache", "tab", "frame"];
 
     // The parts of a data key that look like a secret, in lower case.
     internal static readonly string[] SecretParts = ["passw", "secret", "token", "cookie", "apikey"];

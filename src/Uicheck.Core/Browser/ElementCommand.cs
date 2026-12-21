@@ -23,6 +23,7 @@ public abstract class ElementCommand : BrowserCommand
             ["get"] = GetCommand.MaxArgumentCount,
             ["set"] = SetCommand.MaxArgumentCount,
             ["press"] = PressCommand.MaxArgumentCount,
+            ["hover"] = HoverCommand.MaxArgumentCount,
             ["shot"] = ShotCommand.MaxArgumentCount,
         };
 

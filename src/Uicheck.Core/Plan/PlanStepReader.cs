@@ -100,7 +100,7 @@ internal static class PlanStepReader
     {
         (bool addr, bool value, bool glob, bool path, string takes) = step.Command switch
         {
-            "open" or "get" or "act" or "shot" => (true, false, false, false, "addr"),
+            "open" or "get" or "act" or "hover" or "shot" => (true, false, false, false, "addr"),
             "set" => (true, true, false, false, "addr and value"),
             "press" => (step.Addr is not null, true, false, false, "value (the key) and maybe addr"),
             "tab" => (step.Value is "new" or "close", true, false, false, "value t<n>, or new or close with addr"),

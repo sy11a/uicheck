@@ -29,6 +29,22 @@ public sealed class ScreenAddressTests
     }
 
     [Theory]
+    [InlineData("Order.Description@message", null)]
+    [InlineData("Details[3].Quantity@message", 3)]
+    public void Parse_AFieldWithMessage_AsksForTheMessage(string text, int? row)
+    {
+        LayerAddress? address = ScreenAddress.Parse(text);
+
+        Assert.True(address is { Message: true }, text);
+        Assert.Equal(row, address.Row);
+        Assert.DoesNotContain('@', address.Field!);
+    }
+
+    [Theory]
+    [InlineData("Details@message")]
+    [InlineData("Details[3]@message")]
+    [InlineData("Order.Description@value")]
+    [InlineData("Order.Description@message\n")]
     [InlineData("css:#a")]
     [InlineData("role:button[Save]")]
     [InlineData("a b")]

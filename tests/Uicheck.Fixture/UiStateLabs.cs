@@ -61,6 +61,23 @@ internal static class UiStateLabs
         "<ul><li><span>Archive</span></li><li><div>Duplicate</div></li></ul>" +
         "<p id=\"hit\">none</p>" + Script + "</body></html>";
 
+    // The mouse over an element with an id writes the id into #hit; #late gets its title only then.
+    private const string HoverPage =
+        Head + "hover lab</title></head><body><h1>hover lab</h1>" +
+        "<button type=\"button\" id=\"titled\" title=\"Save the document\">Titled</button>" +
+        "<button type=\"button\" id=\"described\" aria-describedby=\"tip-gone tip-blank tip\">Described</button>" +
+        "<button type=\"button\" id=\"both\" title=\"From the title\" aria-describedby=\"tip\">Both</button>" +
+        "<button type=\"button\" id=\"bare\">Bare</button>" +
+        "<button type=\"button\" id=\"dangling\" aria-describedby=\"tip-gone tip-blank\">Dangling</button>" +
+        "<button type=\"button\" id=\"late\">Late</button>" +
+        "<button type=\"button\" id=\"off\" title=\"Not allowed now\" disabled>Off</button>" +
+        "<ul><li class=\"twin\" title=\"First twin\">one</li><li class=\"twin\" title=\"Second twin\">two</li></ul>" +
+        "<div id=\"tip\" hidden>Opens the\n   list</div><div id=\"tip-blank\" hidden> </div>" +
+        "<p id=\"hit\">none</p>" +
+        "<script>document.addEventListener('mouseover',function(e){var t=e.target.closest('button');" +
+        "if(!t){return;}document.getElementById('hit').textContent=t.id;" +
+        "if(t.id==='late'){t.title='Shown on hover';}});</script></body></html>";
+
     // The page of a lab, and true; false for any other request.
     internal static async Task<bool> HandleAsync(HttpContext context)
     {
@@ -77,6 +94,7 @@ internal static class UiStateLabs
             FixtureServer.ToolbarFindPath => ToolbarPage,
             FixtureServer.GridFindPath => GridPage,
             FixtureServer.ValueFindPath => ValuePage,
+            FixtureServer.HoverPath => HoverPage,
             _ => null,
         };
         if (page is null)

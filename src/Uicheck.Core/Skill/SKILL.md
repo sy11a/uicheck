@@ -22,6 +22,7 @@ the core carries a read: `@count`, `@box`, `@style:p1,p2`; unknown: `bad suffix`
   the click may have been delivered, read the page first
 - `press <key> [<addr>]` -> `pressed <key> on ...`; a check write
   unless `"effect": "read"`
+- `hover <addr>` -> `hovered <addr>; tooltip p"..."|no tooltip`
 - `menu 'a > b > c'` -> `menu path ok (3)`; stopped: exit 1
 - `dialog accept [<text>]|dismiss` arms the next dialog; unarmed: dismissed
 - A new tab or popup ends an answer `; opened tab t2 <url>`; `tab t2`, `tab new`, `tab close t2`; `tabs` lists
@@ -37,8 +38,7 @@ the core carries a read: `@count`, `@box`, `@style:p1,p2`; unknown: `bad suffix`
 - `find '<text>'` -> `2 matches: button p"Save" e12; ...`; none shown: exit 1, `0 matches: "<text>"`, or
   hidden ones (`0 visible; ...`): act, then ask again
 - `cache` -> `build=p"b7" page=p"b6" stale=yes`; stale is exit 1
-- `shot <addr>` -> `<path> 160x22 tokens=6`; `--context <addr>`: the picture of an ancestor;
-  `--mark` outlines (`... marked <addr>`), the page as it was; `diff-shot <a.png> <b.png>` exit 1 if different
+- `shot <addr>` -> `<path> 160x22 tokens=6`; `diff-shot <a> <b>` exit 1 if different
 - `do '<step>' ...` (one quoted command per step, at most 20) -> the answers in order; a failing
   one ends with `stopped at step 3 of 4` and its exit
 - `plan run <file> [--from <step>]` -> `plan <id>: 6/7 pass 1 fail ...`;
@@ -51,7 +51,7 @@ the core carries a read: `@count`, `@box`, `@style:p1,p2`; unknown: `bad suffix`
 - Only when the operator asks: `park <session> --name <Test>`, `journal export`, `run --screens A,B | --all`. Exit 1
   `stale ...`: give the operator its hints. Never pass `--allow-stale`; never open a trace zip.
   A `run` may make other sessions answer `busy` for a moment.
-- Word counts are strict: `act`/`get`/`shot` take the address alone, `set` the address and value,
+- Word counts are strict: `act`/`get`/`hover`/`shot` take the address alone, `set` the address and value,
   `press` a key and maybe an address.
 - `find '<text>'`/`get` take `--within <s>` (at most 30): a miss retries until <s> is up; the answer
   then ends ` waited-<ms>`; a suffix read never retries.

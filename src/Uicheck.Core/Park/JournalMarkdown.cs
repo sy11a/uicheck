@@ -116,6 +116,7 @@ public static class JournalMarkdown
             "set" => "Writes the value of an element of the page.",
             "act" => "Acts on an element of the page.",
             "press" => "Presses a key or a chord on an element of the page, or on the focused one.",
+            "hover" => "Moves the mouse over an element of the page and reads its tooltip.",
             "tab" => "Switches to a tab, opens a target in a new tab, or closes a tab.",
             "tabs" => "Lists the tabs of the session and names the current one.",
             "frame" => "Makes a frame of the page the current one.",

@@ -25,6 +25,7 @@ public static class JournalPlanBuilder
         ["set"] = (2, 2),
         ["act"] = (1, 1),
         ["press"] = (1, 2),
+        ["hover"] = (1, 1),
         ["tab"] = (1, 2),
         ["frame"] = (1, 1),
         ["dialog"] = (1, 1),

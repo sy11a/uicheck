@@ -41,4 +41,11 @@ public sealed partial class FixtureServer
     /// The page of a lab of items whose text is a text line right under them.
     /// </summary>
     public const string ValueFindPath = "/__find-value";
+
+    /// <summary>
+    /// The page of the hover lab: buttons with a tooltip in the title (#titled), in aria-describedby (#described), in
+    /// both (#both), in neither (#bare, #dangling), one set by the mouse over it (#late), a disabled one (#off) and two
+    /// list items .twin. The mouse over a button writes its id into #hit.
+    /// </summary>
+    public const string HoverPath = "/__hover";
 }

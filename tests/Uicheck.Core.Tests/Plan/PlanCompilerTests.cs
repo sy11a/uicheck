@@ -242,7 +242,7 @@ public sealed class PlanCompilerTests
     public void Compile_WithinOnAWrite_IsRefused(string cmd, string fields)
     {
         Assert.Equal(
-            "plan refused: step s1: within_s is for reads only (get net errors find cache tab frame)",
+            "plan refused: step s1: within_s is for reads only (get hover net errors find cache tab frame)",
             Refusal(Json(Step("s1", cmd, fields + ",\"expect\":{\"within_s\":1}"))));
     }
 
@@ -280,7 +280,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandOffTheAllowList_IsRefused(string cmd)
     {
         Assert.Equal(
-            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press tab frame dialog mark net errors find cache shot)",
+            "plan refused: step s1: cmd " + cmd + " is not allowed (open get set act press hover tab frame dialog mark net errors find cache shot)",
             Refusal(Json(Step("s1", cmd, ",\"addr\":\"A\""))));
     }
 
@@ -288,7 +288,7 @@ public sealed class PlanCompilerTests
     public void Compile_CommandThatIsNoWord_IsNotShown()
     {
         Assert.Equal(
-            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press tab frame dialog mark net errors find cache shot)",
+            "plan refused: step s1: cmd (not shown) is not allowed (open get set act press hover tab frame dialog mark net errors find cache shot)",
             Refusal(Json(Step("s1", "Zq9 planted"))));
     }
 
@@ -349,7 +349,7 @@ public sealed class PlanCompilerTests
     public void Compile_ADialogStepWithAnExpectation_IsRefused()
     {
         Assert.Equal(
-            "plan refused: step s1: within_s is for reads only (get net errors find cache tab frame)",
+            "plan refused: step s1: within_s is for reads only (get hover net errors find cache tab frame)",
             Refusal(Json(Step("s1", "dialog", ",\"value\":\"accept\",\"expect\":{\"within_s\":1}"))));
         Assert.StartsWith(
             "plan refused: step s1 expect",

@@ -281,6 +281,7 @@ internal static partial class Program
             ("set", "Writes the value of an element of the page.", true, false),
             ("act", "Acts on an element of the page.", true, false),
             ("press", "Presses a key or a chord on an element of the page, or on the focused one.", true, false),
+            ("hover", "Moves the mouse over an element of the page and reads its tooltip: hovered <addr>; tooltip p\"<text>\"|no tooltip.", true, false),
             ("tab", "Switches to a tab, opens a target in a new tab, or closes a tab.", true, false),
             ("tabs", "Lists the tabs of the session and names the current one.", false, false),
             ("frame", "Makes a frame of the page the current one: top, #<id> or a frame name.", true, false),

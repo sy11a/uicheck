@@ -295,12 +295,12 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
         if (address.Row is { } row)
         {
             return await ScreenField
-                .CellAsync(frame, command, text, address.View, row, address.Field, wrapper, _candidates, cancellationToken)
+                .CellAsync(frame, command, text, address.View, row, address.Field, address.Message, wrapper, _candidates, cancellationToken)
                 .ConfigureAwait(false);
         }
 
         return await ScreenField
-            .FieldAsync(frame, command, text, address.View, address.Field, wrapper, cancellationToken)
+            .FieldAsync(frame, command, text, address.View, address.Field, address.Message, wrapper, cancellationToken)
             .ConfigureAwait(false);
     }
 

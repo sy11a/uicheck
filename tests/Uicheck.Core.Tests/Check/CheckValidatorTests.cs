@@ -58,7 +58,7 @@ public sealed class CheckValidatorTests
     {
         string json = Doc("\"verify\":[" + Route("s2", "field", step) + "]");
 
-        Assert.Equal("check refused: verify 1: step v1 is not a read (get net errors find cache tab frame)", Refusal(json));
+        Assert.Equal("check refused: verify 1: step v1 is not a read (get hover net errors find cache tab frame)", Refusal(json));
     }
 
     // A write anywhere in a route refuses it, also behind a read.
@@ -67,7 +67,7 @@ public sealed class CheckValidatorTests
     {
         string json = Doc("\"verify\":[" + Route("s2", "field", RouteRead() + "," + Act("v2")) + "]");
 
-        Assert.Equal("check refused: verify 1: step v2 is not a read (get net errors find cache tab frame)", Refusal(json));
+        Assert.Equal("check refused: verify 1: step v2 is not a read (get hover net errors find cache tab frame)", Refusal(json));
     }
 
     // A route whose steps hold no expectation (any exit 0 agrees), only an exit, or compare only errors or cache says

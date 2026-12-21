@@ -28,6 +28,7 @@ public static class BrowserRegistration
             new SetCommand(browser),
             new ActCommand(browser),
             new PressCommand(browser),
+            new HoverCommand(browser),
             new TabCommand(browser),
             new TabsCommand(browser),
             new FrameCommand(browser),

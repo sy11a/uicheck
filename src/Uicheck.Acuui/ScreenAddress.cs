@@ -443,7 +443,9 @@ internal static partial class ScreenAddress
 
     /// <summary>
     /// Parses an address of the layer: <c>View.Field</c>, <c>View[row].Field</c> or a bare
-    /// word.
+    /// word, each with the read of the message of the field after it when the address asks
+    /// for one (<c>View.Field@message</c>, <c>View[row].Field@message</c>). The read rides
+    /// a field only: a bare word never takes it.
     /// </summary>
     /// <param name="text">The address as the agent typed it.</param>
     /// <returns>The address, or null when the text is not one of the layer.</returns>
@@ -464,9 +466,10 @@ internal static partial class ScreenAddress
         Group rowGroup = match.Groups["row"];
         Group fieldGroup = match.Groups["field"];
         string? field = fieldGroup.Success ? fieldGroup.Value : null;
+        bool message = fieldGroup.Success && match.Groups["read"].Success;
         if (!rowGroup.Success)
         {
-            return new(View: view, Row: null, Field: field);
+            return new(View: view, Row: null, Field: field, Message: message);
         }
 
         if (field is null
@@ -480,7 +483,7 @@ internal static partial class ScreenAddress
             return null;
         }
 
-        return new(view, row, field);
+        return new(view, row, field, message);
     }
 
     // The patterns end with \z: a $ would let a trailing line feed through.
@@ -494,7 +497,7 @@ internal static partial class ScreenAddress
     private static partial Regex SafeActionNamePattern { get; }
 
     [GeneratedRegex(
-        @"^(?<view>[A-Za-z][A-Za-z0-9_]{0,127})(?:\[(?<row>[0-9]{1,9})\])?(?:\.(?<field>[A-Za-z][A-Za-z0-9_]{0,127}))?\z",
+        @"^(?<view>[A-Za-z][A-Za-z0-9_]{0,127})(?:\[(?<row>[0-9]{1,9})\])?(?:\.(?<field>[A-Za-z][A-Za-z0-9_]{0,127})(?<read>@message)?)?\z",
         RegexOptions.CultureInvariant,
         TimeoutMilliseconds)]
     private static partial Regex AddressPattern { get; }
