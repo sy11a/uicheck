@@ -213,7 +213,7 @@ internal sealed class ScreenWrapper
                 continue;
             }
 
-            actions.Add(new(id, Text(item, "actionName"), Text(item, "displayName")));
+            actions.Add(new(id, Text(item, "actionName"), Text(item, "displayName"), Text(item, "parentActionName")));
         }
 
         return actions;

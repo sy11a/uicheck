@@ -102,14 +102,23 @@ internal static class ScreenTabs
         // The visible toolbar button of the action, else the element of its id; with
         // neither on the page yet, the first of them stays, and the wait of the command answers.
         List<string> selectors = [];
+        List<string> elements = [];
         if (ScreenAddress.IsSafeActionName(action.ActionName))
         {
             selectors.Add(ScreenAddress.CommandSelector(action.ActionName!));
+            elements.Add(ScreenAddress.CommandElementSelector(action.ActionName!));
         }
 
         if (ScreenAddress.IsSafeId(action.Id))
         {
             selectors.Add("#" + action.Id);
+            elements.Add("#" + action.Id);
+        }
+
+        // None of them shown, and a hidden one in a closed menu: the menu opens and its item is clicked.
+        if (await ToolbarMenu.ActAsync(frame, text, elements, cancellationToken).ConfigureAwait(false) is { } through)
+        {
+            return through;
         }
 
         foreach (string candidate in selectors)

@@ -62,7 +62,8 @@ internal static partial class MapFormat
     /// <summary>
     /// The full map: one line per field <c>&lt;view&gt;.&lt;fieldName&gt; &lt;id&gt; p"&lt;label&gt;"</c>,
     /// then one line of the actions when there are any: their action names (the id of an
-    /// action without a safe one), the words <c>act</c> takes.
+    /// action without a safe one), the words <c>act</c> takes, each followed by <c>(menu)</c> when
+    /// the action sits in the menu of another one.
     /// </summary>
     /// <param name="wrapper">The wrapper of the screen.</param>
     /// <returns>The lines of the map.</returns>
@@ -88,7 +89,8 @@ internal static partial class MapFormat
             }
         }
 
-        // The actions by the name act takes: the action name, else the id. A name is listed once.
+        // The actions by the name act takes: the action name, else the id. A name is listed once;
+        // an action that sits in the menu of another one is marked (menu).
         StringBuilder actions = new();
         HashSet<string> listed = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (WrapperAction action in wrapper.Actions)
@@ -96,6 +98,10 @@ internal static partial class MapFormat
             if (ActName(action) is { } name && listed.Add(name))
             {
                 actions.Append(' ').Append(name);
+                if (!string.IsNullOrEmpty(action.ParentActionName))
+                {
+                    actions.Append(" (menu)");
+                }
             }
         }
 

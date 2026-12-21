@@ -52,7 +52,15 @@ internal static partial class ScreenAddress
     /// </summary>
     /// <param name="actionName">The action name; it must be safe.</param>
     /// <returns>The selector.</returns>
-    public static string CommandSelector(string actionName)
+    public static string CommandSelector(string actionName) => CommandElementSelector(actionName) + ":visible";
+
+    /// <summary>
+    /// The selector of every toolbar element of an action, shown or hidden: <c>[data-cmd="Save"]</c>.
+    /// An item of a closed menu is one of the hidden ones.
+    /// </summary>
+    /// <param name="actionName">The action name; it must be safe.</param>
+    /// <returns>The selector.</returns>
+    public static string CommandElementSelector(string actionName)
     {
         ArgumentNullException.ThrowIfNull(actionName);
         if (!IsSafeActionName(actionName))
@@ -64,7 +72,7 @@ internal static partial class ScreenAddress
         // stands for the rule of a CSS string all the same.
         string value = actionName.Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("\"", "\\\"", StringComparison.Ordinal);
-        return "[data-cmd=\"" + value + "\"]:visible";
+        return "[data-cmd=\"" + value + "\"]";
     }
 
     /// <summary>

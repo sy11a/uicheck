@@ -183,6 +183,41 @@ public sealed class WrapperActionsTests
     public void CommandSelector_AnUnsafeName_Throws(string name)
         => Assert.Throws<ArgumentException>(() => ScreenAddress.CommandSelector(name));
 
+    // The element selector takes the hidden item of a closed menu as well: no :visible.
+    [Theory]
+    [InlineData("Save", "[data-cmd=\"Save\"]")]
+    [InlineData("CopyPaste@SaveTemplate", "[data-cmd=\"CopyPaste@SaveTemplate\"]")]
+    public void CommandElementSelector_IsEveryElementOfTheActionName_ShownOrHidden(string name, string selector)
+        => Assert.Equal(selector, ScreenAddress.CommandElementSelector(name));
+
+    [Fact]
+    public void CommandSelector_IsTheElementSelectorLimitedToTheVisibleOnes()
+        => Assert.Equal(ScreenAddress.CommandElementSelector("putOnHold") + ":visible", ScreenAddress.CommandSelector("putOnHold"));
+
+    [Theory]
+    [InlineData("x\"], body")]
+    [InlineData("a b")]
+    [InlineData("")]
+    public void CommandElementSelector_AnUnsafeName_Throws(string name)
+        => Assert.Throws<ArgumentException>(() => ScreenAddress.CommandElementSelector(name));
+
+    [Fact]
+    public void CommandElementSelector_Null_Throws()
+        => Assert.Throws<ArgumentNullException>(() => ScreenAddress.CommandElementSelector(null!));
+
+    // An item of the menu of another action keeps the id of that action; an action of its own has none.
+    [Fact]
+    public void Parse_AMenuItem_KeepsItsParentActionName_AnActionOfItsOwnHasNone()
+    {
+        ScreenWrapper wrapper = Real();
+
+        Assert.Equal(
+            new WrapperAction("MainToolbarts_CopyPaste@SaveTemplate", "CopyPaste@SaveTemplate", "Save as Template...", "MainToolbarts_CopyPaste"),
+            Assert.Single(wrapper.Actions, a => a.Id is "MainToolbarts_CopyPaste@SaveTemplate"));
+        Assert.Null(Assert.Single(wrapper.Actions, a => a.Id is "MainToolbarts_Save").ParentActionName);
+        Assert.Null(Assert.Single(wrapper.Actions, a => a.Id is "screenConfiguration").ParentActionName);
+    }
+
     // The spill lists the action names act takes (the id of an action without a safe one), each name once, in the
     // order of the wrapper; an action with neither is left out.
     [Fact]
@@ -191,7 +226,7 @@ public sealed class WrapperActionsTests
         IReadOnlyList<string> lines = MapFormat.Lines(Real());
 
         Assert.Equal(
-            "actions: SaveCloseToList CopyPaste@SaveTemplate Save putOnHold refreshList Release Approve archive ArchiveIt"
+            "actions: SaveCloseToList CopyPaste@SaveTemplate (menu) Save putOnHold refreshList Release Approve archive ArchiveIt"
             + " safeId ActionConfigureScreen ActionSelectProject",
             Assert.Single(lines));
     }
@@ -204,5 +239,23 @@ public sealed class WrapperActionsTests
             """{"containers":[],"allActions":[{"id":"t1","actionName":"Save"},{"id":"t2","actionName":"save"}],"actions":[{"id":"go"}]}""")!;
 
         Assert.Equal(["actions: Save go"], MapFormat.Lines(wrapper));
+    }
+
+    // An action in the menu of another one is marked (menu), whether it is named by its action name or by its id;
+    // an empty parentActionName is no menu.
+    [Fact]
+    public void MapLines_AnActionInAMenu_IsMarkedMenu_TheOthersAreNot()
+    {
+        ScreenWrapper wrapper = ScreenWrapper.Parse(
+            """
+            {"containers":[],"allActions":[
+              {"id":"MainToolbarts_Schedule","actionName":"Schedule","displayName":"Schedule"},
+              {"id":"MainToolbarts_ScheduleAdd","actionName":"ScheduleAdd","displayName":"Add","parentActionName":"MainToolbarts_Schedule"},
+              {"id":"ScheduleView","displayName":"View","parentActionName":"MainToolbarts_Schedule"},
+              {"id":"MainToolbarts_Save","actionName":"Save","displayName":"Save","parentActionName":""}
+            ]}
+            """)!;
+
+        Assert.Equal(["actions: Schedule ScheduleAdd (menu) ScheduleView (menu) Save"], MapFormat.Lines(wrapper));
     }
 }

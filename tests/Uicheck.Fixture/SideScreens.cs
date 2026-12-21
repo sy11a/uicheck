@@ -1,7 +1,8 @@
 namespace Uicheck.Fixture;
 
 // The screens served by classes of their own, in front of the server: the loading screens (LoadingScreen, GET only),
-// the screen with real-shaped actions (ToolbarScreen, its page, its wrapper and the POSTs of its toolbar) and the screen
+// the screen with real-shaped actions (ToolbarScreen, its page, its wrapper and the POSTs of its toolbar), the screen
+// with actions in closed toolbar menus (MenuToolbarScreen, its page, its wrapper and the POSTs of its toolbar), the screen
 // with real-shaped tabs and grids (TabScreen, GET only), the screen with real-shaped field controls (FieldValueScreen,
 // GET only) and the screen with the markup of a real grid (GridScreen, GET only).
 internal static class SideScreens
@@ -13,6 +14,11 @@ internal static class SideScreens
         if (ToolbarScreen.Serve(method, path, faults) is { } toolbar)
         {
             return toolbar;
+        }
+
+        if (MenuToolbarScreen.Serve(method, path) is { } menus)
+        {
+            return menus;
         }
 
         if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && TabScreen.Serve(path, faults) is (string page, string type))
