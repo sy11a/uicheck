@@ -143,7 +143,7 @@ internal static class ToolbarMenu
         }
 
         Answer clicked = await ActCommand
-            .ClickAsync(new Address { Locator = item, Logical = text, Concrete = shown, Count = 1 }, cancellationToken)
+            .ClickAsync(new Address { Locator = item, Logical = text, Concrete = shown, Count = 1 }, layer: null, cancellationToken)
             .ConfigureAwait(false);
         return new()
         {

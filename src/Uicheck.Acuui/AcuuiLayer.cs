@@ -937,6 +937,53 @@ public sealed class AcuuiLayer : IHostLayer, ISkillSection, IParkLayer, IPageLis
             : await ScreenField.LabeledAsync(frame, text, wrapper, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<Answer?> StateRefusalAsync(Address address, bool writes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+
+        // The wrapper of the control is read for a field of the form of the layer alone: a
+        // bare word, an action or a cell answers by the state of its own element.
+        if (FieldId(address) is not { } id)
+        {
+            return null;
+        }
+
+        string? word = await ScreenField.WrapperStateAsync(address.Locator, id, cancellationToken).ConfigureAwait(false);
+        return word is null || (word is ScreenField.ReadOnly && !writes)
+            ? null
+            : new Answer(word + ": " + address.Logical, ExitCode.CheckFalse);
+    }
+
+    /// <inheritdoc/>
+    [CLSCompliant(false)]
+    public async Task<Answer?> ValueRefusalAsync(Address address, string value, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+
+        // The options of a dropdown are read for a field of the form of the layer alone.
+        return FieldId(address) is not { } id
+            ? null
+            : await ScreenField.WrapperOptionRefusalAsync(address.Locator, id, value, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The id of the field a resolved address names: the id the concrete selector carries (the
+    // wrapper of the control, or the control itself), when the address names a field of the
+    // form; null for a cell, an action, a bare word or any address of the core.
+    private static string? FieldId(Address address)
+    {
+        if (ScreenAddress.Parse(address.Logical) is not { Row: null, Field: not null })
+        {
+            return null;
+        }
+
+        // The selector names the id first: the id runs from the mark of an id to the first
+        // mark that follows it (the separator of the value element, the suffix of a read).
+        Match match = Regex.Match(address.Concrete, "^#(?<id>[^\\[\\] .>:]+)", RegexOptions.CultureInvariant, _hashTimeout);
+        return match.Success && ScreenAddress.IsSafeId(match.Groups[1].Value) ? match.Groups[1].Value : null;
+    }
+
     // The wrapper of a screen through the context of the page: the login cookies apply.
     private static async Task<ScreenWrapper?> FetchAsync(IBrowserContext context, Uri url)
     {

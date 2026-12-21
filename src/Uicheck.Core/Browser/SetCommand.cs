@@ -60,18 +60,26 @@ public sealed class SetCommand : ElementCommand
         string[] args,
         HostSession session,
         CancellationToken cancellationToken) =>
-        await WriteAsync(address, args, cancellationToken).ConfigureAwait(false);
+        await WriteAsync(address, args, session.Context.Options.SiteLayer, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Writes the value into the element of a resolved address and says what was written: the
     /// work of the set command, in a session or on the page of a parked test. A target that is
-    /// there but disabled or read-only answers <c>disabled: addr</c> or <c>read-only: addr</c>.
+    /// there but disabled or read-only answers <c>disabled: addr</c> or <c>read-only: addr</c>;
+    /// so does one whose control wrapper the layer knows to be disabled or read-only, and a
+    /// dropdown of the layer that does not hold the value refuses it before the write.
     /// </summary>
     /// <param name="address">The resolved address of the element.</param>
     /// <param name="args">The arguments of the command: the address, then the value.</param>
+    /// <param name="layer">The layer of the site; null when the site has none.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
     /// <returns>The answer of the set.</returns>
-    public static async Task<Answer> WriteAsync(Address address, IReadOnlyList<string> args, CancellationToken cancellationToken)
+    [CLSCompliant(false)]
+    public static async Task<Answer> WriteAsync(
+        Address address,
+        IReadOnlyList<string> args,
+        ISiteLayer? layer,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(args);
@@ -82,6 +90,22 @@ public sealed class SetCommand : ElementCommand
         if (await ElementState.RefusalAsync(address, writes: true, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
+        }
+
+        if (layer is { } site)
+        {
+            // The wrapper of a control of the layer may hold the disabled state the element
+            // itself does not show, and a dropdown of the layer refuses a value it does not
+            // hold: both before the write, which would run or wait for nothing.
+            if (await site.StateRefusalAsync(address, writes: true, cancellationToken).ConfigureAwait(false) is { } wrapped)
+            {
+                return wrapped;
+            }
+
+            if (await site.ValueRefusalAsync(address, value, cancellationToken).ConfigureAwait(false) is { } noOption)
+            {
+                return noOption;
+            }
         }
 
         string tag = await PageCall

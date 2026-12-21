@@ -285,6 +285,38 @@ public interface ISiteLayer
     }
 
     /// <summary>
+    /// The refusal of the state of the wrapper of a control of the layer: the set and the
+    /// act ask it after the state of the element itself is read, for an element that takes
+    /// input by the words of the driver but whose control the layer knows to be disabled or
+    /// read-only by the state of the wrapper it sits in (the attribute may sit on the
+    /// wrapper of the control or on a container of it, not on the element the address
+    /// resolved to). Null when the layer refuses nothing. A layer without wrappers of its
+    /// own keeps the default: none refused.
+    /// </summary>
+    /// <param name="address">The resolved address of the element.</param>
+    /// <param name="writes">True for a write (the set): a read-only wrapper is refused as well.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the refusal; null when the wrapper takes input.</returns>
+    [CLSCompliant(false)]
+    Task<Answer?> StateRefusalAsync(Address address, bool writes, CancellationToken cancellationToken) =>
+        Task.FromResult<Answer?>(null);
+
+    /// <summary>
+    /// The refusal of a value the field of the layer does not take: the set asks it before
+    /// it writes, after the state of the element is checked. A field the layer knows as a
+    /// dropdown refuses a value the dropdown does not hold, with the values it does hold.
+    /// Null when the layer has nothing against the value. A layer that reads no values of
+    /// its fields keeps the default: none refused.
+    /// </summary>
+    /// <param name="address">The resolved address of the element.</param>
+    /// <param name="value">The value as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <returns>The answer of the refusal; null when the value may be written.</returns>
+    [CLSCompliant(false)]
+    Task<Answer?> ValueRefusalAsync(Address address, string value, CancellationToken cancellationToken) =>
+        Task.FromResult<Answer?>(null);
+
+    /// <summary>
     /// Tells why an address may not be the answer of an ask:
     /// the command <c>uicheck answer</c> asks after the address passed the plan schema's rule.
     /// A layer that knows the shapes of its addresses refuses the others; a layer that does

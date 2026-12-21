@@ -259,7 +259,7 @@ public abstract class ParkedTest : PageTest
                         "set",
                         args,
                         reads: false,
-                        async resolved => await SetCommand.WriteAsync(resolved, args, cancellationToken).ConfigureAwait(false),
+                        async resolved => await SetCommand.WriteAsync(resolved, args, site.Layer, cancellationToken).ConfigureAwait(false),
                         cancellationToken)
                     .ConfigureAwait(false))
             .ConfigureAwait(false);
@@ -284,7 +284,7 @@ public abstract class ParkedTest : PageTest
                     "act",
                     args,
                     reads: false,
-                    async resolved => await ActCommand.ClickAsync(resolved, cancellationToken).ConfigureAwait(false),
+                    async resolved => await ActCommand.ClickAsync(resolved, site.Layer, cancellationToken).ConfigureAwait(false),
                     cancellationToken)
                 .ConfigureAwait(false))
             .ConfigureAwait(false);

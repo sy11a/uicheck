@@ -4,7 +4,8 @@ namespace Uicheck.Fixture;
 // the screen with real-shaped actions (ToolbarScreen, its page, its wrapper and the POSTs of its toolbar), the screen
 // with actions in closed toolbar menus (MenuToolbarScreen, its page, its wrapper and the POSTs of its toolbar), the screen
 // with real-shaped tabs and grids (TabScreen, GET only), the screen with real-shaped field controls (FieldValueScreen,
-// GET only) and the screen with the markup of a real grid (GridScreen, GET only).
+// GET only), the screen whose field wrappers hold a state or options (WrapperStateScreen, GET only) and the screen with
+// the markup of a real grid (GridScreen, GET only).
 internal static class SideScreens
 {
     // The status, the body and the content type of a request, or null when no such screen has the path. The faults are
@@ -30,6 +31,12 @@ internal static class SideScreens
             && FieldValueScreen.Serve(path, faults) is (string fieldPage, string fieldType))
         {
             return (200, fieldPage, fieldType);
+        }
+
+        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
+            && WrapperStateScreen.Serve(path) is (string statePage, string stateType))
+        {
+            return (200, statePage, stateType);
         }
 
         if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)

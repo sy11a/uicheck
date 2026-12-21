@@ -701,6 +701,214 @@ internal static class ScreenField
         }
     }
 
+    // The state of the control wrapper of a field, read on the page: a Modern UI control
+    // holds its value in a form control inside the element of the field id, and the disabled
+    // or read-only state may sit on that wrapper or on a container of the control inside it,
+    // not on the form control the address resolved to. The set and the act read it before
+    // they work, so such a control answers at once instead of running into the timeout of
+    // the driver. The page is untrusted: the scripts only read it, and their answers are
+    // capped.
+
+    /// <summary>
+    /// The word of a control whose wrapper says <c>aria-disabled="true"</c>.
+    /// </summary>
+    internal const string Disabled = "disabled";
+
+    /// <summary>
+    /// The word of a control whose wrapper says <c>aria-readonly="true"</c>.
+    /// </summary>
+    internal const string ReadOnly = "read-only";
+
+    // The most form controls of a wrapper whose containers are read, the most containers read
+    // between a form control and its wrapper, the most options of a dropdown the read gives
+    // back and the most characters of one option or of the quoted value.
+    private const int MaxControls = 8;
+    private const int MaxChain = 4;
+    private const int MaxOptions = 24;
+    private const int MaxOptionText = 80;
+
+    // The state the wrapper of the element holds: the word of the wrapper of the field id
+    // (the element itself when it carries the id), then the word of the containers between
+    // each of its form controls and the wrapper, nearest to the control first. Empty when
+    // the wrapper holds no such state; never an answer of the page's own words. The caps of
+    // the read are written into it, as the column script of a grid takes its markers.
+    private const string WrapperStateScriptTemplate = """
+        (element, id) => {
+          const word = e => e.getAttribute('aria-disabled') === 'true' ? 'disabled'
+            : e.getAttribute('aria-readonly') === 'true' ? 'read-only' : null;
+          let wrapper = element.getAttribute('id') === id ? element : null;
+          for (let e = element.parentElement; e && wrapper === null; e = e.parentElement) {
+            if (e.getAttribute('id') === id) {
+              wrapper = e;
+            }
+          }
+          if (!wrapper) {
+            return '';
+          }
+          const own = word(wrapper);
+          if (own) {
+            return own;
+          }
+          const controls = [...wrapper.querySelectorAll('VALUE')].slice(0, CONTROLS);
+          for (const c of controls) {
+            let e = c.parentElement;
+            for (let d = 0; e && e !== wrapper && d < CHAIN; d++, e = e.parentElement) {
+              const w = word(e);
+              if (w) {
+                return w;
+              }
+            }
+          }
+          return '';
+        }
+        """;
+
+    // The state script with the selector of the value elements and the caps written into it.
+    private static readonly string _wrapperStateScript = WrapperStateScriptTemplate
+        .Replace("VALUE", ValueSelector, StringComparison.Ordinal)
+        .Replace("CONTROLS", MaxControls.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+        .Replace("CHAIN", MaxChain.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    // The options of the dropdown the wrapper of the element carries: the text of every
+    // element of the role option inside the wrapper of the field id, in the order of the
+    // page, each trimmed and cut. An empty array when the wrapper carries none. The caps of
+    // the read are written into it.
+    private const string WrapperOptionsScriptTemplate = """
+        (element, id) => {
+          let wrapper = element.getAttribute('id') === id ? element : null;
+          for (let e = element.parentElement; e && wrapper === null; e = e.parentElement) {
+            if (e.getAttribute('id') === id) {
+              wrapper = e;
+            }
+          }
+          if (!wrapper) {
+            return '[]';
+          }
+          const options = [...wrapper.querySelectorAll('[role="option"]')].slice(0, COUNT)
+            .map(o => (o.textContent || '').trim().slice(0, TEXT))
+            .filter(t => t.length > 0);
+          return JSON.stringify(options);
+        }
+        """;
+
+    // The options script with the caps written into it.
+    private static readonly string _wrapperOptionsScript = WrapperOptionsScriptTemplate
+        .Replace("COUNT", MaxOptions.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+        .Replace("TEXT", MaxOptionText.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    /// <summary>
+    /// The word the wrapper of a field's control holds: <see cref="Disabled"/>,
+    /// <see cref="ReadOnly"/>, or null when the wrapper holds none (or the page did not
+    /// answer the read: a read that failed refuses nothing, and the driver keeps its path).
+    /// </summary>
+    /// <param name="locator">The locator of the element the address resolved to.</param>
+    /// <param name="id">The id of the field, which names the wrapper of the control.</param>
+    /// <param name="cancellationToken">The token that stops the read.</param>
+    /// <returns>The word of the wrapper, or null when there is none.</returns>
+    public static async Task<string?> WrapperStateAsync(
+        ILocator locator,
+        string id,
+        CancellationToken cancellationToken)
+    {
+        string? word = await RunStringAsync(locator, _wrapperStateScript, id, cancellationToken).ConfigureAwait(false);
+        return word is Disabled or ReadOnly ? word : null;
+    }
+
+    /// <summary>
+    /// The refusal of a value a dropdown does not hold: the wrapper of the field carries
+    /// elements of the role option, and none of them says the value. Null when the wrapper
+    /// carries no options (the control is no dropdown, or its list is not on the page yet),
+    /// when the value is empty (there is nothing to match), or when an option says it.
+    /// </summary>
+    /// <param name="locator">The locator of the element the address resolved to.</param>
+    /// <param name="id">The id of the field, which names the wrapper of the control.</param>
+    /// <param name="value">The value as the agent typed it.</param>
+    /// <param name="cancellationToken">The token that stops the read.</param>
+    /// <returns>The answer of the refusal, or null when the value may be written.</returns>
+    public static async Task<Answer?> WrapperOptionRefusalAsync(
+        ILocator locator,
+        string id,
+        string value,
+        CancellationToken cancellationToken)
+    {
+        if (value.Trim().Length is 0)
+        {
+            return null;
+        }
+
+        string? json = await RunStringAsync(locator, _wrapperOptionsScript, id, cancellationToken).ConfigureAwait(false);
+        List<string> options = [];
+        if (json is { Length: <= MaxJson })
+        {
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(json);
+                if (document.RootElement.ValueKind is JsonValueKind.Array)
+                {
+                    foreach (JsonElement item in document.RootElement.EnumerateArray())
+                    {
+                        if (item.ValueKind is JsonValueKind.String && item.GetString() is { Length: > 0 } option)
+                        {
+                            options.Add(option);
+                            if (options.Count >= MaxOptions)
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // A stranger's answer: no options are known, and the write goes on.
+            }
+        }
+
+        if (options.Count is 0)
+        {
+            return null;
+        }
+
+        // A dropdown takes the value it shows: the match is the text of an option, whole and
+        // without its case, so a value the agent spelled in another case is not refused.
+        foreach (string option in options)
+        {
+            if (string.Equals(option, value.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+        }
+
+        // The value is one of the agent, the options are text of the page: each is quoted as
+        // it may reach an answer, and the line stays on one line whatever they hold.
+        string line = "no option: " + PageText.QuoteOwn(value, MaxOptionText)
+            + "; options: " + string.Join(", ", options.Select(o => PageText.Quote(o, MaxOptionText)));
+        return new Answer(line, ExitCode.CheckFalse);
+    }
+
+    // Runs a script of the layer on the first element of a locator; null when the script
+    // failed. A page that did not answer in time is the command's timeout, never a miss.
+    private static async Task<string?> RunStringAsync(
+        ILocator locator,
+        string script,
+        string id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await PageCall
+                .BoundAsync(
+                    locator.EvaluateAsync<string>(script, id),
+                    PageCall.Bound,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (PlaywrightException)
+        {
+            return null;
+        }
+    }
+
     // The value element of an element: its state (missing, self, one, many, none), the place
     // of the one form control among the ones in the element, the number of the shown ones
     // when there are more, and whether the value element is shown.
