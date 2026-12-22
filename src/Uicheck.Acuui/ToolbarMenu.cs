@@ -6,9 +6,10 @@ using Uicheck.Core.Output;
 namespace Uicheck.Acuui;
 
 /// <summary>
-/// The act on an action whose toolbar element sits hidden in a closed menu: the button that owns
-/// the menu is clicked, the item is waited for and clicked. The button is found from the DOM
-/// around the item alone, the same way for every menu of every screen.
+/// The act on an action whose toolbar element sits hidden in a closed menu or is made when the
+/// menu opens: the button that owns the menu is clicked, the item is waited for and clicked. The
+/// button is the hidden item's opener found from the DOM around it, or else the parent action
+/// element when the action has a parent action.
 /// </summary>
 internal static class ToolbarMenu
 {
@@ -37,26 +38,42 @@ internal static class ToolbarMenu
         + "const popup=near.filter(c=>{const h=c.getAttribute('aria-haspopup');return h!==null&&h!=='false';});"
         + "return popup.length===1?popup[0]:null;}";
 
-    // The name of the button: its aria-label, else its title, else its text. Page text.
+    // The name of the button: its aria-label, else its title, else the text of its tooltip
+    // content, else its text without the menu items that carry a non-empty data-cmd attribute.
+    // Page text; whitespace is left as it is and the quote collapses it.
     private const string LabelScript =
-        "e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||e.textContent||'').trim()";
+        "e=>{const aria=e.getAttribute('aria-label');if(aria){return aria;}"
+        + "const title=e.getAttribute('title');if(title){return title;}"
+        + "for(const tip of e.querySelectorAll('.tooltip-content')){"
+        + "const text=tip.textContent||'';if(text.trim()){return text;}}"
+        + "const copy=e.cloneNode(true);"
+        + "for(const item of copy.querySelectorAll('[data-cmd]')){"
+        + "if(item.getAttribute('data-cmd')){item.remove();}}"
+        + "return copy.textContent||'';}";
 
     /// <summary>
-    /// Acts on an action through its closed menu: when no element of the action is shown and a
-    /// hidden one sits in a menu whose button is found, the button is clicked, the item is waited
-    /// for and clicked. Null when this is not such a case: an element of the action is shown, none
-    /// is on the page, or no button owns the menu; the address is resolved as before then.
+    /// Acts on an action through its menu: when no element of the action is shown and a hidden
+    /// one sits in a menu whose button is found, the button is clicked, the item is waited for
+    /// and clicked. When the action has a parent action and no element of it is shown, either no
+    /// element is on the page yet or a hidden element has no button found, the parent element is
+    /// clicked and the item is waited for and clicked. Null when this is not such a case: an
+    /// element of the action is shown, or no button opens the menu; the address is resolved as
+    /// before then.
     /// </summary>
     /// <param name="frame">The frame of the screen.</param>
     /// <param name="text">The address as the agent typed it.</param>
     /// <param name="selectors">The selectors of the elements of the action, shown or hidden, in their order.</param>
+    /// <param name="parentActionName">The id of the parent action whose menu holds the action; null when it has none.</param>
     /// <param name="cancellationToken">The token that stops the command.</param>
+    /// <param name="parentCommandName">The command name of the parent action, the value of its data-cmd attribute; null when it is unknown.</param>
     /// <returns>The answer of the act, or null.</returns>
     public static async Task<AddressResolution?> ActAsync(
         IFrame frame,
         string text,
         IReadOnlyList<string> selectors,
-        CancellationToken cancellationToken)
+        string? parentActionName,
+        CancellationToken cancellationToken,
+        string? parentCommandName = null)
     {
         List<string> hidden = [];
         foreach (string selector in selectors)
@@ -99,7 +116,122 @@ internal static class ToolbarMenu
             }
         }
 
+        if (string.IsNullOrEmpty(parentActionName) || selectors.Count is 0)
+        {
+            return null;
+        }
+
+        return await ThroughParentAsync(frame, text, selectors, parentActionName, parentCommandName, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // The button that owns the menu of the action, named by the parent action of the wrapper:
+    // the shown parent element is clicked, the first visible copy of the action is waited for
+    // and clicked. Null when no parent element is shown.
+    private static async Task<AddressResolution?> ThroughParentAsync(
+        IFrame frame,
+        string text,
+        IReadOnlyList<string> selectors,
+        string parentActionName,
+        string? parentCommandName,
+        CancellationToken cancellationToken)
+    {
+        List<string> parents = [];
+        if (ScreenAddress.IsSafeId(parentActionName))
+        {
+            parents.Add("#" + parentActionName);
+        }
+
+        if (ScreenAddress.IsSafeActionName(parentCommandName))
+        {
+            parents.Add(ScreenAddress.CommandElementSelector(parentCommandName!));
+        }
+
+        foreach (string parent in parents)
+        {
+            ILocator opener = frame.Locator(parent + ":visible");
+            int visible = await PageCall
+                .BoundAsync(opener.CountAsync(), PageCall.Bound, cancellationToken)
+                .ConfigureAwait(false);
+            if (visible is 0)
+            {
+                continue;
+            }
+
+            return await ThroughParentOpenerAsync(frame, text, selectors, opener.First, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         return null;
+    }
+
+    // Opens the menu with the shown parent opener, waits for the first visible copy of the
+    // action and clicks it.
+    private static async Task<AddressResolution> ThroughParentOpenerAsync(
+        IFrame frame,
+        string text,
+        IReadOnlyList<string> selectors,
+        ILocator opener,
+        CancellationToken cancellationToken)
+    {
+        string label = await PageCall
+            .BoundAsync(opener.EvaluateAsync<string>(LabelScript), PageCall.Bound, cancellationToken)
+            .ConfigureAwait(false);
+        string menu = PageText.Quote(label);
+        string missing = "not found: " + text + " (menu " + menu + " did not show it)";
+        ILocator? item = null;
+        string? shown = null;
+        try
+        {
+            await PageCall
+                .BoundAsync(
+                    opener.ClickAsync(new LocatorClickOptions { Timeout = (float)_openClick.TotalMilliseconds }),
+                    _openClick + PageCall.Bound,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            long start = TimeProvider.System.GetTimestamp();
+            while (item is null && TimeProvider.System.GetElapsedTime(start) < _menuWait)
+            {
+                foreach (string selector in selectors)
+                {
+                    ILocator visible = frame.Locator(selector + ":visible");
+                    int count = await PageCall
+                        .BoundAsync(visible.CountAsync(), PageCall.Bound, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (count > 0)
+                    {
+                        item = visible.First;
+                        shown = selector + ":visible";
+                        break;
+                    }
+                }
+
+                if (item is null)
+                {
+                    await Task.Delay(AcuuiLayer.ReadyRetry, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is TimeoutException or PlaywrightException)
+        {
+            // The button did not take the click, or the menu did not show the item in time.
+            return AcuuiLayer.Failure(missing, ExitCode.CheckFalse);
+        }
+
+        if (item is null || shown is null)
+        {
+            return AcuuiLayer.Failure(missing, ExitCode.CheckFalse);
+        }
+
+        Answer clicked = await ActCommand
+            .ClickAsync(new Address { Locator = item, Logical = text, Concrete = shown, Count = 1 }, layer: null, cancellationToken)
+            .ConfigureAwait(false);
+        return new()
+        {
+            Direct = clicked.Code is ExitCode.Ok
+                ? clicked with { Line = clicked.Line + " (via menu " + menu + ")" }
+                : clicked,
+        };
     }
 
     // Opens the menu with its button, waits for the item and clicks it.

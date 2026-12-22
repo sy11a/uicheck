@@ -115,8 +115,8 @@ internal static class ScreenTabs
             elements.Add("#" + action.Id);
         }
 
-        // None of them shown, and a hidden one in a closed menu: the menu opens and its item is clicked.
-        if (await ToolbarMenu.ActAsync(frame, text, elements, cancellationToken).ConfigureAwait(false) is { } through)
+        // None shown, and a hidden item or one made on opening the menu: the menu opens and it is clicked.
+        if (await ToolbarMenu.ActAsync(frame, text, elements, action.ParentActionName, cancellationToken, ParentCommandName(wrapper, action)).ConfigureAwait(false) is { } through)
         {
             return through;
         }
@@ -133,6 +133,16 @@ internal static class ScreenTabs
 
         string concrete = selectors[0];
         return AcuuiLayer.Ok(frame.Locator(concrete), text, concrete, 0);
+    }
+
+    // The command name of the parent action of an action: its action name, the value of the
+    // data-cmd attribute of its element; null when the action has no parent or the wrapper has
+    // no action with the parent id.
+    private static string? ParentCommandName(ScreenWrapper wrapper, WrapperAction action)
+    {
+        return action.ParentActionName is { } parentId
+            ? wrapper.Actions.FirstOrDefault(a => string.Equals(a.Id, parentId, StringComparison.Ordinal))?.ActionName
+            : null;
     }
 
     // The word that opens a tab with act: the id without its tab prefix (tab-Shipping is
