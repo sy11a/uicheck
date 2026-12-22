@@ -928,11 +928,15 @@ it, cut to 512 characters; `aria-invalid="true"` makes the message an error. A f
 (`@message is a read: it answers get only: <addr>`, exit 2). The answer is no quote alone, so `value`, `not` and
 `num` of a plan do not compare it.
 
-**An action in a closed menu.** `act <action>` whose toolbar element is hidden in a closed menu clicks the button
-that owns the menu, then the item, and answers `clicked <action> (via menu p"<button>")`. A menu that does not show
-the item within 3 s of that click answers `not found: <action> (menu p"<button>" did not show it)` (exit 1). A
-hidden item that no button owns keeps the plain `not found: <action>`. `map` marks an action that sits in the menu
-of another one with ` (menu)`.
+**An action in a closed or made-on-click menu.** `act <action>` whose toolbar element is hidden in a closed menu
+clicks the button that owns the menu, then the item, and answers `clicked <action> (via menu p"<button>")`. A
+toolbar item that exists only after its menu is opened (the 2026 R2 toolbar: the wrapper names the parent action in
+`parentActionName`) is reached the same way: the parent action's element is clicked, the item is waited for and
+clicked, and the answer names the menu in the same form. The button name is its `aria-label`, else its `title`, else
+the text of its `tooltip-content` element, else its text without the menu items; the quote trims and collapses
+spaces. A menu that does not show the item within 3 s of that click answers `not found: <action> (menu p"<button>"
+did not show it)` (exit 1). A hidden item that no button owns, or an action whose parent element is not shown,
+keeps the plain `not found: <action>`. `map` marks an action that sits in the menu of another one with ` (menu)`.
 
 ### `shot`
 
