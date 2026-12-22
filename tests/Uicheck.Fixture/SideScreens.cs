@@ -5,8 +5,8 @@ namespace Uicheck.Fixture;
 // with actions in closed toolbar menus (MenuToolbarScreen, its page, its wrapper and the POSTs of its toolbar), the screen
 // with real-shaped tabs and grids (TabScreen, GET only), the screen with real-shaped field controls (FieldValueScreen,
 // GET only), the screen whose field wrappers hold a state or options (WrapperStateScreen, GET only), the screen whose
-// fields carry validation messages (MessageScreen, GET only) and the screen with
-// the markup of a real grid (GridScreen, GET only).
+// fields carry validation messages (MessageScreen, GET only), the screen whose header container has no graph view
+// (HeaderScreen, GET only) and the screen with the markup of a real grid (GridScreen, GET only).
 internal static class SideScreens
 {
     // The status, the body and the content type of a request, or null when no such screen has the path. The faults are
@@ -34,22 +34,9 @@ internal static class SideScreens
             return (200, fieldPage, fieldType);
         }
 
-        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
-            && WrapperStateScreen.Serve(path) is (string statePage, string stateType))
+        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && ServeForm(path) is (string formPage, string formType))
         {
-            return (200, statePage, stateType);
-        }
-
-        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
-            && MessageScreen.Serve(path) is (string messagePage, string messageType))
-        {
-            return (200, messagePage, messageType);
-        }
-
-        if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
-            && GridScreen.Serve(path) is (string gridPage, string gridType))
-        {
-            return (200, gridPage, gridType);
+            return (200, formPage, formType);
         }
 
         return string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
@@ -57,4 +44,8 @@ internal static class SideScreens
             ? (200, body, contentType)
             : null;
     }
+
+    // The page or the wrapper of the screens that are forms of their own, or null.
+    private static (string Body, string ContentType)? ServeForm(string path) =>
+        WrapperStateScreen.Serve(path) ?? MessageScreen.Serve(path) ?? HeaderScreen.Serve(path) ?? GridScreen.Serve(path);
 }

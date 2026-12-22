@@ -114,6 +114,97 @@ public sealed class MapFormatTests
         Assert.Equal("S: 1 views, 1 fields; top: Good(1)", MapFormat.Summary("S", wrapper));
     }
 
+    [Fact]
+    public void Lines_AContainerWithoutAGraphView_ListsItsFieldsUnderTheirViewName()
+    {
+        ScreenWrapper wrapper = ScreenWrapper.Parse(
+            """
+            {"containers":[
+              {"id":"fsHeader","graphView":null,"fields":[
+                {"id":"edSchedule-ScheduleID","fieldName":"ScheduleID","viewName":"Schedule","displayName":"Schedule ID"},
+                {"id":"edSchedule-Active","fieldName":"Active","viewName":"Schedule","displayName":"Active"}]},
+              {"id":"grid","graphView":"Details","fields":[
+                {"id":"e1","fieldName":"RefNbr","viewName":"Details","displayName":"Ref"}]}]}
+            """)!;
+
+        IReadOnlyList<string> lines = MapFormat.Lines(wrapper);
+
+        Assert.Equal(
+            [
+                "Schedule.ScheduleID edSchedule-ScheduleID p\"Schedule ID\"",
+                "Schedule.Active edSchedule-Active p\"Active\"",
+                "Details.RefNbr e1 p\"Ref\"",
+            ],
+            lines);
+        Assert.Equal("S: 2 views, 3 fields; top: Schedule(2) Details(1)", MapFormat.Summary("S", wrapper));
+    }
+
+    [Fact]
+    public void Summary_FieldsOfOneViewFromBothKindsOfContainer_AreOneView()
+    {
+        ScreenWrapper wrapper = ScreenWrapper.Parse(
+            """
+            {"containers":[
+              {"id":"c1","graphView":"Schedule","fields":[{"id":"e1","fieldName":"A","displayName":"a"}]},
+              {"id":"c2","fields":[
+                {"id":"e2","fieldName":"B","viewName":"Schedule","displayName":"b"},
+                {"id":"e3","fieldName":"C","viewName":"Other","displayName":"c"}]}]}
+            """)!;
+
+        Assert.Equal("S: 2 views, 3 fields; top: Schedule(2) Other(1)", MapFormat.Summary("S", wrapper));
+    }
+
+    [Fact]
+    public void Lines_ASafeGraphView_WinsOverTheViewNameOfTheField()
+    {
+        ScreenWrapper wrapper = ScreenWrapper.Parse(
+            """
+            {"containers":[{"id":"c","graphView":"Order","fields":[
+              {"id":"edOrder-Status","fieldName":"Status","viewName":"Other","displayName":"Status"}]}]}
+            """)!;
+
+        Assert.Equal("Order.Status edOrder-Status p\"Status\"", Assert.Single(MapFormat.Lines(wrapper)));
+        Assert.Equal("S: 1 views, 1 fields; top: Order(1)", MapFormat.Summary("S", wrapper));
+    }
+
+    [Theory]
+    [InlineData("null", "null")]
+    [InlineData("null", "\"\"")]
+    [InlineData("\"\"", "null")]
+    [InlineData("\"Bad View\"", "\"Worse View\"")]
+    public void Lines_NeitherASafeGraphViewNorASafeViewName_DropsTheContainer(string graphView, string viewName)
+    {
+        ScreenWrapper wrapper = ScreenWrapper.Parse(
+            $$"""
+            {"containers":[{"id":"c","graphView":{{graphView}},"fields":[
+              {"id":"e1","fieldName":"F","viewName":{{viewName}},"displayName":"x"}]}]}
+            """)!;
+
+        Assert.Empty(MapFormat.Lines(wrapper));
+        Assert.Equal("S: 0 views, 0 fields", MapFormat.Summary("S", wrapper));
+    }
+
+    // The values are JSON: the escapes reach the layer as the characters they name.
+    [Theory]
+    [InlineData("\"\"")]
+    [InlineData("\"Sched\\nule\"")]
+    [InlineData("\"Schedule\\n\"")]
+    [InlineData("\"Sched\\u0007ule\"")]
+    [InlineData("\"Sched\\u200bule\"")]
+    [InlineData("7")]
+    public void Lines_AnUnsafeViewName_LeavesTheFieldOut(string viewName)
+    {
+        ScreenWrapper wrapper = ScreenWrapper.Parse(
+            $$"""
+            {"containers":[{"id":"c","graphView":null,"fields":[
+              {"id":"e1","fieldName":"Hostile","viewName":{{viewName}},"displayName":"x"},
+              {"id":"e2","fieldName":"Ok","viewName":"Schedule","displayName":"ok"}]}]}
+            """)!;
+
+        Assert.Equal(["Schedule.Ok e2 p\"ok\""], MapFormat.Lines(wrapper));
+        Assert.Equal("S: 1 views, 1 fields; top: Schedule(1)", MapFormat.Summary("S", wrapper));
+    }
+
     // The net routes that end the spill of a map.
     [Fact]
     public void Routes_ASiteInAVirtualDirectory_GivesTheThreeLines()

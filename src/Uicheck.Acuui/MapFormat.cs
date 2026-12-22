@@ -74,16 +74,11 @@ internal static partial class MapFormat
         List<string> lines = [];
         foreach (WrapperContainer container in wrapper.Containers)
         {
-            if (!IsSafeName(container.GraphView))
-            {
-                continue;
-            }
-
             foreach (WrapperField field in container.Fields)
             {
-                if (IsShown(field))
+                if (IsShown(field) && ViewName(container, field) is { } view)
                 {
-                    lines.Add(container.GraphView + "." + field.FieldName + " " + field.Id + " "
+                    lines.Add(view + "." + field.FieldName + " " + field.Id + " "
                         + PageText.Quote(field.DisplayName));
                 }
             }
@@ -166,32 +161,40 @@ internal static partial class MapFormat
         Dictionary<string, int> index = [with(StringComparer.Ordinal)];
         foreach (WrapperContainer container in wrapper.Containers)
         {
-            if (container.GraphView is not { } view || !IsSafeName(view))
-            {
-                continue;
-            }
-
-            int count = 0;
             foreach (WrapperField field in container.Fields)
             {
-                if (IsShown(field))
+                if (!IsShown(field) || ViewName(container, field) is not { } view)
                 {
-                    count++;
+                    continue;
                 }
-            }
 
-            if (index.TryGetValue(view, out int at))
-            {
-                views[at] = (view, views[at].Count + count);
-            }
-            else
-            {
-                index[view] = views.Count;
-                views.Add((view, count));
+                if (index.TryGetValue(view, out int at))
+                {
+                    views[at] = (view, views[at].Count + 1);
+                }
+                else
+                {
+                    index[view] = views.Count;
+                    views.Add((view, 1));
+                }
             }
         }
 
         return views;
+    }
+
+    // The view a field is listed under: the view of its container, else the view the
+    // field itself names — a header container from the site has no graph view of its
+    // own, and its fields reach the layer through their view name. Null when neither
+    // name is safe.
+    private static string? ViewName(WrapperContainer container, WrapperField field)
+    {
+        if (IsSafeName(container.GraphView))
+        {
+            return container.GraphView;
+        }
+
+        return IsSafeName(field.ViewName) ? field.ViewName : null;
     }
 
     // The name act takes for an action: its action name, else its id; null when neither is safe.

@@ -23,6 +23,16 @@ public sealed partial class AcuuiMapTests(LoggedInAcuuiLab fixture) : IClassFixt
         Assert.Equal("SO301000: 2 views, 17 fields; top: Order(10) Details(7)", reply.Line);
     }
 
+    // The header container of this screen has no graph view: its fields come under the view they name.
+    [Fact]
+    public async Task Map_AHeaderWithoutAGraphView_CountsItsFieldsUnderTheirViewAsync()
+    {
+        HostReply reply = await _lab.AskAsync("m-header", "map", "HD301000");
+
+        Assert.Equal(0, reply.Code);
+        Assert.Equal("HD301000: 2 views, 4 fields; top: Schedule(3) Details(1)", reply.Line);
+    }
+
     [Fact]
     public async Task Map_OnAScreenPage_AnswersTheSameSummaryAsync()
     {
