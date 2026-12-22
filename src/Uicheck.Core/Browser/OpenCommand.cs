@@ -89,7 +89,7 @@ public sealed class OpenCommand : BrowserCommand
                 .ConfigureAwait(false);
 
         // The frame the open took for the tab (a shell the layer framed) is not the frame the
-        // references of the last find or tree came from: none of them is read in it.
+        // references of the finds and trees of the page came from: none of them is read in it.
         if (framing?.Tabs.FrameOf(framing.Tab) is not null)
         {
             session.ResetRefs();
@@ -100,7 +100,7 @@ public sealed class OpenCommand : BrowserCommand
 
     // An open starts the current tab at the main frame of its page, before the page goes: no
     // event of the page sets the frame, so after the open the tab is at its top whatever the
-    // order of the events. The references of the last find or tree in the frame it left name
+    // order of the events. The references of the finds and trees of the page in the frame it left name
     // nothing in the top document: they go.
     private static Action TopOf(HostSession session) => () => Top(session);
 

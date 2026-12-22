@@ -9,8 +9,8 @@ Single-quote any argument with a space or `[ ] * ? & ;`.
 Exit 0 ok, 1 check false, 2 usage, 3 down, 4 timeout. Sessions live until `stop`.
 
 ## Addresses
-`'role:button[name="Save"]'`, `testid:<id>`, `css:<selector>`, `ref:e12`. Refs exist only after a `find` (or
-`tree`) in the same session. Never guess a ref.
+`'role:button[name="Save"]'`, `testid:<id>`, `css:<selector>`, `ref:e12`. Refs live until the page navigates;
+never guess a ref.
 One `css:` per list (`'css:.a, .b'`); a refused selector: `bad selector: <addr>` (exit 2). A `get` address of
 the core carries a read: `@count`, `@box`, `@style:p1,p2`; unknown: `bad suffix`.
 

@@ -33,7 +33,7 @@ public sealed class SessionBrowser : ISessionBrowser
         {
             Layer = () => session.Context.Options.SiteLayer as IPageListener,
             Mark = () => session.Mark,
-            Navigated = (tab, url, sequence) => Navigated(tab, url, sequence),
+            Navigated = (tab, url, sequence, newDocument) => Navigated(tab, url, sequence, newDocument),
             Emptied = () => PageGone(),
             Dialog = (tab, dialog) => AnswerDialog(session, tab, dialog),
         }, session.Context.Time);
@@ -592,8 +592,12 @@ public sealed class SessionBrowser : ISessionBrowser
 
     // Notes the URL of the main frame of a tab: only the browser the session holds now writes
     // it, and the session keeps it only for the tab it follows, with the latest number. An event
-    // of an old page never overwrites the URL of the page that replaced it.
-    private void Navigated(Tab tab, Uri url, long sequence)
+    // of an old page never overwrites the URL of the page that replaced it. A new document of a
+    // tab of this browser — an open, a reload, a navigation the page made itself — takes the
+    // references of the session away: they name the elements of the document that is gone. A
+    // change within the document (a fragment, a state the page pushed) keeps them, and so does
+    // a navigation of a frame.
+    private void Navigated(Tab tab, Uri url, long sequence, bool newDocument)
     {
         if (IsDetached || !ReferenceEquals(Session.Browser, this))
         {
@@ -601,5 +605,12 @@ public sealed class SessionBrowser : ISessionBrowser
         }
 
         Session.NoteTabUrl(tab, url, sequence);
+
+        if (!newDocument)
+        {
+            return;
+        }
+
+        Session.ResetRefs();
     }
 }

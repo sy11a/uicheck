@@ -117,14 +117,14 @@ public sealed class SkillFileTests
     public void CoreText_NamesPlanRunAsksAndAnswer(string text) =>
         Assert.Contains(text, OneLine(SkillFile.CoreText), StringComparison.Ordinal);
 
-    // A ref is never guessed: it exists only after a find or tree in the same session.
+    // A ref is never guessed: it lives until the page navigates.
     [Fact]
-    public void CoreText_SaysRefsExistOnlyAfterFindOrTreeInTheSameSession()
+    public void CoreText_SaysRefsLiveUntilThePageNavigates()
     {
         string text = OneLine(SkillFile.CoreText);
 
-        Assert.Contains("Refs exist only after a `find` (or `tree`) in the same session", text, StringComparison.Ordinal);
-        Assert.Contains("Never guess a ref", text, StringComparison.Ordinal);
+        Assert.Contains("Refs live until the page navigates", text, StringComparison.Ordinal);
+        Assert.Contains("never guess a ref", text, StringComparison.Ordinal);
     }
 
     // The core alone with the longest realistic version: a release number and the full sha of its commit.

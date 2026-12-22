@@ -92,7 +92,7 @@ public sealed class FrameCommand : BrowserCommand
             cancellationToken).ConfigureAwait(false);
         if (answer.Code is ExitCode.Ok)
         {
-            // The references of the last find or tree name elements of the frame they came
+            // The references of the finds and trees of the page name elements of the frame they came
             // from: none of them is read in another one.
             session.ResetRefs();
         }

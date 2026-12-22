@@ -32,8 +32,9 @@ public static class SnapshotSearch
     }
 
     /// <summary>
-    /// Puts the matches in the table of the session: the table is replaced, and every
-    /// match gets a reference of its own.
+    /// Puts the matches in the table of the session: the table keeps the references of the
+    /// earlier finds and trees of the page, an element the page lists again keeps the
+    /// reference of its first listing, and a new element takes the next number.
     /// </summary>
     /// <param name="session">The session the table belongs to.</param>
     /// <param name="matches">The matches of the page.</param>
@@ -43,12 +44,9 @@ public static class SnapshotSearch
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(matches);
 
-        session.ResetRefs();
         foreach (SnapshotMatch match in matches)
         {
-            string reference = "e" + session.NextRef().ToString(CultureInfo.InvariantCulture);
-            match.Reference = reference;
-            session.AddRef(reference + "=" + Selector(match, scope));
+            match.Reference = session.InternRef(Selector(match, scope));
         }
     }
 

@@ -859,7 +859,7 @@ public sealed partial class TabList
             sequence = ++_sequence;
         }
 
-        _hooks.Navigated?.Invoke(tab, noted, sequence);
+        _hooks.Navigated?.Invoke(tab, noted, sequence, newDocument);
     }
 
     // Tells whether a URL of the main frame is a URL of a page: an error page of the browser is not.

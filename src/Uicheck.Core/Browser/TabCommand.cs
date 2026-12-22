@@ -92,7 +92,7 @@ public sealed class TabCommand : BrowserCommand
                 .ConfigureAwait(false),
         };
 
-        // The references of the last find or tree name elements of the page and the frame they
+        // The references of the finds and trees of the page name elements of the page and the frame they
         // came from: a command that leaves the current tab (a switch to another tab, a new tab, the
         // close of the current one) lets them go. A switch to the current tab keeps them.
         if (!ReferenceEquals(browser.Tabs.Current, before))

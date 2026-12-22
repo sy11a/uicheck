@@ -5,7 +5,7 @@ using Uicheck.Core.Plan;
 namespace Uicheck.Core.Browser;
 
 // The top command: every open tab of the session goes to the main frame of its page, and the
-// references of the last find or tree go when the current tab was in a frame (they belong to
+// references of the finds and trees of the page go when the current tab was in a frame (they belong to
 // the current tab). No command of the command line sends it: a plan run and each second route
 // of a check send it before their first step, so no step reads in a frame an earlier command
 // left current, in the current tab or in a tab a later step goes to. It is not journaled,

@@ -260,7 +260,7 @@ public sealed class SkillCommandTests
     [InlineData("`plan run <file>")]
     [InlineData("`asks`")]
     [InlineData("`answer <q>")]
-    [InlineData("Refs exist only after a `find` (or `tree`) in the same session")]
+    [InlineData("Refs live until the page navigates; never guess a ref.")]
     public void ComposedSkill_NamesPlanRunAsksAnswerAndTheRefRule(string text)
     {
         using CliSandbox sandbox = new();

@@ -7,7 +7,7 @@ namespace Uicheck.Core.Browser;
 
 /// <summary>
 /// The resolver of the addresses of the page: the roles, the test ids, the selectors and
-/// the references of the last find or tree, and the bare text, which means find.
+/// the references of the finds and trees of the page, and the bare text, which means find.
 /// </summary>
 public static class AddressResolver
 {
@@ -44,7 +44,10 @@ public static class AddressResolver
 
     /// <summary>
     /// Resolves the address of an element of the frame the command addresses. A session holds
-    /// the references of its last find or tree; without one (a parked test) a reference is a
+    /// the references of its finds and trees: the table grows with every listing, an element
+    /// listed again keeps its first reference, and the table goes when the page navigates (a
+    /// switch of the tab or of the frame, the restart of the browser — the refs name elements
+    /// of the frame they came from). Without a session (a parked test) a reference is a
     /// usage failure, and the bare text publishes no references. The layer of the site reads
     /// the frame the command addresses (see <see cref="FrameScope"/>); an address in a frame
     /// that went, or whose document is on another origin than the page, names nothing.
@@ -341,7 +344,7 @@ public static class AddressResolver
         return Ok(locator, text, "css=" + selector, count);
     }
 
-    // The address of a reference of the last find or tree: ref:e12. Without a session
+    // The address of a reference of the table of the session: ref:e12. Without a session
     // there is no table of references.
     private static async Task<AddressResolution> RefAsync(
         IFrame frame,
@@ -355,7 +358,7 @@ public static class AddressResolver
             return Failure("ref needs a session: " + reference, ExitCode.Usage);
         }
 
-        string? selector = Lookup(session, reference);
+        string? selector = session.RefSelector(reference);
         if (selector is null)
         {
             return Failure("unknown ref: " + reference + " (run find or tree)", ExitCode.Usage);
@@ -509,26 +512,6 @@ public static class AddressResolver
         int start = at + "name=\"".Length;
         int end = brackets.IndexOf('"', start);
         return end < 0 ? null : brackets[start..end];
-    }
-
-    // The selector of a reference of the table of the session.
-    private static string? Lookup(HostSession session, string reference)
-    {
-        foreach (string entry in session.Refs)
-        {
-            int split = entry.IndexOf('=', StringComparison.Ordinal);
-            if (split < 0)
-            {
-                continue;
-            }
-
-            if (string.Equals(entry[..split], reference, StringComparison.Ordinal))
-            {
-                return entry[(split + 1)..];
-            }
-        }
-
-        return null;
     }
 
     // The name of an element in a selector: the quote and the backslash are escaped.

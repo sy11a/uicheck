@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Playwright;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
@@ -215,16 +216,34 @@ public sealed class HostSession
     }
 
     /// <summary>
-    /// The references of the last find or tree.
+    /// The references of the finds and trees of the session, oldest first, as the
+    /// answer of a ref read takes them: one <c>eN=selector</c> entry per element, and
+    /// an element listed again never adds a second one. Under the gate.
     /// </summary>
-    public IReadOnlyList<string> Refs
+    private List<string> References { get; } = [];
+
+    // The selectors the table holds, by the reference they answer: the check that keeps
+    // the first reference of an element. Under the gate.
+    private Dictionary<string, string> BySelector { get; } = [with(StringComparer.Ordinal)];
+
+    // The selector of each reference of the table: the way a ref address finds its
+    // element. Under the gate.
+    private Dictionary<string, string> ByReference { get; } = [with(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// The selector of a reference of this session: the one that finds the element again.
+    /// Null when the reference is not in the table — the page it came from navigated, or
+    /// the reference never existed.
+    /// </summary>
+    /// <param name="reference">The reference, as <c>e12</c>.</param>
+    /// <returns>The selector of the element, or null.</returns>
+    public string? RefSelector(string reference)
     {
-        get
+        ArgumentNullException.ThrowIfNull(reference);
+
+        lock (_gate)
         {
-            lock (_gate)
-            {
-                return References.ToArray();
-            }
+            return ByReference.GetValueOrDefault(reference);
         }
     }
 
@@ -235,41 +254,51 @@ public sealed class HostSession
     public int NextMark() => Interlocked.Increment(ref _mark);
 
     /// <summary>
-    /// Gives the next number of a reference of this session: the references of a session
-    /// count from one and never come back, and the table of them is replaced by every
-    /// find and every tree.
-    /// </summary>
-    /// <returns>The number of the next reference.</returns>
-    public int NextRef() => Interlocked.Increment(ref _ref);
-
-    /// <summary>
     /// Takes the marks of this session away: they are lost with the page that held them.
     /// </summary>
     public void ClearMarks() => Volatile.Write(ref _mark, 0);
 
     /// <summary>
-    /// Notes a reference in the list of this session.
+    /// Gives the reference of an element of this session, by the selector that finds it:
+    /// an element the page lists again keeps the reference of its first listing, and a new
+    /// one takes the next number. The references of a session count from one and never come
+    /// back. A find or a tree does not empty the table; it goes with the page that held the
+    /// elements (see <see cref="ResetRefs"/>).
     /// </summary>
-    /// <param name="reference">The reference.</param>
-    public void AddRef(string reference)
+    /// <param name="selector">The selector that finds the element again.</param>
+    /// <returns>The reference of the element.</returns>
+    public string InternRef(string selector)
     {
-        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(selector);
 
         lock (_gate)
         {
-            References.Add(reference);
+            if (BySelector.TryGetValue(selector, out string? known))
+            {
+                return known;
+            }
+
+            string reference = "e" + (++_ref).ToString(CultureInfo.InvariantCulture);
+            BySelector.Add(selector, reference);
+            ByReference.Add(reference, selector);
+            References.Add(reference + "=" + selector);
+            return reference;
         }
     }
 
     /// <summary>
-    /// Empties the references of this session: every find and tree does it before it gives
-    /// its own, and so does the restart of the browser.
+    /// Empties the references of this session: the page that held the elements is gone —
+    /// a navigation of the page, a switch of the tab or of the frame, the restart of the
+    /// browser. A find or a tree never does it: a listing adds to the table, and an
+    /// element listed again keeps its first reference.
     /// </summary>
     public void ResetRefs()
     {
         lock (_gate)
         {
             References.Clear();
+            BySelector.Clear();
+            ByReference.Clear();
         }
     }
 
@@ -302,9 +331,6 @@ public sealed class HostSession
 
     // The time of the last probe of the login of the site.
     private DateTimeOffset? LastProbe { get; set; }
-
-    // The references of the last find or tree.
-    private List<string> References { get; } = [];
 
     // The last URL of the main frame of the page of the session.
     private Uri? Url { get; set; }

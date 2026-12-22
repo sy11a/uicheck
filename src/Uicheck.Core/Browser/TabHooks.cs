@@ -24,9 +24,11 @@ public sealed class TabHooks
 
     /// <summary>
     /// The main frame of the page of a tab is at a new URL: the tab, its URL by the rule of the
-    /// session, and the number of the note (a later note has a greater number).
+    /// session, the number of the note (a later note has a greater number), and whether a new
+    /// document was loaded for the URL (a navigation the page made itself, a reload) rather than
+    /// a change within the old one (a fragment, a state the page pushed).
     /// </summary>
-    public Action<Tab, Uri, long>? Navigated { get; init; }
+    public Action<Tab, Uri, long, bool>? Navigated { get; init; }
 
     /// <summary>
     /// The last open tab is gone.

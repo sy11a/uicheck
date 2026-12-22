@@ -308,6 +308,7 @@ public sealed partial class FrameFlowTests(LoggedInLab fixture) : IClassFixture<
 
         Assert.Equal(("unknown ref: e1 (run find or tree)", 2), (act.Line, act.Code));
         Assert.Equal("p\"0\"", await ReadAsync(s, "count"));
+        Assert.Equal("1 match: button p\"Doc bump\" e2", (await AskAsync(s, "find", "Doc bump")).Line);
     }
 
     // A frame that navigates to another document of the origin stays current: the reads are of the new document.
@@ -485,9 +486,9 @@ public sealed partial class FrameFlowTests(LoggedInLab fixture) : IClassFixture<
         Assert.Equal("p\"0\"", await ReadAsync(s, "count"));
     }
 
-    // An open at the top leaves the references of the top as they were.
+    // An open at the top loads a new document: the references of the old one go with it.
     [Fact]
-    public async Task Open_AtTheTop_KeepsTheReferencesAsync()
+    public async Task Open_AtTheTop_ClearsTheReferencesAsync()
     {
         const string s = "frames-open-at-top";
         await OpenAsync(s, FixtureServer.FramesPath, "top");
@@ -497,8 +498,8 @@ public sealed partial class FrameFlowTests(LoggedInLab fixture) : IClassFixture<
         HostReply act = await AskAsync(s, "act", "ref:e1");
 
         Assert.True(open.Code is 0, open.Line);
-        Assert.Equal(("clicked ref:e1", 0), (act.Line, act.Code));
-        Assert.Equal("p\"1\"", await ReadAsync(s, "count"));
+        Assert.Equal(("unknown ref: e1 (run find or tree)", 2), (act.Line, act.Code));
+        Assert.Equal("p\"0\"", await ReadAsync(s, "count"));
     }
 
     // An open refused before the page goes (no target, a target that is no http or https URL) leaves the frame current.
