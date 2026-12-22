@@ -26,6 +26,7 @@ internal static class CheckCommand
         Argument<string> id = new("id") { Description = "The id of the check." };
         Option<bool> lint = new("--lint") { Description = "Checks the journal lines, the paths and the hashes again." };
         Option<string> md = new("--md") { Description = "Also writes the uncapped Markdown report to this file, with the pictures of the evidence beside it under shots/." };
+        Program.NeedsItsValue(md, "--md needs a path");
         Command report = new("report") { Description = "Reports the latest verdict of a check in one block." };
         report.Add(id);
         report.Add(lint);

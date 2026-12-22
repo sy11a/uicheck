@@ -35,6 +35,7 @@ internal static class SkillCommand
         {
             Description = "Installs the skill to <dir>/uicheck/SKILL.md instead of the home of the agent.",
         };
+        Program.NeedsItsValue(directory, "--dir needs a directory");
         Option<bool> force = new("--force")
         {
             Description = "Replaces a file that the tool did not write.",
@@ -44,6 +45,7 @@ internal static class SkillCommand
         {
             Description = "Writes the essentials of --site between the uicheck markers of this CLAUDE.md or AGENTS.md.",
         };
+        Program.NeedsItsValue(block, "--block needs a path");
 
         Command install = new("install") { Description = "Installs the skill of the tool for an agent." };
         install.Add(claude);

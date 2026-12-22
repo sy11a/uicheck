@@ -34,6 +34,7 @@ internal static class InstallBrowsersCommand
         {
             Description = "The https mirror the driver downloads Chromium from; PLAYWRIGHT_DOWNLOAD_HOST in the environment refuses the install.",
         };
+        Program.NeedsItsValue(downloadHost, "--download-host needs a host");
         Command command = new("install-browsers")
         {
             Description = "Installs Chromium for the tool through the Playwright driver that ships with it (for the operator). " +

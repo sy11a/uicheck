@@ -24,7 +24,9 @@ internal static class ParkCommand
             Description = "The journal: a session name, or a path that ends in .jsonl in the journal directory of the site.",
         };
         Option<string> steps = new("--steps") { Description = "The range of the steps, a-b (1-based lines)." };
+        Program.NeedsItsValue(steps, "--steps needs a range");
         Option<string> name = new("--name") { Description = "The name of the test, in PascalCase." };
+        Program.NeedsItsValue(name, "--name needs a test name");
         Option<int[]> trees = new("--assert-tree")
         {
             Description = "A tree step whose tree the test asserts.",

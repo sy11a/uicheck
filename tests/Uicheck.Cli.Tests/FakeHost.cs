@@ -1,4 +1,5 @@
 using Microsoft.Playwright;
+using Uicheck.Core.Browser;
 using Uicheck.Core.Host;
 using Uicheck.Core.Output;
 using Uicheck.Core.Sites;
@@ -7,7 +8,7 @@ using Xunit;
 namespace Uicheck.Cli.Tests;
 
 // A host of the site in this process, on the state directory of a sandbox: the real server and pipe, but its "open" and
-// "cache" are scripted (no browser). The stale check of `uicheck run` talks to it exactly as to a warm host. Every
+// "cache" are scripted (no browser), and its "shot" is the real command, which refuses its words before any browser. The stale check of `uicheck run` talks to it exactly as to a warm host. Every
 // request is recorded as "<session> <command> <args...>". "cache clear [blank]" answers Clear; "cache expect <target>" answers
 // the line scripted for that target ("page left the target" for a target in Left); an "open" answers
 // "<target> loaded" unless its target has a scripted answer. The top a plan run sends before a phase answers "top", exit 0;
@@ -31,7 +32,7 @@ internal sealed class FakeHost : IAsyncDisposable
                 BaseUrl = new Uri("http://127.0.0.1:5000/"),
                 LoginProbe = new SiteLoginProbe { Url = new Uri("http://127.0.0.1:5000/p"), Selector = "#x" },
             },
-            BrowserFactory = _ => (new NoBrowser(), [new Scripted("open", this), new Scripted("cache", this), new Top(this)]),
+            BrowserFactory = _ => (new NoBrowser(), [new Scripted("open", this), new Scripted("cache", this), new Top(this), new RecordedShot(this)]),
         };
         _server = new HostServer(paths, options, Environment.ProcessId);
         _outcome = Task.Run(async () => await _server.RunAsync(_cancel.Token), CancellationToken.None);
@@ -117,10 +118,7 @@ internal sealed class FakeHost : IAsyncDisposable
 
     private async Task<Answer> AnswerAsync(HostSession session, string command, string[] args, CancellationToken cancellationToken)
     {
-        lock (_gate)
-        {
-            _requests.Add(string.Join(' ', [session.Name, command, .. args]));
-        }
+        Record(session, command, args);
 
         if (Delay > TimeSpan.Zero)
         {
@@ -133,6 +131,14 @@ internal sealed class FakeHost : IAsyncDisposable
         }
 
         return Answer(command, args);
+    }
+
+    private void Record(HostSession session, string command, string[] args)
+    {
+        lock (_gate)
+        {
+            _requests.Add(string.Join(' ', [session.Name, command, .. args]));
+        }
     }
 
     private Answer Answer(string command, string[] args)
@@ -192,6 +198,21 @@ internal sealed class FakeHost : IAsyncDisposable
         {
             host.CountTop();
             return Task.FromResult(new Answer("top", ExitCode.Ok));
+        }
+    }
+
+    // The real shot command on a browser that never launches: the request is recorded, and the command itself refuses the
+    // words it cannot take before it asks for the browser.
+    private sealed class RecordedShot(FakeHost host) : IHostCommand
+    {
+        private readonly ShotCommand _shot = new(new NoBrowser());
+
+        public string Name => _shot.Name;
+
+        public async Task<Answer> RunAsync(HostSession session, string[] args, CancellationToken cancellationToken)
+        {
+            host.Record(session, Name, args);
+            return await _shot.RunAsync(session, args, cancellationToken);
         }
     }
 

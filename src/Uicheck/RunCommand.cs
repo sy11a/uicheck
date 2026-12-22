@@ -50,6 +50,7 @@ internal sealed class RunCommand
     internal static RunCommand Add(RootCommand rootCommand, Option<string> site)
     {
         Option<string> screens = new("--screens") { Description = "The screens to run, a comma list (at most 20)." };
+        Program.NeedsItsValue(screens, "--screens needs a comma list of screens");
         Option<bool> all = new("--all")
         {
             Description = "Runs every category of the accepted tests.",

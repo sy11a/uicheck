@@ -25,6 +25,7 @@ internal static class DiffShotCommand
             Description = "The largest difference of one channel that still counts as the same, 0-255.",
             DefaultValueFactory = _ => "0",
         };
+        Program.NeedsItsValue(tolerance, "--tolerance needs a tolerance of 0-255");
 
         Command command = new("diff-shot") { Description = "Compares two pictures of the shot command pixel by pixel." };
         command.Add(a);

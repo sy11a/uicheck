@@ -90,4 +90,25 @@ public sealed class ShotOptionsTests
         Assert.Null(pad);
         Assert.False(mark);
     }
+
+    // A word that starts with the dashes of an option is never the value of one: it is read as the option it is, or left
+    // as a word, and the option before it holds the empty word.
+    [Fact]
+    public void WithoutOptions_AnOptionWordAfterTheContext_IsNotSwallowedAsItsValue()
+    {
+        string[] words = ShotCommand.WithoutOptions(["a", "--context", "--site", "s"], out string? context, out _, out _);
+
+        Assert.Equal(["a", "--site", "s"], words);
+        Assert.Equal(string.Empty, context);
+    }
+
+    [Fact]
+    public void WithoutOptions_AnOptionOfTheShotAfterAValueOption_IsStillRead()
+    {
+        string[] words = ShotCommand.WithoutOptions(
+            ["a", "--context", "--pad", "--mark"], out string? context, out string? pad, out bool mark);
+
+        Assert.Equal(["a"], words);
+        Assert.Equal((string.Empty, string.Empty, true), (context, pad, mark));
+    }
 }

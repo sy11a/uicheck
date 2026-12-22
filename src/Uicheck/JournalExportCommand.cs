@@ -20,7 +20,9 @@ internal static class JournalExportCommand
         Option<int?> fromMark = new("--from-mark") { Description = "The first mark of the span of the journal, from 1." };
         Option<int?> toMark = new("--to-mark") { Description = "The last mark of the span of the journal." };
         Option<string> md = new("--md") { Description = "The Markdown record to write.", Required = true };
+        Program.NeedsItsValue(md, "--md needs a path");
         Option<string> plan = new("--plan") { Description = "Also writes a plan (uicheck-plan/1) to replay, to this path." };
+        Program.NeedsItsValue(plan, "--plan needs a path");
 
         Command journal = new("journal") { Description = "Works on the journal of a session." };
         Command export = new("export")

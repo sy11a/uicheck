@@ -55,8 +55,13 @@ internal static partial class Program
         ParseResult parseResult = StepCommands.Parse(rootCommand, args);
         if (parseResult.Errors.Count > 0)
         {
-            // A wrong command line is a usage error, and it says so on one line.
-            Console.Error.WriteLine(parseResult.Errors[0].Message);
+            // A wrong command line is a usage error, and it says so on one line. The refusal
+            // of an option that was given another option for its value goes first: the parse
+            // holds the errors of the words that option swallowed too, and the option is what
+            // the user can act on.
+            ParseError line = parseResult.Errors.FirstOrDefault(e => e.Message.StartsWith("--", StringComparison.Ordinal))
+                ?? parseResult.Errors[0];
+            Console.Error.WriteLine(line.Message);
             return (int)ExitCode.Usage;
         }
 
@@ -201,12 +206,14 @@ internal static partial class Program
             DefaultValueFactory = _ => DefaultSession,
             Recursive = true,
         };
+        NeedsItsValue(session, "--session needs a session name");
         Option<string> siteOption = new("--site")
         {
             Description = "The site: the profile the host of the commands belongs to.",
             DefaultValueFactory = _ => DefaultSite,
             Recursive = true,
         };
+        NeedsItsValue(siteOption, "--site needs a site name");
         rootCommand.Add(session);
         rootCommand.Add(siteOption);
 
@@ -401,13 +408,20 @@ internal static partial class Program
 
     // The options of the picture of the shot: the address of the ancestor the picture covers,
     // the outline of the element in it, and the pixels of the padding around it, whose word is
-    // read the way the host reads it.
+    // read the way the host reads it. The option of the ancestor takes the word after it: the
+    // word may be absent at the end of the command line, or it may be no value at all. The
+    // client refuses the `--context=<word>` form and an unknown word that starts with the dashes
+    // of an option; a real option is parsed as itself, and the value it leaves (empty, or an
+    // option word) is refused by the option's own validator or by the host, as `--context needs
+    // an address`.
     private static (Option<string> Context, Option<bool> Mark, Option<string> Pad) ShotOptions()
     {
         Option<string> context = new(Uicheck.Core.Browser.ShotCommand.ContextOption)
         {
             Description = "The address of an ancestor of the element that the picture covers.",
+            Arity = ArgumentArity.ZeroOrOne,
         };
+        NeedsItsValue(context, Uicheck.Core.Browser.ShotCommand.NeedsContext);
         Option<bool> mark = new(Uicheck.Core.Browser.ShotCommand.MarkOption)
         {
             Description = "Outlines the element in the picture.",
@@ -449,6 +463,25 @@ internal static partial class Program
             }
         });
         return within;
+    }
+
+    // The refusal of an option that takes a value when the word after it is no value but
+    // another option: a word that starts with the dashes of an option is refused by the
+    // parse, on one line, with what the option takes. Without it the word after the option
+    // would be taken for its value, and the option the command line meant would go without
+    // its own (the site, for one, would be read as the default).
+    internal static void NeedsItsValue(Option<string> option, string line)
+    {
+        option.Validators.Add(result =>
+        {
+            foreach (Token token in result.Tokens)
+            {
+                if (token.Value.StartsWith("--", StringComparison.Ordinal))
+                {
+                    result.AddError(line);
+                }
+            }
+        });
     }
 
     // The words a command of the host forwards to the host: its arguments, the depth of the
@@ -517,8 +550,14 @@ internal static partial class Program
 
         if (pad is not null && result.GetResult(pad) is { Implicit: false })
         {
-            _ = Uicheck.Core.Browser.ShotCommand.TryPad(result.GetValue(pad), out int pixels);
-            forwarded = [.. forwarded, Uicheck.Core.Browser.ShotCommand.PadOption, pixels.ToString(CultureInfo.InvariantCulture)];
+            // The pixels go to the host as invariant text when the word is a padding of the
+            // shot; a word that is no padding goes as it is (a word that starts with the
+            // dashes of an option went to no option), and the host refuses it its way.
+            string word = result.GetValue(pad) ?? string.Empty;
+            word = Uicheck.Core.Browser.ShotCommand.TryPad(word, out int pixels)
+                ? pixels.ToString(CultureInfo.InvariantCulture)
+                : word;
+            forwarded = [.. forwarded, Uicheck.Core.Browser.ShotCommand.PadOption, word];
         }
 
         if (mark is not null && result.GetValue(mark))

@@ -170,7 +170,9 @@ public sealed class ShotCommand : ElementCommand
     /// <summary>
     /// The words of a shot with its options read out, wherever the options stand: the
     /// <see cref="ContextOption"/> and the <see cref="PadOption"/> take the word after them
-    /// (there may be none at the end), the <see cref="MarkOption"/> takes none, and an option
+    /// when that word is there and starts with no dashes of an option (a word that starts
+    /// with the dashes is another option, never a value: the option then names no value, and
+    /// the refusal says what it takes), the <see cref="MarkOption"/> takes none, and an option
     /// word that names no value holds the empty string instead. The host counts the words left,
     /// and the client counts them for its strict word count the same way.
     /// </summary>
@@ -194,11 +196,11 @@ public sealed class ShotCommand : ElementCommand
             string word = args[index];
             if (string.Equals(word, ContextOption, StringComparison.Ordinal))
             {
-                context = index + 1 < args.Count ? args[++index] : string.Empty;
+                context = OptionValue(args, index, ref index);
             }
             else if (string.Equals(word, PadOption, StringComparison.Ordinal))
             {
-                pad = index + 1 < args.Count ? args[++index] : string.Empty;
+                pad = OptionValue(args, index, ref index);
             }
             else if (string.Equals(word, MarkOption, StringComparison.Ordinal))
             {
@@ -211,6 +213,21 @@ public sealed class ShotCommand : ElementCommand
         }
 
         return [.. words];
+    }
+
+    // The value of an option that takes the word after it: that word when it is there and
+    // starts with no dashes of an option (a word that starts with the dashes is another
+    // option, never a value), else the empty string. The index of the option goes past the
+    // value when one was taken.
+    private static string OptionValue(IReadOnlyList<string> args, int index, ref int taken)
+    {
+        if (index + 1 < args.Count && !args[index + 1].StartsWith("--", StringComparison.Ordinal))
+        {
+            taken = index + 1;
+            return args[index + 1];
+        }
+
+        return string.Empty;
     }
 
     /// <summary>
@@ -227,15 +244,22 @@ public sealed class ShotCommand : ElementCommand
             && pixels <= MaxPad;
     }
 
-    // The refusal of the options read out of the words: an ancestor that names no address, a
-    // padding outside its pixels, and both at once, for the padding pads the picture of an
-    // element that has no ancestor. Null with the options of the picture when they are good.
-    // Without an ancestor the picture is grown by the padding when the option names one, or
-    // when the mark asks for a wider picture (the padding of a shot that names none); without
-    // any of the options the picture is of the element alone, as it always was.
+    // The refusal of the options read out of the words: an ancestor that names no address (the
+    // option is there but the word after it is no address: it is missing, or it is another
+    // option), a padding outside its pixels, and both at once, for the padding pads the
+    // picture of an element that has no ancestor. Null with the options of the picture when
+    // they are good. Without an ancestor the picture is grown by the padding when the option
+    // names one, or when the mark asks for a wider picture (the padding of a shot that names
+    // none); without any of the options the picture is of the element alone, as it always was.
     private static Answer? Refusal(string? context, string? pad, bool mark, out ShotOptions options)
     {
         int pixels = DefaultPad;
+        if (context is not null && (context is "" || context.StartsWith("--", StringComparison.Ordinal)))
+        {
+            options = default;
+            return new Answer(NeedsContext, ExitCode.Usage);
+        }
+
         if (context is not null && pad is not null)
         {
             options = default;
@@ -246,12 +270,6 @@ public sealed class ShotCommand : ElementCommand
         {
             options = default;
             return new Answer(BadPad, ExitCode.Usage);
-        }
-
-        if (context is { Length: 0 })
-        {
-            options = default;
-            return new Answer(NeedsContext, ExitCode.Usage);
         }
 
         bool clip = context is null && (pad is not null || mark);

@@ -25,7 +25,9 @@ internal static class PlanCommand
     {
         Argument<string> file = new("file") { Description = "The plan file (uicheck-plan/1, at most 64 KB)." };
         Option<string> from = new("--from") { Description = "Resumes on the live page from this step of steps." };
+        Program.NeedsItsValue(from, "--from needs a step");
         Option<string> ctrf = new("--ctrf") { Description = "Also writes a CTRF report to this path." };
+        Program.NeedsItsValue(ctrf, "--ctrf needs a path");
         Command run = new("run") { Description = "Runs a plan: its steps, its expectations, its result file." };
         run.Add(file);
         run.Add(from);

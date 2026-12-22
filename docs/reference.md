@@ -871,9 +871,15 @@ word too many (`shot takes one argument`).
   its size.
 - A `--mark` without a `--pad` of its own grows the picture by the padding of a shot that names
   none, 40 pixels. A shot without any of the options never grows.
-- `--pad` and `--context` do not go together, whichever pad is given, a good one or not: the
-  padding pads the picture of an element that has no ancestor
-  (`--pad and --context do not go together`, exit 2).
+- `--context` that names no address — the word after it is missing, or it is another option (a word
+  that starts with the dashes of an option) — is refused before the browser comes up
+  (`--context needs an address`, exit 2). A `--pad` whose word is another option is refused the same
+  way (`--pad takes whole pixels from 0 to 500`, exit 2). These refusals go before the refusal of
+  `--pad` and `--context` together.
+- `--pad` and `--context` do not go together, whichever pad is given, as long as the `--context` names
+  an address: the padding pads the picture of an element that has no ancestor
+  (`--pad and --context do not go together`, exit 2). A `--context` that names no address is refused
+  first (the line above).
 - `--mark` outlines the element in the picture through an attribute the shot sets on it and takes
   away again before the answer: the page is as it was, whatever became of the picture, and the
   answer ends ` marked <addr>`, the address as the command was given it. An element without a box
